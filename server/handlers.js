@@ -10997,23 +10997,27 @@ async function ultimoFolioOcProveedor_(empresaId) {
 
 // Piezas autorizadas de un proveedor en una orden que todavía no van en
 // ninguna OC (no cancelada).
-async function partidasPendientesOcProveedor_(orden, proveedorId) {
+// solicitudId (nov-2026): solo las piezas de ESA cotización (una OC por cotización).
+async function partidasPendientesOcProveedor_(orden, proveedorId, solicitudId) {
+  const porSol = Number(solicitudId) > 0;
   const [rows] = await pool.query(
-    `SELECT ri.id AS respuestaItemId, sci.cantidad, ri.precio_cotizado AS precio, ri.iva_pct AS ivaPct, r.descuento_pct AS descuentoPct,
+    `SELECT ri.id AS respuestaItemId, s.id AS solicitudId, s.folio AS solicitudFolio, sci.cantidad, ri.precio_cotizado AS precio, ri.iva_pct AS ivaPct, r.descuento_pct AS descuentoPct,
             ri.autorizado_por AS autorizadoPor, s.nombre_solicito AS solicito, ref.id AS refaccionId, ref.codigo, ref.no_parte AS noParte, ref.descripcion
      FROM solicitud_cotizacion_respuesta_items ri
      JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
      JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
      JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
      JOIN refacciones ref ON ref.id = sci.refaccion_id
-     WHERE ri.autorizado = 1 AND s.estado <> 'cancelada' AND s.orden = ? AND s.proveedor_id = ?
+     WHERE ri.autorizado = 1 AND s.estado <> 'cancelada' AND s.orden = ? AND s.proveedor_id = ?${porSol ? ' AND s.id = ?' : ''}
        AND NOT EXISTS (SELECT 1 FROM ordenes_compra_items oi JOIN ordenes_compra o ON o.id = oi.oc_id
                        WHERE oi.respuesta_item_id = ri.id AND o.estado <> 'cancelada')
      ORDER BY ref.descripcion`,
-    [orden, Number(proveedorId)]
+    [orden, Number(proveedorId)].concat(porSol ? [Number(solicitudId)] : [])
   );
   return rows.map((x) => ({
     respuestaItemId: x.respuestaItemId,
+    solicitudId: x.solicitudId,
+    solicitudFolio: x.solicitudFolio || '',
     refaccionId: x.refaccionId,
     codigo: x.codigo || '',
     noParte: x.noParte || '',
@@ -11063,24 +11067,25 @@ async function getOcsProveedorDeOrden(code, nombreUsuario, orden) {
   orden = (orden || '').toString().trim();
   if (!orden) return { success: true, ocs: [], pendientes: [] };
   const ocs = await listarOcsProveedor_({ orden });
-  const [provs] = await pool.query(
-    "SELECT DISTINCT s.proveedor_id AS id, p.nombre FROM solicitudes_cotizacion s JOIN proveedores p ON p.id = s.proveedor_id WHERE s.orden = ? AND s.estado <> 'cancelada'",
+  // Una línea por cotización (nov-2026): piezas agregadas con otra cotización = otra OC.
+  const [sols] = await pool.query(
+    "SELECT s.id, s.folio, s.proveedor_id AS proveedorId, p.nombre FROM solicitudes_cotizacion s JOIN proveedores p ON p.id = s.proveedor_id WHERE s.orden = ? AND s.estado <> 'cancelada' ORDER BY s.id",
     [orden]
   );
   const pendientes = [];
-  for (const p of provs) {
-    const lista = await partidasPendientesOcProveedor_(orden, p.id);
-    if (lista.length) pendientes.push({ proveedorId: p.id, proveedor: p.nombre, partidas: lista.length });
+  for (const s of sols) {
+    const lista = await partidasPendientesOcProveedor_(orden, s.proveedorId, s.id);
+    if (lista.length) pendientes.push({ proveedorId: s.proveedorId, proveedor: s.nombre, solicitudId: s.id, solicitudFolio: s.folio, partidas: lista.length });
   }
   return { success: true, ocs, pendientes };
 }
 
 // Datos para la ventanita "Generar OC" (todo editable antes de generar).
-async function prepararOcProveedor(code, nombreUsuario, orden, proveedorId) {
+async function prepararOcProveedor(code, nombreUsuario, orden, proveedorId, solicitudId) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
   const ctx = await contextoOrdenOc_(orden);
   if (!ctx) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
-  const partidas = await partidasPendientesOcProveedor_(orden, proveedorId);
+  const partidas = await partidasPendientesOcProveedor_(orden, proveedorId, solicitudId);
   const [provRows] = await pool.query('SELECT id, nombre, correo, telefono, rfc, domicilio FROM proveedores WHERE id = ?', [Number(proveedorId)]);
   if (!provRows.length) return { success: false, error: 'No se encontró el proveedor.' };
   const [contactos] = await pool.query('SELECT nombre, correo, telefono FROM proveedor_contactos WHERE proveedor_id = ?', [Number(proveedorId)]);
@@ -11097,6 +11102,8 @@ async function prepararOcProveedor(code, nombreUsuario, orden, proveedorId) {
   return {
     success: true,
     orden: ctx.orden,
+    solicitudId: Number(solicitudId) || null,
+    solicitudFolio: partidas.length ? partidas[0].solicitudFolio : '',
     unidad: ctx.unidad,
     tipoUnidad: ctx.tipoUnidad,
     proveedor: { id: prov.id, nombre: prov.nombre, correo: prov.correo || '', telefono: prov.telefono || '', rfc: prov.rfc || '', domicilio: prov.domicilio || '',
@@ -11171,7 +11178,7 @@ async function generarOcProveedor(code, nombreUsuario, data) {
   if (!huerta) return { success: false, error: 'Escribe la huerta de la nota (ej. PRORRATEABLES).' };
   if (!firma) return { success: false, error: 'Escribe quién solicita (firma de la nota).' };
 
-  const pendientes = await partidasPendientesOcProveedor_(orden, proveedorId);
+  const pendientes = await partidasPendientesOcProveedor_(orden, proveedorId, data.solicitudId);
   const ids = Array.isArray(data.respuestaItemIds) && data.respuestaItemIds.length ? data.respuestaItemIds.map(Number) : null;
   const partidas = ids ? pendientes.filter((p) => ids.includes(p.respuestaItemId)) : pendientes;
   if (!partidas.length) return { success: false, error: 'No hay piezas autorizadas de este proveedor pendientes de OC en esta orden.' };

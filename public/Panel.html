@@ -24718,6 +24718,27 @@ function cargarSolicitudesCotizacion(onListo){
     .getSolicitudesCotizacion(ACCESS_CODE, PANEL_USUARIO);
 }
 
+// Nov-2026 (Carlos): las cotizaciones de una misma orden se juntan (para comparar
+// proveedores) solo si piden alguna pieza en común. Si a la orden se le agregan
+// piezas nuevas con otra cotización, esa va en su propia fila, con su propio
+// comparativo, su OC y su factura. Regresa {Id solicitud -> clave del grupo}.
+function gruposCotizacion_(lista){
+  const padre = {};
+  const raiz = function(id){ while(padre[id] !== id){ padre[id] = padre[padre[id]]; id = padre[id]; } return id; };
+  const unir = function(a, b){ a = raiz(a); b = raiz(b); if(a !== b){ if(a < b) padre[b] = a; else padre[a] = b; } };
+  const porPieza = {};
+  lista.forEach(function(s){ padre[s.Id] = s.Id; });
+  lista.forEach(function(s){
+    if(!s.Orden) return;
+    (s.Items || []).forEach(function(it){
+      const k = s.Orden + '|' + (it.RefaccionId || it.Descripcion);
+      if(porPieza[k] === undefined) porPieza[k] = s.Id; else unir(porPieza[k], s.Id);
+    });
+  });
+  const g = {};
+  lista.forEach(function(s){ g[s.Id] = s.Orden ? 'g:' + raiz(s.Id) : 's:' + s.Id; });
+  return g;
+}
 function renderSolicitudesCotizacion(){
   const tbody = document.getElementById('cot-table-body');
   const visibles = ALL_SOLICITUDES_COTIZACION.filter(function(s){ return COT_FILTRO_ESTATUS.has(estadoMostradoCot(s)); });
@@ -24734,9 +24755,9 @@ function renderSolicitudesCotizacion(){
   }
   // Nov-2026 (Carlos): una fila por ORDEN con todos sus proveedores juntos (cada
   // proveedor sigue teniendo su propia solicitud/enlace; "Ver" abre el comparativo).
-  const grupos = [], porOrden = {};
+  const grupos = [], porOrden = {}, grupoDe = gruposCotizacion_(ALL_SOLICITUDES_COTIZACION);
   ALL_SOLICITUDES_COTIZACION.forEach(function(s){
-    const k = s.Orden ? 'o:' + s.Orden : 's:' + s.Id;
+    const k = grupoDe[s.Id];
     if(!porOrden[k]){ porOrden[k] = { sols: [] }; grupos.push(porOrden[k]); }
     porOrden[k].sols.push(s);
   });
@@ -25349,7 +25370,7 @@ function renderPartidasOcx_(){
 function renderResumenOcx_(){
   const sel = OCX_PARTIDAS.filter(function(p){ return OCX_SELECCION[p.respuestaItemId]; });
   const grupos = {}, gruposG = {};
-  sel.filter(function(p){ return p.destino === 'oc'; }).forEach(function(p){ (p.codigoPorCuenta ? gruposG : grupos)[p.proveedorId + '|' + p.orden] = true; });
+  sel.filter(function(p){ return p.destino === 'oc'; }).forEach(function(p){ (p.codigoPorCuenta ? gruposG : grupos)[p.proveedorId + '|' + p.orden + '|' + (p.solicitudFolio || '')] = true; });
   const nOcR = Object.keys(grupos).length, nOcG = Object.keys(gruposG).length;
   const nOc = nOcR + nOcG;
   const rangoDe = function(n, idSerie, idFolio){
@@ -25911,14 +25932,14 @@ function cargarOcpDeOrden_(orden){
       if(!cont || OCP_ORDEN_ACTUAL !== orden) return;
       if(!r || !r.success){ cont.innerHTML = '<div class="mnt-subtext">No se pudieron cargar las órdenes de compra.</div>'; return; }
       const pend = (r.pendientes || []).map(function(p){
-        return '<div class="ocp-pend"><span><b>' + escapeHtml(p.proveedor) + '</b>: ' + p.partidas + ' pieza(s) autorizada(s) sin OC</span>' +
-          '<button type="button" class="maq-save-btn ocp-btn-generar" data-proveedor-id="' + p.proveedorId + '" style="padding:5px 12px;font-size:12.5px;width:auto;flex:0 0 auto;">📤 Generar OC</button></div>';
+        return '<div class="ocp-pend"><span><b>' + escapeHtml(p.proveedor) + '</b>' + (p.solicitudFolio ? ' (' + escapeHtml(p.solicitudFolio) + ')' : '') + ': ' + p.partidas + ' pieza(s) autorizada(s) sin OC</span>' +
+          '<button type="button" class="maq-save-btn ocp-btn-generar" data-proveedor-id="' + p.proveedorId + '" data-solicitud-id="' + (p.solicitudId || '') + '" style="padding:5px 12px;font-size:12.5px;width:auto;flex:0 0 auto;">📤 Generar OC</button></div>';
       }).join('');
       const ocs = (r.ocs || []).map(function(oc){ return '<div class="ocp-oc">' + ocResumenHtml_(oc) + accionesOcHtml_(oc) + '</div>'; }).join('');
       cont.innerHTML = '<div class="maq-field" style="margin-bottom:4px;"><label>Órdenes de compra al proveedor — ' + escapeHtml(orden) + '</label></div>' +
         (pend || (ocs ? '' : '<div class="mnt-subtext">Cuando autorices ("Aut") las piezas de un proveedor, aquí sale el botón para generarle su orden de compra.</div>')) + ocs;
       cont.querySelectorAll('.ocp-btn-generar').forEach(function(btn){
-        btn.addEventListener('click', function(){ abrirModalOcp_(orden, Number(btn.dataset.proveedorId)); });
+        btn.addEventListener('click', function(){ abrirModalOcp_(orden, Number(btn.dataset.proveedorId), Number(btn.dataset.solicitudId) || null); });
       });
       enlazarAccionesOc_(cont, r.ocs || [], function(){ cargarOcpDeOrden_(orden); });
       ocultarControlesSoloLectura();
@@ -25931,7 +25952,7 @@ function cargarOcpDeOrden_(orden){
 }
 
 // Ventanita "Generar OC": todo viene propuesto y se puede corregir.
-function abrirModalOcp_(orden, proveedorId){
+function abrirModalOcp_(orden, proveedorId, solicitudId){
   const cont = document.getElementById('ocp-contenido');
   const st = document.getElementById('ocp-status');
   document.getElementById('ocp-titulo').textContent = 'Generar orden de compra — ' + orden;
@@ -25944,7 +25965,7 @@ function abrirModalOcp_(orden, proveedorId){
       pintarModalOcp_(d);
     })
     .withFailureHandler(function(e){ cont.innerHTML = ''; st.textContent = (e && e.message) || 'No se pudo preparar la OC (¿sin internet?).'; st.className = 'maq-modal-status show err'; })
-    .prepararOcProveedor(ACCESS_CODE, PANEL_USUARIO, orden, proveedorId);
+    .prepararOcProveedor(ACCESS_CODE, PANEL_USUARIO, orden, proveedorId, solicitudId || null);
 }
 
 function pintarModalOcp_(d){
@@ -26025,7 +26046,7 @@ function pintarModalOcp_(d){
   document.getElementById('ocp-btn-generar').addEventListener('click', function(){
     const btn = this;
     const datos = {
-      orden: d.orden, proveedorId: prov.id,
+      orden: d.orden, proveedorId: prov.id, solicitudId: d.solicitudId || null,
       respuestaItemIds: d.partidas.map(function(p){ return p.respuestaItemId; }),
       empresaId: Number(selEmp.value) || 0, cuentaContableId: Number(selCta.value) || 0,
       huerta: document.getElementById('ocp-huerta').value, segmento: document.getElementById('ocp-segmento').value, observacion: document.getElementById('ocp-observacion').value,
@@ -26197,8 +26218,11 @@ function abrirModalVerCotizacion(sol){
   // respuestas de ESTA solicitud con las de los otros proveedores a los que
   // se les pidió para la misma orden (solicitudes no canceladas), pieza por
   // pieza (por refacción). Se autoriza una sola entre todos.
+  // Nov-2026: solo las del mismo grupo (piezas en común); las piezas agregadas
+  // después con otra cotización tienen su propio comparativo.
+  const grupoDe = gruposCotizacion_(ALL_SOLICITUDES_COTIZACION);
   const hermanas = sol.Orden
-    ? ALL_SOLICITUDES_COTIZACION.filter(function(x){ return x.Id === sol.Id || (x.Orden === sol.Orden && x.Estado !== 'cancelada'); })
+    ? ALL_SOLICITUDES_COTIZACION.filter(function(x){ return x.Id === sol.Id || (grupoDe[x.Id] === grupoDe[sol.Id] && x.Estado !== 'cancelada'); })
         .sort(function(a, b){ return (a.Id === sol.Id ? -1 : 0) - (b.Id === sol.Id ? -1 : 0) || a.Id - b.Id; })
     : [sol];
   const nombresProveedores = hermanas.map(function(h){ return h.ProveedorNombre; }).filter(function(n, i, arr){ return arr.indexOf(n) === i; });

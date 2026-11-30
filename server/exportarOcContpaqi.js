@@ -51,7 +51,9 @@ function planearOcs(partidas, opciones) {
       revisar.push({ partida: p, motivo: 'El proveedor ' + (p.proveedor || '') + ' no tiene "Código en Comercial". Captúralo en Refacciones → Proveedores.' });
       return;
     }
-    const clave = p.proveedorId + '|' + (p.orden || '');
+    // Nov-2026 (Carlos): cada solicitud de cotización va en su propia OC (si a la
+    // orden se le agregan piezas con una cotización nueva, sale OC y factura aparte).
+    const clave = p.proveedorId + '|' + (p.orden || '') + '|' + (p.solicitudFolio || '');
     if (!grupos.has(clave)) grupos.set(clave, []);
     grupos.get(clave).push(p);
   });

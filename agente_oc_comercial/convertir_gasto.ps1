@@ -629,7 +629,11 @@ function Completar-DatosOc($g, [int]$procId) {
   Revisar-Usuario $paso
   Confirmar-Probar ('OC ' + $g.ocSerie + ' ' + $g.ocFolio + ':' + "`n" + $resumen + "`n`nRevisa las pestañas 3 y Usuario de la OC. Voy a dar GUARDAR.")
   $paso = 'Guardar la OC'
-  if (-not [Cmx]::Activar($doc)) { Falla $paso 'No pude traer al frente la OC.' }
+  if (-not [Cmx]::Activar($doc)) {
+    $q = @(Preguntas-Abiertas $procId)
+    Write-L ('No pude traer al frente la OC. Ventanas: ' + (Ventanas-Texto $procId) + $(if ($q.Count) { ' · Preguntas: ' + (($q | ForEach-Object { $_.Texto }) -join ' ') } else { '' }))
+    Falla $paso ('No pude traer al frente la OC.' + $(if ($q.Count) { ' Comercial tiene abierta una pregunta: ' + (($q | ForEach-Object { $_.Texto }) -join ' ') } else { '' }))
+  }
   if (-not (Clic-BotonBarra $doc '^\s*Guardar')) { [System.Windows.Forms.SendKeys]::SendWait('{F8}'); Write-L 'Guardar OC con F8.' }
   Start-Sleep -Seconds 2
   $av = Leer-Avisos $procId
@@ -656,11 +660,35 @@ function Campos-Movimiento([IntPtr]$mov) {
   $col = if ($memo) { @($eds | Where-Object { [math]::Abs($_.X - $memo.X) -le 4 -and $_.W -ge 150 -and $_.Y -lt $memo.Y } | Sort-Object Y -Descending) } else { @() }
   return [pscustomobject]@{ Producto = $prod; Referencia = $(if ($col.Count -ge 1) { $col[0] } else { $null }); Segmento = $(if ($col.Count -ge 2) { $col[1] } else { $null }) }
 }
+# Ventanas abiertas de Comercial (para el registro cuando algo no sale).
+function Ventanas-Texto([int]$procId) { return ((@([Cmx]::Ventanas($procId)) | ForEach-Object { [Cmx]::Clase($_) + ' "' + [Cmx]::Titulo($_) + '"' }) -join ', ') }
+# Preguntas/avisos de Comercial abiertos (Delphi TMessageForm o #32770): título y botones.
+function Preguntas-Abiertas([int]$procId) {
+  $l = @()
+  foreach ($w in [Cmx]::Ventanas($procId)) {
+    if ([Cmx]::Clase($w) -match 'TMessageForm|#32770') {
+      $btn = (@([Cmx]::Controles($w) | Where-Object { $_.Cls -match 'Button|BitBtn' } | ForEach-Object { $_.Text -replace '&', '' }) -join '/')
+      $txt = (@([Cmx]::Controles($w) | Where-Object { $_.Cls -match 'Static|Label' -and $_.Text } | ForEach-Object { $_.Text }) -join ' ')
+      $l += [pscustomobject]@{ H = $w; Texto = ([Cmx]::Titulo($w) + ': ' + $txt + ' [' + $btn + ']') }
+    }
+  }
+  return $l
+}
+function Contestar-No([int]$procId) {
+  foreach ($q in @(Preguntas-Abiertas $procId)) {
+    Write-L ('Contesto No a: ' + $q.Texto)
+    if (-not (Clic-Boton $q.H '^&?No$')) { if (-not (Clic-Boton $q.H 'No')) { [Cmx]::Cerrar($q.H) } }
+    Start-Sleep -Milliseconds 600
+  }
+}
+# Cierra la partida SIN guardar (si Comercial pregunta, se contesta No).
 function Cerrar-Movimiento([IntPtr]$mov, [int]$procId) {
   if (-not ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov))) { return $true }
   [Cmx]::Cerrar($mov); Start-Sleep -Milliseconds 800
-  foreach ($w in [Cmx]::Ventanas($procId)) { if ([Cmx]::Clase($w) -match 'TMessageForm|#32770') { if (-not (Clic-Boton $w '^&?No$')) { Clic-Boton $w 'No' | Out-Null }; Start-Sleep -Milliseconds 500 } }
-  return -not ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov))
+  Contestar-No $procId
+  $ok = -not ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov))
+  if (-not $ok) { Write-L ('La partida no se cerró. Ventanas: ' + (Ventanas-Texto $procId)) }
+  return $ok
 }
 function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) {
   $seg = ([string]$g.segmento).Trim()
@@ -696,15 +724,24 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
       if (Mismo-Texto $f.Segmento.Text $seg) { $hechos += ($cod + ' ya tenía ' + $seg); [void]$pend.Remove($cod); [void](Cerrar-Movimiento $mov $procId); continue }
       [void](Poner-Dato $mov $f.Segmento $seg 'Segmento' $paso)
       [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 500
-      $av = Leer-Avisos $procId
-      if ($av.Count) { [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó en la partida ' + $cod + ': ' + ($av -join ' ')) }
+      $q = @(Preguntas-Abiertas $procId)
+      if ($q.Count) { $t = ($q | ForEach-Object { $_.Texto }) -join ' '; Contestar-No $procId; [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó en la partida ' + $cod + ': ' + $t) }
       Confirmar-Probar ($quien + ', partida ' + $cod + ': Segmento = ' + $seg + '. Voy a dar GUARDAR en la ventana Movimiento.')
       if (-not [Cmx]::Activar($mov)) { [void](Cerrar-Movimiento $mov $procId); throw 'No pude traer al frente la partida.' }
-      if (-not (Clic-BotonBarra $mov '^\s*Guardar')) { [void](Cerrar-Movimiento $mov $procId); throw 'No encontré el botón Guardar de la partida.' }
+      # Los botones de esta barra no dan su nombre (id -1): Guardar es el 2º (Nuevo, Guardar, …, Borrar, Ayuda, Cerrar).
+      $guardo = Clic-BotonBarra $mov '^\s*Guardar'
+      if (-not $guardo) { $guardo = Clic-BotonPosicion $mov 2 4; if ($guardo) { Write-L 'Guardar de la partida: 2º botón de la barra.' } }
+      if (-not $guardo) { [void](Cerrar-Movimiento $mov $procId); throw 'No encontré el botón Guardar de la partida.' }
       Start-Sleep -Milliseconds 1500
-      $av = Leer-Avisos $procId
-      if ($av.Count) { [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó al guardar la partida ' + $cod + ': ' + ($av -join ' ')) }
-      if (-not (Cerrar-Movimiento $mov $procId)) { throw ('La partida ' + $cod + ' no se cerró; revísala.') }
+      $q = @(Preguntas-Abiertas $procId)
+      if ($q.Count) { $t = ($q | ForEach-Object { $_.Texto }) -join ' '; Contestar-No $procId; [void](Cerrar-Movimiento $mov $procId); throw ('Comercial preguntó/avisó al guardar la partida ' + $cod + ': ' + $t) }
+      if ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov)) {
+        [Cmx]::Cerrar($mov); Start-Sleep -Milliseconds 800
+        $q = @(Preguntas-Abiertas $procId)
+        # Si al cerrar pregunta si guardar, es que el Guardar no se hizo: se contesta No (no se queda a medias).
+        if ($q.Count) { $t = ($q | ForEach-Object { $_.Texto }) -join ' '; Contestar-No $procId; [void](Cerrar-Movimiento $mov $procId); throw ('La partida ' + $cod + ' no se guardó (al cerrar Comercial preguntó: ' + $t + ').') }
+        if ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov)) { throw ('La partida ' + $cod + ' no se cerró. Ventanas: ' + (Ventanas-Texto $procId)) }
+      }
       $hechos += ($cod + ' = ' + $seg); [void]$pend.Remove($cod)
     }
     if ($vistos.Count -eq 0) { throw 'No pude abrir ninguna partida con doble clic.' }

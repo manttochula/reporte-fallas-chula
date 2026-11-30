@@ -3559,6 +3559,16 @@
               <th>Fecha</th>
               <th>Acciones</th>
             </tr>
+            <tr class="cot-filtros-col">
+              <th><input type="text" class="cot-fc" data-col="folio" placeholder="Folio..." style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"></th>
+              <th><input type="text" class="cot-fc" data-col="orden" placeholder="Orden o unidad..." style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"></th>
+              <th><input type="text" class="cot-fc" data-col="proveedor" placeholder="Proveedor..." style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"></th>
+              <th><input type="text" class="cot-fc" data-col="refacciones" placeholder="Pieza..." style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"></th>
+              <th><select class="cot-fc" data-col="estatus" style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"><option value="">Todos</option><option value="pendiente">Pendiente</option><option value="respondida">Respondida</option><option value="autorizada">Autorizada</option><option value="cancelada">Cancelada</option></select></th>
+              <th><select class="cot-fc" data-col="comercial" style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"><option value="">Todas</option><option value="sin">Sin OC en Comercial</option><option value="con">Con OC en Comercial</option><option value="compra">Ya es compra</option><option value="error">Con error</option></select></th>
+              <th><input type="date" class="cot-fc" data-col="fecha" title="Desde esta fecha" style="width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400;"></th>
+              <th><button type="button" class="export-btn" id="cot-fc-limpiar" style="padding:4px 8px;font-size:10px;">Limpiar</button></th>
+            </tr>
           </thead>
           <tbody id="cot-table-body"></tbody>
         </table>
@@ -24633,6 +24643,26 @@ function comercialCotHtml_(c){
   return '<span class="status-pill ' + cls + '"' + (c.detalle ? ' title="' + escapeHtml(c.detalle) + '"' : '') + '>' + (c.estado === 'error' ? '⚠ ' : (c.estado === 'convertido' ? '✓ ' : '')) + escapeHtml(c.texto) + '</span>';
 }
 
+// Filtros por columna (nov-2026). Se aplican a la fila (grupo de solicitudes).
+const COT_FILTROS_COL = {};
+function cotNorm_(t){ return (t || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+function cotPasaFiltrosCol_(sols, estadoGral, comercial, fecha){
+  const f = COT_FILTROS_COL, tiene = function(txt, q){ return !q || cotNorm_(txt).indexOf(cotNorm_(q).trim()) !== -1; };
+  if(!tiene(sols.map(function(s){ return s.Folio; }).join(' '), f.folio)) return false;
+  if(!tiene([sols[0].Orden, sols[0].OrdenUnidad].join(' '), f.orden)) return false;
+  if(!tiene(sols.map(function(s){ return s.ProveedorNombre; }).join(' '), f.proveedor)) return false;
+  if(!tiene(sols.map(function(s){ return (s.Items || []).map(function(it){ return [it.Descripcion, it.Codigo, it.NoParte, it.FolioComercial].join(' '); }).join(' '); }).join(' '), f.refacciones)) return false;
+  if(f.estatus && estadoGral !== f.estatus) return false;
+  if(f.comercial){
+    const e = comercial ? comercial.estado : '';
+    if(f.comercial === 'sin' && comercial) return false;
+    if(f.comercial === 'con' && !comercial) return false;
+    if(f.comercial === 'compra' && e !== 'convertido') return false;
+    if(f.comercial === 'error' && e !== 'error') return false;
+  }
+  if(f.fecha && (!fecha || fecha.slice(0, 10) < f.fecha)) return false;
+  return true;
+}
 function estadoMostradoCot(s){
   if(s.Estado === 'cancelada') return 'cancelada';
   const tieneAutorizado = (s.Respuestas || []).some(function(r){
@@ -24718,27 +24748,41 @@ function cargarSolicitudesCotizacion(onListo){
     .getSolicitudesCotizacion(ACCESS_CODE, PANEL_USUARIO);
 }
 
-// Nov-2026 (Carlos): las cotizaciones de una misma orden se juntan (para comparar
-// proveedores) solo si piden alguna pieza en común. Si a la orden se le agregan
-// piezas nuevas con otra cotización, esa va en su propia fila, con su propio
-// comparativo, su OC y su factura. Regresa {Id solicitud -> clave del grupo}.
+// Nov-2026 (Carlos): "que se generen por separado las solicitudes aunque
+// correspondan a una misma orden". Solo van juntas (para comparar proveedores)
+// las que se generaron en la MISMA vez (mismo lote). Las viejas, sin lote: de
+// distinto proveedor y hechas con menos de 5 min de diferencia. Cada grupo
+// tiene su fila, su comparativo, su OC y su factura. Regresa {Id -> grupo}.
 function gruposCotizacion_(lista){
-  const padre = {};
-  const raiz = function(id){ while(padre[id] !== id){ padre[id] = padre[padre[id]]; id = padre[id]; } return id; };
-  const unir = function(a, b){ a = raiz(a); b = raiz(b); if(a !== b){ if(a < b) padre[b] = a; else padre[a] = b; } };
-  const porPieza = {};
-  lista.forEach(function(s){ padre[s.Id] = s.Id; });
-  lista.forEach(function(s){
-    if(!s.Orden) return;
-    (s.Items || []).forEach(function(it){
-      const k = s.Orden + '|' + (it.RefaccionId || it.Descripcion);
-      if(porPieza[k] === undefined) porPieza[k] = s.Id; else unir(porPieza[k], s.Id);
-    });
+  const g = {}, abiertos = {};
+  lista.slice().sort(function(a, b){ return a.Id - b.Id; }).forEach(function(s){
+    if(!s.Orden){ g[s.Id] = 's:' + s.Id; return; }
+    if(s.Lote){ g[s.Id] = 'l:' + s.Lote; return; }
+    const t = s.CreadoEn ? new Date(s.CreadoEn).getTime() : 0;
+    const lista_ = abiertos[s.Orden] || (abiertos[s.Orden] = []);
+    const grupo = lista_.find(function(x){ return Math.abs(x.t - t) <= 5 * 60 * 1000 && x.provs.indexOf(s.ProveedorId) === -1; });
+    if(grupo){ grupo.provs.push(s.ProveedorId); g[s.Id] = grupo.k; }
+    else { const k = 'v:' + s.Id; lista_.push({ k: k, t: t, provs: [s.ProveedorId] }); g[s.Id] = k; }
   });
-  const g = {};
-  lista.forEach(function(s){ g[s.Id] = s.Orden ? 'g:' + raiz(s.Id) : 's:' + s.Id; });
   return g;
 }
+function fechaLocalIso_(iso){ const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+document.querySelectorAll('.cot-fc').forEach(function(el){
+  el.addEventListener(el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input', function(){
+    COT_FILTROS_COL[el.dataset.col] = el.value;
+    // Si filtras por "Cancelada", que se vean aunque el botón de estatus esté apagado.
+    if(el.dataset.col === 'estatus' && el.value && !COT_FILTRO_ESTATUS.has(el.value)){
+      COT_FILTRO_ESTATUS.add(el.value);
+      document.querySelectorAll('[data-estatus="' + el.value + '"]').forEach(function(b){ b.classList.add('active'); });
+    }
+    renderSolicitudesCotizacion();
+  });
+});
+document.getElementById('cot-fc-limpiar').addEventListener('click', function(){
+  document.querySelectorAll('.cot-fc').forEach(function(el){ el.value = ''; });
+  Object.keys(COT_FILTROS_COL).forEach(function(k){ delete COT_FILTROS_COL[k]; });
+  renderSolicitudesCotizacion();
+});
 function renderSolicitudesCotizacion(){
   const tbody = document.getElementById('cot-table-body');
   const visibles = ALL_SOLICITUDES_COTIZACION.filter(function(s){ return COT_FILTRO_ESTATUS.has(estadoMostradoCot(s)); });
@@ -24762,7 +24806,18 @@ function renderSolicitudesCotizacion(){
     porOrden[k].sols.push(s);
   });
   const ordenEst = { autorizada: 4, respondida: 3, pendiente: 2, cancelada: 1 };
-  tbody.innerHTML = grupos.filter(function(g){ return g.sols.some(function(s){ return COT_FILTRO_ESTATUS.has(estadoMostradoCot(s)); }); }).map(function(g){
+  const filasGrupo = grupos.filter(function(g){
+    if(!g.sols.some(function(s){ return COT_FILTRO_ESTATUS.has(estadoMostradoCot(s)); })) return false;
+    const mejor_ = g.sols.slice().sort(function(a, b){ return ordenEst[estadoMostradoCot(b)] - ordenEst[estadoMostradoCot(a)]; })[0];
+    const com_ = g.sols.map(function(s){ return s.Comercial; }).filter(Boolean)[0] || null;
+    const fecha_ = g.sols.map(function(s){ return s.CreadoEn; }).filter(Boolean).sort().pop();
+    return cotPasaFiltrosCol_(g.sols, estadoMostradoCot(mejor_), com_, fecha_ ? fechaLocalIso_(fecha_) : '');
+  });
+  if(!filasGrupo.length){
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty">No hay solicitudes que coincidan con los filtros.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = filasGrupo.map(function(g){
     const sols = g.sols.slice().sort(function(a, b){ return a.Id - b.Id; });
     const s0 = sols[0];
     const pill = function(s){

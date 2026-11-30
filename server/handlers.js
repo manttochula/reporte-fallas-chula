@@ -11570,6 +11570,32 @@ async function datosAdicionalesGasto_(r) {
 // Referencia (la del equipo), Observaciones (el equipo/activo) y Elaboró (quien pidió
 // la cotización). La Hoja Electrónica no los manda, así que el agente abre la OC en
 // Comercial y los llena (convertir_gasto.ps1, trabajo tipo 'datosOc', id 'D<id>').
+// Nov-2026 (Edith): el SEGMENTO va en cada partida (ventana "Movimiento") y la Hoja
+// Comercial no lo manda; el agente lo pone. Valor: el de la OC al proveedor (el de la
+// nota contable), si no el de la cuenta del tipo de unidad, si no el de la unidad.
+// productos = códigos de las partidas, para confirmar que abrió la partida correcta.
+async function segmentoComercialDeOc_(empresaId, serie, folio, segmentoOcProv) {
+  const [prods] = await pool.query("SELECT DISTINCT codigo_producto AS c FROM oc_exportaciones WHERE tipo = 'oc' AND empresa_id = ? AND serie = ? AND folio = ? AND codigo_producto IS NOT NULL AND codigo_producto <> ''", [empresaId, serie, folio]);
+  let seg = (segmentoOcProv || '').toString().trim();
+  if (!seg) {
+    const [a] = await pool.query(
+      `SELECT o.segmento FROM oc_exportaciones x JOIN ordenes_compra_items i ON i.respuesta_item_id = x.respuesta_item_id
+         JOIN ordenes_compra o ON o.id = i.oc_id AND o.estado <> 'cancelada'
+        WHERE x.empresa_id = ? AND x.serie = ? AND x.folio = ? AND o.segmento IS NOT NULL AND o.segmento <> '' LIMIT 1`, [empresaId, serie, folio]);
+    if (a.length) seg = String(a[0].segmento).trim();
+  }
+  if (!seg) {
+    const [b] = await pool.query(
+      `SELECT cc.segmento AS cs, m.segmento AS ms FROM oc_exportaciones x JOIN reportes rp ON rp.orden = x.orden
+         JOIN maquinaria m ON m.codigo_unidad = rp.codigo_unidad
+         LEFT JOIN tipos_unidad t ON LOWER(TRIM(t.nombre)) = LOWER(TRIM(m.tipo_unidad))
+         LEFT JOIN cuentas_contables cc ON cc.id = ${sqlCuentaTipoEmpresa_('t', 'm')}
+        WHERE x.empresa_id = ? AND x.serie = ? AND x.folio = ? LIMIT 1`, [empresaId, serie, folio]);
+    if (b.length) seg = String(b[0].cs || b[0].ms || '').trim();
+  }
+  return { segmento: seg, productos: prods.map((x) => x.c) };
+}
+
 async function datosOcPorCompletar_(ag) {
   const cfgAg = await leerConfigAgente_();
   const [rows0] = await pool.query(
@@ -11597,6 +11623,7 @@ async function datosOcPorCompletar_(ag) {
       tipo: 'datosOc', formaPago, id: 'D' + r.id, oc: r.serie + ' ' + r.folio, empresa: (r.e_nombre || '').split(',')[0].trim().toUpperCase(),
       ocSerie: r.serie, ocFolio: Number(r.folio), ocConcepto: (r.concepto || '').toUpperCase(),
       referencia: u.ref || '', observaciones: eq.length ? ocProv.observacionDeUnidad(u.unidad, u.codigo_unidad) : '', elaboro: r.dueno || '',
+      ...(await segmentoComercialDeOc_(r.empresa_id, r.serie, r.folio, null)),
     });
   }
   return out;
@@ -11698,6 +11725,7 @@ async function gastosPorConvertir_(ag) {
     out.push({
       codigoProveedor: (pc && pc.codigo) || '',
       ...extra,
+      ...(await segmentoComercialDeOc_(r.empresa_id, serie, folio, r.segmento)),
       id: r.id, oc: r.serie + ' ' + r.folio, empresa: (r.e_nombre || '').split(',')[0].trim().toUpperCase(),
       ocSerie: serie || '', ocFolio: folio, ocConcepto: ocConcepto || '', destino, facturaSerie: r.factura_serie || '', facturaFolio: r.factura_folio,
       fechaFactura: fecha, fechaRecepcion: fechaSoloOrNull(r.entrega) || fecha,
@@ -11854,6 +11882,20 @@ async function subirFacturaOc(token, data) {
   } catch (err) {
     avisosCfdi.push('No se pudo agregar la nota contable al PDF (' + (err.message || err) + '): revisar a mano.');
   }
+  // Nov-2026 (Edith, SAMEI F-10464): si la factura se reemplaza DESPUÉS de que ya se
+  // convirtió a gasto/compra en Comercial, ese documento se quedó con el folio y la
+  // fecha de la factura anterior. No se vuelve a convertir (saldría duplicado): se avisa.
+  const [[antes]] = await pool.query('SELECT factura_serie, factura_folio, factura_fecha, gasto_estado, gasto_mensaje FROM ordenes_compra WHERE id = ?', [oc.id]);
+  const fechaNueva = /^\d{4}-\d{2}-\d{2}$/.test(cfdi.fecha || '') ? cfdi.fecha : null;
+  const fechaAntes = antes ? fechaSoloOrNull(antes.factura_fecha) : null;
+  const txtFact = (se, fo, fe) => [se, fo].filter(Boolean).join(' ') + (fe ? ' del ' + ocProv.fechaOc_(fe) : '');
+  let avisoYaConvertida = '';
+  if (antes && antes.gasto_estado === 'convertido' &&
+      ((antes.factura_folio || '') !== (cfdi.folio || '') || (antes.factura_serie || '') !== (cfdi.serie || '') || fechaAntes !== fechaNueva)) {
+    avisoYaConvertida = 'La factura se reemplazó, pero en Comercial ya se había convertido con la anterior (' + txtFact(antes.factura_serie, antes.factura_folio, fechaAntes) +
+      '). Corrige en Comercial la serie, folio y fecha a ' + txtFact(cfdi.serie, cfdi.folio, fechaNueva) + '.';
+    avisosCfdi.push(avisoYaConvertida);
+  }
   await pool.query(
     `UPDATE ordenes_compra SET estado = 'facturada', factura_pdf_url = ?, factura_xml_url = ?, factura_sellada_url = ?, factura_uuid = ?,
        factura_total = ?, factura_avisos = ?, factura_nombre = ?, factura_en = NOW(),
@@ -11864,6 +11906,7 @@ async function subirFacturaOc(token, data) {
   );
   await marcarGastoPendienteSiAplica_(oc.id);
   if (oc.orden) await agregarObservacionOrden_(oc.orden, 'El proveedor ' + oc.proveedor.nombre + ' subió la factura de la OC ' + oc.serie + ' ' + oc.folio + ' (' + nombre + ').' + (avisosCfdi.length ? ' Revisar: ' + avisosCfdi.join(' ') : ''));
+  if (avisoYaConvertida) await pool.query('UPDATE ordenes_compra SET gasto_mensaje = ? WHERE id = ?', [avisoYaConvertida.slice(0, 500), oc.id]);
   avisos.avisarTexto_('Llegó factura de la OC ' + oc.serie + ' ' + oc.folio, [
     ['Proveedor', oc.proveedor.nombre], ['Orden', oc.orden || '—'], ['Total', '$' + (cfdi.total !== null ? cfdi.total : oc.total).toFixed(2)],
   ].concat(avisosCfdi.length ? [['Revisar', avisosCfdi.join(' ')]] : []), '/panel', 'oc-factura-' + oc.id);
@@ -12197,15 +12240,16 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
 
     const mensaje = (data.mensaje || '').toString().trim() || null;
     const solicitudesCreadas = [];
+    const lote = crypto.randomBytes(12).toString('hex'); // las de esta vez van juntas (comparar)
 
     for (const [proveedorId, itemsGrupo] of grupos.entries()) {
       const folio = await siguienteFolio_(pool, 'cotizacion', 'COT', 5);
       const token = crypto.randomBytes(24).toString('hex');
 
       const [result] = await pool.query(
-        `INSERT INTO solicitudes_cotizacion (folio, token, proveedor_id, mensaje, nombre_solicito, orden)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [folio, token, proveedorId, mensaje, nombreSolicito, orden]
+        `INSERT INTO solicitudes_cotizacion (folio, token, proveedor_id, mensaje, nombre_solicito, orden, lote)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [folio, token, proveedorId, mensaje, nombreSolicito, orden, lote]
       );
       const solicitudId = result.insertId;
 
@@ -12273,7 +12317,7 @@ async function getSolicitudesCotizacion(code, nombreUsuario) {
   const [solicitudes] = await pool.query(`
     SELECT s.id AS Id, s.folio AS Folio, s.token AS Token, s.estado AS Estado,
            s.mensaje AS Mensaje, s.nombre_solicito AS NombreSolicito, s.creado_en AS CreadoEn,
-           s.orden AS Orden, rep.unidad AS OrdenUnidad, rep.codigo_unidad AS OrdenCodigoUnidad,
+           s.orden AS Orden, s.lote AS Lote, rep.unidad AS OrdenUnidad, rep.codigo_unidad AS OrdenCodigoUnidad,
            rep.descripcion AS OrdenDescripcion,
            p.id AS ProveedorId, p.nombre AS ProveedorNombre, p.correo AS ProveedorCorreo
     FROM solicitudes_cotizacion s
@@ -12363,6 +12407,7 @@ async function getSolicitudesCotizacion(code, nombreUsuario) {
     NombreSolicito: s.NombreSolicito || '',
     CreadoEn: isoOrNull(s.CreadoEn),
     Orden: s.Orden || '',
+    Lote: s.Lote || '',
     OrdenUnidad: s.OrdenUnidad || s.OrdenCodigoUnidad || '',
     OrdenDescripcion: s.OrdenDescripcion || '',
     ProveedorId: s.ProveedorId,
@@ -12742,6 +12787,13 @@ async function cambiarRefaccionCotizacion(code, nombreUsuario, orden, refaccionI
   return { success: true, piezas: u.affectedRows, refaccion: { id: rn.id, codigo: rn.codigo || '', descripcion: rn.descripcion || '', folioComercial: rn.folio_comercial || '' }, aviso: avisoComercialPieza_(ocs) };
 }
 
+// ¿Dos solicitudes de la misma orden se generaron juntas (para comparar)?
+function mismoLoteCot_(a, b) {
+  if (a.lote || b.lote) return !!a.lote && a.lote === b.lote;
+  if (Number(a.proveedor_id) === Number(b.proveedor_id)) return false;
+  return Math.abs(new Date(a.creado_en) - new Date(b.creado_en)) <= 5 * 60 * 1000;
+}
+
 async function autorizarPrecioItem(code, nombreUsuario, respuestaItemId) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
   try {
@@ -12779,17 +12831,21 @@ async function autorizarPrecioItem(code, nombreUsuario, respuestaItemId) {
       [row.ItemId, row.SolicitudId]
     );
     // ...y también la de los OTROS proveedores a los que se les pidió la
-    // misma pieza para la misma orden (se cotiza con varios, gana uno).
-    await pool.query(
-      `UPDATE solicitud_cotizacion_respuesta_items ri
-       INNER JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
-       INNER JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
-       INNER JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
-       INNER JOIN solicitudes_cotizacion propia ON propia.id = ?
-       SET ri.autorizado = 0
-       WHERE sci.refaccion_id = ? AND propia.orden IS NOT NULL AND s.orden = propia.orden`,
-      [row.SolicitudId, row.RefaccionId]
-    );
+    // misma pieza en la misma solicitud (mismo lote: se cotiza con varios,
+    // gana uno). Otra solicitud de la misma orden es independiente (nov-2026).
+    const [[propia]] = await pool.query('SELECT id, orden, lote, proveedor_id, creado_en FROM solicitudes_cotizacion WHERE id = ?', [row.SolicitudId]);
+    if (propia && propia.orden) {
+      const [otras] = await pool.query(
+        `SELECT ri.id, s.id AS sid, s.lote, s.proveedor_id, s.creado_en
+         FROM solicitud_cotizacion_respuesta_items ri
+         INNER JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+         INNER JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
+         INNER JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
+         WHERE sci.refaccion_id = ? AND s.orden = ? AND s.id <> ? AND ri.autorizado = 1`,
+        [row.RefaccionId, propia.orden, propia.id]);
+      const quitar = otras.filter((o) => mismoLoteCot_(propia, o)).map((o) => o.id);
+      if (quitar.length) await pool.query('UPDATE solicitud_cotizacion_respuesta_items SET autorizado = 0 WHERE id IN (?)', [quitar]);
+    }
     // Quién dio el Aut: sale como "Firma" en la nota contable de la factura.
     await pool.query('UPDATE solicitud_cotizacion_respuesta_items SET autorizado = 1, autorizado_por = ?, autorizado_en = NOW() WHERE id = ?', [(nombreUsuario || '').toString().trim() || null, respuestaItemId]);
 

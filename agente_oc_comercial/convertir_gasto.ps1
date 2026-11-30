@@ -251,6 +251,13 @@ public static class Cmx {
     PostMessage(h, 0x0201, new IntPtr(1), lp); System.Threading.Thread.Sleep(120);
     PostMessage(h, 0x0202, IntPtr.Zero, lp);
   }
+  // Doble clic por mensaje en (x,y) del control (nov-2026: abrir la partida en la tabla de movimientos).
+  public static void DobleClicEn(IntPtr h, int x, int y) {
+    IntPtr lp = new IntPtr((y << 16) | (x & 0xFFFF));
+    PostMessage(h, 0x0200, IntPtr.Zero, lp); System.Threading.Thread.Sleep(60);
+    PostMessage(h, 0x0201, new IntPtr(1), lp); PostMessage(h, 0x0202, IntPtr.Zero, lp); System.Threading.Thread.Sleep(40);
+    PostMessage(h, 0x0203, new IntPtr(1), lp); PostMessage(h, 0x0202, IntPtr.Zero, lp);
+  }
   // Clic en un botón de la barra: WM_COMMAND con su id al padre de la barra (como lo manda la barra al soltar el clic).
   public static void TbClic(IntPtr tb, int id) { PostMessage(GetParent(tb), 0x0111, new IntPtr(id & 0xFFFF), tb); }
   // Selecciona todo el campo (EM_SETSEL) y lo borra (Retroceso), con mensajes al campo.
@@ -616,7 +623,8 @@ function Completar-DatosOc($g, [int]$procId) {
   $paso = 'Datos de la OC'
   $gDatos = [pscustomobject]@{ referencia = [string]$g.referencia; observaciones = [string]$g.observaciones; elaboro = [string]$g.elaboro; formaPago = [string]$g.formaPago; poliza = '' }
   $resumen = ''
-  try { $resumen = Llenar-DatosAdicionales $doc $gDatos $paso 'Usuario' }
+  $resSeg = Poner-SegmentoPartidas $doc $g $procId ('OC ' + $g.ocSerie + ' ' + $g.ocFolio)
+  try { $resumen = Llenar-DatosAdicionales $doc $gDatos $paso 'Usuario'; $resumen += "`n" + $resSeg }
   catch { Cerrar-SinGuardar $doc $procId; throw }
   Revisar-Usuario $paso
   Confirmar-Probar ('OC ' + $g.ocSerie + ' ' + $g.ocFolio + ':' + "`n" + $resumen + "`n`nRevisa las pestañas 3 y Usuario de la OC. Voy a dar GUARDAR.")
@@ -632,6 +640,86 @@ function Completar-DatosOc($g, [int]$procId) {
   }
   return ('Datos puestos en la OC ' + $g.ocSerie + ' ' + $g.ocFolio + ': ' + (($resumen -split "`n") -join ' · '))
 }
+# ------------------------------------------------------------------
+# Nov-2026 (Edith): SEGMENTO en cada partida. La Hoja Comercial no lo manda, así que el
+# gasto/compra salía sin él. Se abre cada partida (doble clic en la tabla de "1 Movimientos"
+# → ventana "Movimiento", TDlgMovimientoI), se escribe el Segmento (la caja de arriba de
+# Referencia, ambas alineadas con Observaciones) y se da Guardar. Se confirma que la partida
+# abierta es una de las de la OC por su código de producto.
+# Es "de buena fe": si algo no sale, se cierra la partida sin guardar y se sigue (se avisa
+# que falta el segmento) — nunca detiene la OC ni la conversión.
+function Campos-Movimiento([IntPtr]$mov) {
+  $c = @([Cmx]::Controles($mov))
+  $memo = $c | Where-Object { $_.Cls -match 'Memo' } | Sort-Object Y | Select-Object -First 1
+  $eds = @($c | Where-Object { $_.Cls -eq 'TMCCDbEdit' })
+  $prod = $eds | Where-Object { -not $memo -or $_.Y -lt $memo.Y } | Sort-Object Y, X | Select-Object -First 1
+  $col = if ($memo) { @($eds | Where-Object { [math]::Abs($_.X - $memo.X) -le 4 -and $_.W -ge 150 -and $_.Y -lt $memo.Y } | Sort-Object Y -Descending) } else { @() }
+  return [pscustomobject]@{ Producto = $prod; Referencia = $(if ($col.Count -ge 1) { $col[0] } else { $null }); Segmento = $(if ($col.Count -ge 2) { $col[1] } else { $null }) }
+}
+function Cerrar-Movimiento([IntPtr]$mov, [int]$procId) {
+  if (-not ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov))) { return $true }
+  [Cmx]::Cerrar($mov); Start-Sleep -Milliseconds 800
+  foreach ($w in [Cmx]::Ventanas($procId)) { if ([Cmx]::Clase($w) -match 'TMessageForm|#32770') { if (-not (Clic-Boton $w '^&?No$')) { Clic-Boton $w 'No' | Out-Null }; Start-Sleep -Milliseconds 500 } }
+  return -not ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov))
+}
+function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) {
+  $seg = ([string]$g.segmento).Trim()
+  if (-not $seg) { return 'Segmento: (el sistema no tiene segmento para esta OC; ponlo a mano)' }
+  $marca = Join-Path (Split-Path -Parent $Trabajo) 'segmento_probado.txt'
+  if (-not $Probar -and -not (Test-Path $marca)) { return ('Segmento ' + $seg + ': pendiente (la primera vez córrelo con probar_conversion_gasto.bat)') }
+  $paso = 'Segmento de las partidas'
+  $pend = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($p in @($g.productos)) { if ($p) { [void]$pend.Add(([string]$p).Trim().ToUpper()) } }
+  $hechos = @(); $vistos = @{}
+  try {
+    $t1 = Ir-Pestana $doc '1' $paso
+    $grid = [Cmx]::Controles($doc) | Where-Object { $_.Cls -match 'Grid' } | Sort-Object Y | Select-Object -First 1
+    if (-not $grid) { throw 'No encontré la tabla de movimientos.' }
+    $sinNada = 0
+    for ($y = 30; $y -lt [math]::Min($grid.Hgt - 4, 700); $y += 6) {
+      if ($pend.Count -eq 0 -and $vistos.Count -gt 0) { break }
+      if (-not [Cmx]::Activar($doc)) { throw 'No pude traer al frente el documento.' }
+      [Cmx]::DobleClicEn($grid.H, 40, $y)
+      $mov = Esperar-Ventana $procId 'TDlgMovimientoI' '' 2
+      if ($mov -eq [IntPtr]::Zero) { if ($vistos.Count -gt 0) { $sinNada++; if ($sinNada -ge 4) { break } }; continue }
+      $sinNada = 0
+      Start-Sleep -Milliseconds 500
+      $f = Campos-Movimiento $mov
+      $cod = if ($f.Producto) { ([string]$f.Producto.Text).Trim().ToUpper() } else { '' }
+      if (-not $cod) { [void](Cerrar-Movimiento $mov $procId); break }        # renglón vacío: ya no hay más partidas
+      if ($vistos.ContainsKey($cod) -or ($pend.Count -gt 0 -and -not $pend.Contains($cod) -and @($g.productos).Count -gt 0)) {
+        if (-not $vistos.ContainsKey($cod)) { Write-L ('Partida ' + $cod + ' no es de esta OC según el sistema; no la toco.') }
+        $vistos[$cod] = $true; [void](Cerrar-Movimiento $mov $procId); continue
+      }
+      $vistos[$cod] = $true
+      if (-not $f.Segmento) { [void](Cerrar-Movimiento $mov $procId); throw ('En la partida ' + $cod + ' no encontré la caja Segmento.') }
+      if (Mismo-Texto $f.Segmento.Text $seg) { $hechos += ($cod + ' ya tenía ' + $seg); [void]$pend.Remove($cod); [void](Cerrar-Movimiento $mov $procId); continue }
+      [void](Poner-Dato $mov $f.Segmento $seg 'Segmento' $paso)
+      [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 500
+      $av = Leer-Avisos $procId
+      if ($av.Count) { [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó en la partida ' + $cod + ': ' + ($av -join ' ')) }
+      Confirmar-Probar ($quien + ', partida ' + $cod + ': Segmento = ' + $seg + '. Voy a dar GUARDAR en la ventana Movimiento.')
+      if (-not [Cmx]::Activar($mov)) { [void](Cerrar-Movimiento $mov $procId); throw 'No pude traer al frente la partida.' }
+      if (-not (Clic-BotonBarra $mov '^\s*Guardar')) { [void](Cerrar-Movimiento $mov $procId); throw 'No encontré el botón Guardar de la partida.' }
+      Start-Sleep -Milliseconds 1500
+      $av = Leer-Avisos $procId
+      if ($av.Count) { [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó al guardar la partida ' + $cod + ': ' + ($av -join ' ')) }
+      if (-not (Cerrar-Movimiento $mov $procId)) { throw ('La partida ' + $cod + ' no se cerró; revísala.') }
+      $hechos += ($cod + ' = ' + $seg); [void]$pend.Remove($cod)
+    }
+    if ($vistos.Count -eq 0) { throw 'No pude abrir ninguna partida con doble clic.' }
+    if ($Probar -and -not (Test-Path $marca)) { Set-Content -Path $marca -Value ('Probado ' + (Get-Date -Format 's') + ': ' + ($hechos -join ', ')) -Encoding UTF8 }
+    $falta = if ($pend.Count) { ' · FALTA en: ' + ($pend -join ', ') } else { '' }
+    Write-L ('Segmento: ' + ($hechos -join ', ') + $falta)
+    return ('Segmento: ' + ($hechos -join ', ') + $falta)
+  } catch {
+    $m = if ($_.Exception -is [PasoError]) { $_.Exception.Message } else { [string]$_ }
+    foreach ($w in [Cmx]::Ventanas($procId)) { if ([Cmx]::Clase($w) -eq 'TDlgMovimientoI') { [void](Cerrar-Movimiento $w $procId) } }
+    Write-L ('Segmento no puesto: ' + $m)
+    return ('Segmento ' + $seg + ': NO se pudo poner (' + $m + '); ponlo a mano.')
+  }
+}
+
 # Si algo falla antes de guardar, cierra la OC sin guardar (Comercial pregunta: se contesta No).
 function Cerrar-SinGuardar([IntPtr]$doc, [int]$procId) {
   try {
@@ -751,7 +839,9 @@ function Convertir-Gasto($g, [int]$procId) {
 
   # 5b) Pestañas "3 Información Adicional" y "6 Usuario" (nov-2026)
   $paso = 'Datos adicionales del gasto'
+  $resSeg = Poner-SegmentoPartidas $gas $g $procId ('Gasto ' + $g.facturaSerie + ' ' + $g.facturaFolio)
   $resumen = Llenar-DatosAdicionales $gas $g $paso
+  $resumen += "`n" + $resSeg
   Revisar-Usuario $paso
   Confirmar-Probar ('Gasto con Serie ' + $g.facturaSerie + ' Folio ' + $g.facturaFolio + ' y fecha ' + $cFecha.Text + '.' + "`n" + $resumen + "`n`nRevisa las pestañas 3 y 6. Voy a dar GUARDAR.")
 
@@ -778,7 +868,7 @@ function Convertir-Gasto($g, [int]$procId) {
   # 7) Nov-2026: se comprueba que el gasto/compra SÍ quedó, abriéndolo desde su lista (OF-00025 salió ✓ y no existía).
   $paso = 'Comprobar en Comercial'
   Comprobar-Documento $procId $dest ([string]$g.facturaSerie) ([string]$g.facturaFolio) ([string]$g.codigoProveedor) $paso
-  return ('Convertida por el agente a ' + $dest + ': ' + $g.facturaSerie + ' ' + $g.facturaFolio + ' con fecha ' + $fFact + ' (comprobado en Comercial).')
+  return ('Convertida por el agente a ' + $dest + ': ' + $g.facturaSerie + ' ' + $g.facturaFolio + ' con fecha ' + $fFact + ' (comprobado en Comercial). ' + $resSeg)
 }
 
 # ------------------------------------------------------------------

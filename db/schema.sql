@@ -745,6 +745,23 @@ PREPARE stmt_alter FROM @sql_alter;
 EXECUTE stmt_alter;
 DEALLOCATE PREPARE stmt_alter;
 
+-- Nov-2026 (Carlos): "que se generen por separado las solicitudes aunque
+-- correspondan a una misma orden". lote = las solicitudes generadas en UNA
+-- misma vez (una por proveedor, para comparar). Otra solicitud para la misma
+-- orden (piezas agregadas) es otro lote: su fila, comparativo, OC y factura.
+-- Las viejas (NULL) se juntan solo si son de distinto proveedor y se hicieron
+-- con menos de 5 minutos de diferencia (ver mismoLoteCot_ en handlers.js).
+SET @col_exists = (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE table_schema = DATABASE() AND table_name = 'solicitudes_cotizacion' AND column_name = 'lote'
+);
+SET @sql_alter = IF(@col_exists = 0,
+  'ALTER TABLE solicitudes_cotizacion ADD COLUMN lote VARCHAR(40) DEFAULT NULL',
+  'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter;
+EXECUTE stmt_alter;
+DEALLOCATE PREPARE stmt_alter;
+
 SET @idx_exists = (
   SELECT COUNT(*) FROM information_schema.STATISTICS
   WHERE table_schema = DATABASE() AND table_name = 'solicitudes_cotizacion' AND index_name = 'idx_sol_cot_orden'

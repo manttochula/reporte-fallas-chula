@@ -54,7 +54,9 @@ public static class Grab {
 
   static string Clase(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
   static string Titulo(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
-  static string TextoControl(IntPtr h) { var s = new StringBuilder(512); SendMessage(h, 0x000D, new IntPtr(512), s); return s.ToString(); }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, StringBuilder l, int flags, int ms, out IntPtr res);
+  // Con tiempo límite (nov-2026): en la ventana "Movimiento" una caja no contestaba y se perdía todo.
+  static string TextoControl(IntPtr h) { var s = new StringBuilder(512); IntPtr res; if (SendMessageTimeout(h, 0x000D, new IntPtr(512), s, 0x0002, 500, out res) == IntPtr.Zero) return "(no contestó)"; return s.ToString(); }
   static string Limpio(string t) { return (t ?? "").Replace("\r", " ").Replace("\n", " "); }
 
   public static bool EsIngreso(string titulo, string clase) {
@@ -94,6 +96,7 @@ public static class Grab {
     if (GetGUIThreadInfo(tid, ref gi) && gi.hwndFocus != IntPtr.Zero) r.Add("   foco en: clase=[" + Clase(gi.hwndFocus) + "] h=" + gi.hwndFocus.ToInt64());
     var toolbars = new List<IntPtr>();
     EnumChildWindows(w, (c, x) => {
+     try {
       if (!IsWindowVisible(c)) return true;
       string cl = Clase(c);
       int estilo = GetWindowLong(c, -16);
@@ -107,9 +110,10 @@ public static class Grab {
       r.Add("   control clase=[" + cl + "] h=" + c.ToInt64() + " id=" + GetDlgCtrlID(c) + " pos=" + (cr.L - wr.L) + "," + (cr.T - wr.T) + " tam=" + (cr.R - cr.L) + "x" + (cr.B - cr.T) +
             " estilo=0x" + estilo.ToString("X8") + (esClave ? " CLAVE" : "") + " padre=" + (GetParent(c) == w ? "ventana" : "h" + GetParent(c).ToInt64()) + " texto=[" + Limpio(tx) + "]");
       if (cl.ToUpperInvariant().Contains("TOOLBAR")) toolbars.Add(c);
+     } catch (Exception ex) { r.Add("   (error al leer un control: " + ex.Message + ")"); }
       return true;
     }, IntPtr.Zero);
-    foreach (var tb in toolbars) r.AddRange(BotonesBarra(tb, pid, wr));
+    foreach (var tb in toolbars) { try { r.AddRange(BotonesBarra(tb, pid, wr)); } catch (Exception ex) { r.Add("   (error al leer la barra: " + ex.Message + ")"); } }
     IntPtr m = GetMenu(w);
     if (m != IntPtr.Zero) { r.Add("   MENU:"); Menu(m, "     ", r, 0); }
     return r;
@@ -204,7 +208,7 @@ while ((Get-Date) -lt $fin) {
           Write-Host ((Get-Date -Format 'HH:mm:ss') + '  anotada: ' + ($enc -replace ' pid=.*', '')) -ForegroundColor Green
         }
         if (-not $abiertas.ContainsKey([string]$w)) { $abiertas[[string]$w] = ($enc = [Grab]::Encabezado($w)) }
-      } catch { }
+      } catch { Anotar ('   (error al anotar: ' + $_.Exception.Message + ')') }
     }
   }
   foreach ($k in @($abiertas.Keys)) {

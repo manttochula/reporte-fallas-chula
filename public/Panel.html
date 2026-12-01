@@ -999,6 +999,9 @@
   #gps-mapa{ height:420px; border:1px solid var(--line); border-radius:6px; margin:0 0 10px; display:none; }
   .gps-sosp{ color:var(--text-dim); font-style:italic; }
   .gps-cero td{ color:var(--text-dim); }
+  .gps-finde-dia{ text-align:center; border-bottom:1px solid var(--line, #444); }
+  .gps-finde-ini{ border-left:1px solid var(--line, #444); }
+  #gps-finde-tabla .gps-finde-tarde{ color:var(--danger); font-style:normal; font-weight:600; }
   .gps-zonas-wrap{ display:flex; gap:12px; flex-wrap:wrap; margin:0 0 12px; }
   #gps-zonas-mapa{ flex:1 1 560px; height:480px; border:1px solid var(--line); border-radius:6px; }
   .gps-zonas-lado{ flex:0 0 300px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; font-size:13px; max-height:480px; overflow:auto; }
@@ -4786,7 +4789,9 @@
           <button class="export-btn" id="gps-finde-excel">Exportar a Excel</button>
         </div>
         <div class="seg-status" id="gps-finde-status"></div>
-        <div class="table-wrap"><table id="gps-finde-tabla"><thead><tr><th>Unidad (PosiTrace)</th><th>Unidad en sistema</th><th>Sábado km</th><th>Domingo km</th><th>Total km</th><th>En movimiento</th><th>Viajes</th><th>Primer / último movimiento</th><th>Lugares</th><th></th></tr></thead><tbody id="gps-finde-tbody"></tbody></table></div>
+        <div class="table-wrap"><table id="gps-finde-tabla"><thead>
+          <tr><th rowspan="2">Unidad (PosiTrace)</th><th rowspan="2">Unidad en sistema</th><th colspan="3" class="gps-finde-dia">Sábado</th><th colspan="3" class="gps-finde-dia">Domingo</th><th rowspan="2">Total km</th><th rowspan="2">Viajes</th><th rowspan="2">Primer / último movimiento</th><th rowspan="2">Lugares</th><th rowspan="2"></th></tr>
+          <tr><th class="gps-finde-ini">Km</th><th title="Activo después de las 10:00 p.m.">Activo después 10 p.m.</th><th title="Duración del viaje">Duración</th><th class="gps-finde-ini">Km</th><th title="Activo después de las 10:00 p.m.">Activo después 10 p.m.</th><th title="Duración del viaje">Duración</th></tr></thead><tbody id="gps-finde-tbody"></tbody></table></div>
       </div>
       <div id="gps-v-rec" style="display:none;">
         <div class="toolbar">
@@ -28093,6 +28098,13 @@ function gpsFiltrarFinde_(){
     return true;
   });
 }
+// Dic-2026: "Activo después de las 10:00 p.m." → "Sí · hasta 23:40" (o la hora del día siguiente).
+function gpsTardeTxt_(hasta, dia){
+  if(!hasta) return '';
+  var hora = hasta.slice(11, 16);
+  return 'Sí · hasta ' + hora + (hasta.slice(0, 10) !== dia ? ' (' + gpsNombreDia_(hasta.slice(0, 10)) + ')' : '');
+}
+function gpsDomingoDe_(sab){ var d = new Date(sab + 'T12:00:00'); d.setDate(d.getDate() + 1); return gpsFechaIso_(d); }
 function gpsPintarFinde_(){
   var r = GPS_FINDE; if(!r) return;
   var lista = gpsFiltrarFinde_();
@@ -28108,11 +28120,13 @@ function gpsPintarFinde_(){
   if(!r.hayDatos){ tb.innerHTML = ''; return; }
   tb.innerHTML = lista.map(function(x){
     return '<tr class="' + (x.viajes ? '' : 'gps-cero') + '"><td>' + escapeHtml(x.equipoGps) + '</td><td>' + escapeHtml(x.codigoUnidad ? x.codigoUnidad + (x.unidad && x.unidad !== x.codigoUnidad ? ' · ' + x.unidad : '') : '—') + '</td>'
-      + '<td>' + gpsKm_(x.kmSab) + '</td><td>' + gpsKm_(x.kmDom) + '</td><td><b>' + gpsKm_(x.kmTotal) + '</b></td><td>' + (x.viajes ? gpsHoras_(x.segMov) : '—') + '</td><td>' + x.viajes + '</td>'
+      + '<td class="gps-finde-ini">' + gpsKm_(x.kmSab) + '</td><td>' + (x.tardeSab ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeSab, r.sabado)) + '</span>' : '') + '</td><td>' + (x.segSab ? gpsHoras_(x.segSab) : '') + '</td>'
+      + '<td class="gps-finde-ini">' + gpsKm_(x.kmDom) + '</td><td>' + (x.tardeDom ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeDom, gpsDomingoDe_(r.sabado))) + '</span>' : '') + '</td><td>' + (x.segDom ? gpsHoras_(x.segDom) : '') + '</td>'
+      + '<td><b>' + gpsKm_(x.kmTotal) + '</b></td><td>' + x.viajes + '</td>'
       + '<td>' + (x.primero ? gpsNombreDia_(x.primero.slice(0, 10)) + ' ' + escapeHtml(x.primero.slice(11, 16)) + ' → ' + gpsNombreDia_(x.ultimo.slice(0, 10)) + ' ' + escapeHtml(x.ultimo.slice(11, 16)) : '—') + '</td>'
       + '<td style="font-size:12px;">' + escapeHtml(x.lugares.join(' · ')) + (x.sospechosos ? ' <span class="gps-sosp" title="Viajes de más de 20 h o con días sin señal: no se suman">(' + x.sospechosos + ' sin señal)</span>' : '') + '</td>'
       + '<td>' + (x.viajes ? '<button class="export-btn gps-ver-rec" data-eq="' + escapeHtml(x.equipoGps) + '">Ver recorrido</button>' : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--text-dim);">Ninguna unidad con ese filtro.</td></tr>';
+  }).join('') || '<tr><td colspan="13" style="text-align:center;color:var(--text-dim);">Ninguna unidad con ese filtro.</td></tr>';
   tb.querySelectorAll('.gps-ver-rec').forEach(function(b){
     b.addEventListener('click', function(){
       var sab = r.sabado, dom = new Date(sab + 'T12:00:00'); dom.setDate(dom.getDate() + 1);
@@ -28122,13 +28136,18 @@ function gpsPintarFinde_(){
 }
 function gpsExcelFinde_(){
   if(!GPS_FINDE || !GPS_FINDE.hayDatos){ alert('No hay datos de ese fin de semana.'); return; }
+  var dom = gpsDomingoDe_(GPS_FINDE.sabado);
   var filas = gpsFiltrarFinde_().map(function(x){
-    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', sab: x.kmSab, dom: x.kmDom, total: x.kmTotal, mov: x.viajes ? gpsHoras_(x.segMov) : '', viajes: x.viajes,
+    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', sab: x.kmSab, tardeSab: gpsTardeTxt_(x.tardeSab, GPS_FINDE.sabado), durSab: x.segSab ? gpsHoras_(x.segSab) : '',
+      dom: x.kmDom, tardeDom: gpsTardeTxt_(x.tardeDom, dom), durDom: x.segDom ? gpsHoras_(x.segDom) : '', total: x.kmTotal, viajes: x.viajes,
       primero: x.primero || '', ultimo: x.ultimo || '', lugares: x.lugares.join(' · ') };
   });
-  var cols = [{header:'Unidad (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16}, {header:'Sábado km', key:'sab', width:11}, {header:'Domingo km', key:'dom', width:11},
-    {header:'Total km', key:'total', width:10}, {header:'En movimiento', key:'mov', width:14}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19}, {header:'Último movimiento', key:'ultimo', width:19}, {header:'Lugares', key:'lugares', width:60}];
-  descargarComoExcel_('GPS - Fin de semana ' + GPS_FINDE.sabado, 'Movimiento de unidades (PosiTrace) sábado y domingo', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_' + GPS_FINDE.sabado);
+  // Mismo orden que el reporte "USO FIN DE SEMANA" (dic-2026).
+  var cols = [{header:'Equipos (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16},
+    {header:'Km recorridos sábado', key:'sab', width:12}, {header:'Activo después de las 10:00 p.m. (sábado)', key:'tardeSab', width:20}, {header:'Duración del viaje (sábado)', key:'durSab', width:14},
+    {header:'Km recorridos domingo', key:'dom', width:12}, {header:'Activo después de las 10:00 p.m. (domingo)', key:'tardeDom', width:20}, {header:'Duración del viaje (domingo)', key:'durDom', width:14},
+    {header:'Total km', key:'total', width:10}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19}, {header:'Último movimiento', key:'ultimo', width:19}, {header:'Lugares', key:'lugares', width:60}];
+  descargarComoExcel_('Uso fin de semana ' + GPS_FINDE.sabado, 'USO DE FIN DE SEMANA (sábado y domingo, PosiTrace)', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_' + GPS_FINDE.sabado);
 }
 
 // ---------- Recorridos ----------

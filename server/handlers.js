@@ -14849,12 +14849,24 @@ async function calcularFindeGps_(sabado) {
   const [equipos] = await pool.query('SELECT e.equipo_gps, e.codigo_unidad, m.unidad FROM gps_equipos e LEFT JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad');
   const [[cubre]] = await pool.query('SELECT COUNT(*) n FROM gps_viajes WHERE inicio >= ? AND inicio < DATE_ADD(?, INTERVAL 2 DAY)', [sabado, sabado]);
   const por = {};
-  equipos.forEach((e) => { por[e.equipo_gps] = { equipoGps: e.equipo_gps, codigoUnidad: e.codigo_unidad || '', unidad: e.unidad || '', kmSab: 0, kmDom: 0, segMov: 0, viajes: 0, primero: null, ultimo: null, lugares: {}, sospechosos: 0 }; });
+  // Dic-2026 (Carlos, formato "USO FIN DE SEMANA"): por día, km, duración de los
+  // viajes y si anduvo después de las 10:00 p.m. (hasta qué hora).
+  const nuevo = (equipoGps, codigo, unidad) => ({ equipoGps, codigoUnidad: codigo || '', unidad: unidad || '', kmSab: 0, kmDom: 0, segSab: 0, segDom: 0, tardeSab: null, tardeDom: null,
+    segMov: 0, viajes: 0, primero: null, ultimo: null, lugares: {}, sospechosos: 0 });
+  equipos.forEach((e) => { por[e.equipo_gps] = nuevo(e.equipo_gps, e.codigo_unidad, e.unidad); });
+  const domingo = sumarDias_(sabado, 1);
   rows.forEach((r) => {
-    const x = por[r.equipo_gps] || (por[r.equipo_gps] = { equipoGps: r.equipo_gps, codigoUnidad: r.codigo_unidad || '', unidad: r.unidad || '', kmSab: 0, kmDom: 0, segMov: 0, viajes: 0, primero: null, ultimo: null, lugares: {}, sospechosos: 0 });
+    const x = por[r.equipo_gps] || (por[r.equipo_gps] = nuevo(r.equipo_gps, r.codigo_unidad, r.unidad));
     if (r.sospechoso) { x.sospechosos++; return; }
     const km = Number(r.km) || 0;
-    if (r.inicio.slice(0, 10) === sabado) x.kmSab += km; else x.kmDom += km;
+    const esSab = r.inicio.slice(0, 10) === sabado;
+    const dia = esSab ? sabado : domingo;
+    if (esSab) { x.kmSab += km; x.segSab += Number(r.duracion_seg) || 0; } else { x.kmDom += km; x.segDom += Number(r.duracion_seg) || 0; }
+    const hasta = r.fin || r.inicio;
+    if (hasta >= dia + ' 22:00:00' && km >= 0.1) {
+      const k = esSab ? 'tardeSab' : 'tardeDom';
+      if (!x[k] || hasta > x[k]) x[k] = hasta;
+    }
     x.segMov += Number(r.duracion_seg) || 0;
     x.viajes++;
     if (!x.primero || r.inicio < x.primero) x.primero = r.inicio;

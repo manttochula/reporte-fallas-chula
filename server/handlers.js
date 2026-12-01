@@ -7243,6 +7243,62 @@ async function getManualPartesOrden(code, nombreUsuario, orden, manualIdElegido)
 
 // Propuesta de la IA: 1) qué secciones del catálogo tienen que ver con la
 // falla; 2) dentro de esas, qué piezas. Solo propone: el técnico decide.
+// Dic-2026 (Carlos): en el dibujo de la sección, tocar el número (llamada) lleva a
+// esa pieza de la lista (Kubota y John Deere). El dibujo es imagen (los números no
+// vienen como texto en el PDF), así que la IA ubica cada número UNA vez y se guarda
+// en manuales_partes_secciones.puntos. Si la IA falla, se reintenta al día siguiente.
+const PUNTOS_EN_CURSO_ = new Map();
+function claveRef_(r) { return (r || '').toString().trim().toUpperCase().replace(/^0+(?=[0-9])/, ''); }
+async function getPuntosDibujoManual(code, nombreUsuario, seccionId, orden) {
+  if (orden) await requiereAccesoOrdenSeccionPorFolio_(code, nombreUsuario, orden, 'visualizar');
+  else await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_MARCAS_, 'visualizar');
+  const id = Number(seccionId) || 0;
+  const [rows] = await pool.query('SELECT id, imagen_url, puntos FROM manuales_partes_secciones WHERE id = ?', [id]);
+  if (!rows.length || !rows[0].imagen_url) return { success: true, puntos: [] };
+  const sec = rows[0];
+  if (sec.puntos) {
+    let g = null; try { g = JSON.parse(sec.puntos); } catch (e) { g = null; }
+    if (g && Array.isArray(g.puntos)) return { success: true, puntos: g.puntos };
+    if (g && g.error && g.en && Date.now() - new Date(g.en).getTime() < 24 * 3600 * 1000) return { success: true, puntos: [], error: g.error };
+  }
+  if (PUNTOS_EN_CURSO_.has(id)) return PUNTOS_EN_CURSO_.get(id);
+  const trabajo = (async () => {
+    const [pz] = await pool.query("SELECT DISTINCT ref FROM manuales_partes_piezas WHERE seccion_id = ? AND ref IS NOT NULL AND ref <> ''", [id]);
+    const refs = pz.map((x) => String(x.ref).trim()).filter(Boolean);
+    const guardar = (obj) => pool.query('UPDATE manuales_partes_secciones SET puntos = ? WHERE id = ?', [JSON.stringify(obj), id]);
+    if (!refs.length) { await guardar({ puntos: [] }); return { success: true, puntos: [] }; }
+    try {
+      const buf = await leerArchivoComoBuffer_(sec.imagen_url);
+      if (!buf || !buf.length || buf.length > 4.5 * 1024 * 1024) throw new Error('El dibujo es demasiado grande para ubicar los números.');
+      const ext = (sec.imagen_url.split('?')[0].split('.').pop() || '').toLowerCase();
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+      const prompt =
+        'Esta imagen es el dibujo de una sección de un catálogo de partes de maquinaria agrícola. ' +
+        'En el dibujo hay números de referencia ("llamadas") que señalan cada pieza: pueden venir dentro de un recuadro o sueltos, con una línea hacia la pieza. ' +
+        'Los números de referencia de esta sección son: ' + refs.join(', ') + '.\n' +
+        'Para CADA uno de esos números que veas impreso en el dibujo, da la posición del CENTRO DEL NÚMERO (no de la pieza) como fracción de la imagen completa: ' +
+        'x de 0 (borde izquierdo) a 1 (borde derecho), y de 0 (arriba) a 1 (abajo), con 3 decimales. Si un número aparece varias veces, ponlo cada vez que aparezca. ' +
+        'No pongas textos que no sean esas llamadas (por ejemplo el código del dibujo o letreros). Si no ves un número, no lo inventes.\n' +
+        'Responde ÚNICAMENTE un objeto JSON, sin texto antes ni después: {"puntos":[{"ref":"6","x":0.123,"y":0.456}]}';
+      const r = extraerJson_(await preguntarleAClaudeSobreImagen_('data:' + mime + ';base64,' + buf.toString('base64'), prompt)) || {};
+      const porClave = new Map(refs.map((x) => [claveRef_(x), x]));
+      const puntos = (Array.isArray(r.puntos) ? r.puntos : [])
+        .map((p) => ({ ref: porClave.get(claveRef_(p && p.ref)), x: Number(p && p.x), y: Number(p && p.y) }))
+        .filter((p) => p.ref && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
+        .map((p) => ({ ref: p.ref, x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 }))
+        .slice(0, 200);
+      await guardar({ puntos, en: new Date().toISOString() });
+      return { success: true, puntos };
+    } catch (err) {
+      const msg = (err && err.message) || String(err);
+      await guardar({ error: msg.slice(0, 300), en: new Date().toISOString() });
+      return { success: true, puntos: [], error: msg };
+    }
+  })();
+  PUNTOS_EN_CURSO_.set(id, trabajo);
+  try { return await trabajo; } finally { PUNTOS_EN_CURSO_.delete(id); }
+}
+
 async function proponerPiezasManual(code, nombreUsuario, orden, manualId, textoExtra) {
   await requiereAccesoOrdenSeccionPorFolio_(code, nombreUsuario, orden, 'visualizar');
   const manual = await datosManualPartes_(Number(manualId));
@@ -14453,6 +14509,7 @@ module.exports = {
   getManualPartes,
   getManualPartesOrden,
   proponerPiezasManual,
+  getPuntosDibujoManual,
   guardarCostoReparacion,
   marcarRefaccionNecesariaEntregada,
   marcarRefaccionNecesariaPendiente,

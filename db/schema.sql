@@ -3975,6 +3975,12 @@ PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'manuales_partes_secciones' AND column_name = 'titulo_original');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE manuales_partes_secciones ADD COLUMN titulo_original VARCHAR(255) DEFAULT NULL, ADD COLUMN grupo_original VARCHAR(255) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+-- Dic-2026 (Carlos): tocar el número del dibujo lleva a la pieza. Dónde está cada
+-- número en el dibujo (lo ubica la IA la primera vez que se abre la sección):
+-- JSON {"puntos":[{"ref":"6","x":0.55,"y":0.42}]} (x/y = fracción del ancho/alto).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'manuales_partes_secciones' AND column_name = 'puntos');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE manuales_partes_secciones ADD COLUMN puntos MEDIUMTEXT DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'manuales_partes_piezas' AND column_name = 'descripcion_original');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE manuales_partes_piezas ADD COLUMN descripcion_original VARCHAR(255) DEFAULT NULL, ADD COLUMN observaciones_original VARCHAR(255) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

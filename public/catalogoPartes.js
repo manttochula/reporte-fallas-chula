@@ -70,6 +70,13 @@
     '.cp-dibujo{display:block;width:100%;max-width:760px;margin:0 auto;cursor:zoom-in;}',
     '.cp-dibujo.cp-zoom{width:200%;max-width:none;cursor:zoom-out;}',
     '.cp-tabla{width:100%;border-collapse:collapse;font-size:12.5px;}',
+    // Dic-2026: números del dibujo que se pueden tocar (llevan a la pieza).
+    '.cp-dibujo-caja{position:relative;}',
+    '.cp-punto{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid rgba(54,124,43,.55);background:rgba(54,124,43,.10);cursor:pointer;padding:0;z-index:1;}',
+    '.cp-punto:hover{background:rgba(54,124,43,.25);}',
+    '.cp-punto.cp-activo{border-color:#d9a400;background:rgba(255,200,0,.40);box-shadow:0 0 0 3px rgba(255,200,0,.35);}',
+    '.cp-dibujo-nota{font-size:11px;color:#888;text-align:center;padding:2px 0 4px;}',
+    '.cp-ref-movil{display:none;font-weight:700;color:#367c2b;margin-right:4px;}',
     '.cp-tabla th{position:sticky;top:0;background:#f6f6f6;text-align:left;padding:6px;border-bottom:1px solid #ddd;font-weight:600;}',
     '.cp-tabla td{padding:6px;border-bottom:1px solid #eee;vertical-align:top;}',
     '.cp-tabla tr.cp-propuesta td{background:#f7f3ff;}',
@@ -108,7 +115,7 @@
     '@media (max-width:760px){.cp-dibujo-wrap{max-height:30vh;}.cp-detalle tr[data-pieza]{scroll-margin-top:calc(30vh + 30px);}.cp-dibujo{max-height:29vh;}.cp-overlay{padding:0;}.cp-ventana{border-radius:0;}.cp-cuerpo{grid-template-columns:1fr;grid-template-rows:auto 1fr;}',
     '.cp-secciones{max-height:32vh;border-right:none;border-bottom:1px solid #eee;}.cp-tabla .cp-col-notas,.cp-tabla .cp-col-no,.cp-tabla .cp-col-sec,.cp-tabla .cp-col-cant{display:none;}.cp-sec-movil{display:block;}',
     '.cp-ventana .cp-tabla tbody td,.cp-ventana .cp-tabla thead th{padding:6px 4px;}.cp-detalle{padding:10px;}',
-    '.cp-agregar{padding:5px 7px;}}',
+    '.cp-agregar{padding:5px 7px;}.cp-ref-movil{display:inline;}}',
   ].join('\n');
 
   function inyectarCss_() {
@@ -200,6 +207,8 @@
       grupoClave: null,
       busqueda: '',
       resaltarPieza: null,
+      resaltarRef: null,
+      puntos: {},          // seccionId -> [{ref,x,y}] (dónde está cada número en el dibujo)
       propuesta: { secciones: [], piezas: {} },
       agregadas: {},
     };
@@ -422,6 +431,7 @@
     V.vista = 'seccion';
     V.seccionId = id;
     V.resaltarPieza = piezaId || null;
+    V.resaltarRef = null;
     if (V.busqueda) {
       V.busqueda = '';
       document.getElementById('cp-buscar').value = '';
@@ -449,13 +459,14 @@
       var ya = V.agregadas[p.id];
       accion = '<button type="button" class="cp-agregar" data-agregar="' + p.id + '"' + (ya ? ' disabled' : '') + '>' + (ya ? '✓ Agregada' : 'Agregar') + '</button>';
     }
-    return '<tr data-pieza="' + p.id + '" class="' + (motivo !== undefined ? 'cp-propuesta' : '') + (V.resaltarPieza === p.id ? ' cp-resaltada' : '') + '">' +
+    var marcada = V.resaltarPieza === p.id || (!conSeccion && V.resaltarRef !== null && claveRef_(p.ref) === V.resaltarRef);
+    return '<tr data-pieza="' + p.id + '" data-ref="' + esc_(claveRef_(p.ref)) + '" class="' + (motivo !== undefined ? 'cp-propuesta' : '') + (marcada ? ' cp-resaltada' : '') + '">' +
       (conSeccion ? '<td class="cp-col-sec"><button type="button" class="cp-ir" data-ir="' + seccion.id + '" data-ir-pieza="' + p.id + '">' + esc_(seccion.titulo) + '</button></td>' : '') +
       '<td class="cp-col-no">' + esc_(p.ref) + '</td>' +
       '<td class="cp-col-codigo">' + esc_(p.codigo || '—') +
         (V.opts.puedeEditarCodigo && p.codigo ? ' <button type="button" class="cp-editar-codigo" data-editar-codigo="' + p.id + '" title="Actualizar el código (el proveedor lo cambió)">✎</button>' : '') +
         (p.codigoAnterior ? '<br><span class="cp-notas" title="Código que traía el manual">antes: ' + esc_(p.codigoAnterior) + '</span>' : '') + '</td>' +
-      '<td>' + esc_(p.descripcion) + (p.descripcionOriginal ? '<br><span class="cp-notas cp-original" title="Como viene en el catálogo">' + esc_(p.descripcionOriginal) + '</span>' : '') +
+      '<td>' + (p.ref ? '<span class="cp-ref-movil">' + esc_(p.ref) + '</span>' : '') + esc_(p.descripcion) + (p.descripcionOriginal ? '<br><span class="cp-notas cp-original" title="Como viene en el catálogo">' + esc_(p.descripcionOriginal) + '</span>' : '') +
       (motivo ? '<span class="cp-motivo">✨ ' + esc_(motivo) + '</span>' : '') +
       (p.cantidad !== null && p.cantidad !== undefined ? '<span class="cp-sec-movil cp-notas">Lleva ' + esc_(p.cantidad) + '</span>' : '') +
       (conSeccion ? '<span class="cp-sec-movil"><button type="button" class="cp-ir" data-ir="' + seccion.id + '" data-ir-pieza="' + p.id + '">' + esc_(seccion.titulo) + '</button></span>' : '') + '</td>' +
@@ -510,7 +521,8 @@
       }
       html += '<h4>' + esc_(s.titulo) + (s.tituloOriginal ? ' <small class="cp-original">(' + esc_(s.tituloOriginal) + ')</small>' : '') + '</h4><div class="cp-sub">' + esc_([s.codigo, s.grupo, s.aplica, s.serie].filter(Boolean).join(' · ')) + '</div>';
       if (s.imagenUrl) {
-        html += '<div class="cp-dibujo-wrap"><img class="cp-dibujo" id="cp-dibujo" alt="Dibujo de ' + esc_(s.titulo) + '" src="' + esc_(u_(s.imagenUrl)) + '" title="Clic para acercar"></div>';
+        html += '<div class="cp-dibujo-wrap"><div class="cp-dibujo-caja" id="cp-dibujo-caja"><img class="cp-dibujo" id="cp-dibujo" data-sec="' + s.id + '" alt="Dibujo de ' + esc_(s.titulo) + '" src="' + esc_(u_(s.imagenUrl)) + '" title="Toca un número para ir a la pieza; en otra parte, para acercar"><div id="cp-puntos"></div></div>' +
+          '<div class="cp-dibujo-nota" id="cp-dibujo-nota"></div></div>';
       }
       html += encabezadoTabla_(false);
       s.piezas.forEach(function (p) { html += filaPieza_(p, s, false); });
@@ -524,7 +536,11 @@
       b.addEventListener('click', function () { irASeccion_(Number(b.getAttribute('data-tarjeta-sec')), null); });
     });
     var img = document.getElementById('cp-dibujo');
-    if (img) img.addEventListener('click', function () { img.classList.toggle('cp-zoom'); });
+    if (img) {
+      img.addEventListener('click', function () { img.classList.toggle('cp-zoom'); posicionarPuntos_(); });
+      img.addEventListener('load', posicionarPuntos_);
+      cargarPuntos_(Number(img.getAttribute('data-sec')));
+    }
     Array.prototype.forEach.call(det.querySelectorAll('[data-agregar]'), function (b) {
       b.addEventListener('click', function () { agregar_(Number(b.getAttribute('data-agregar')), b); });
     });
@@ -534,6 +550,66 @@
     Array.prototype.forEach.call(det.querySelectorAll('[data-ir]'), function (b) {
       b.addEventListener('click', function () { irASeccion_(Number(b.getAttribute('data-ir')), Number(b.getAttribute('data-ir-pieza'))); });
     });
+  }
+
+  // ---- Números del dibujo (dic-2026) ----
+  function claveRef_(r) { return (r === null || r === undefined ? '' : String(r)).trim().toUpperCase().replace(/^0+(?=[0-9])/, ''); }
+  function notaDibujo_(t) { var n = document.getElementById('cp-dibujo-nota'); if (n) n.textContent = t || ''; }
+  function cargarPuntos_(secId) {
+    if (!secId) return;
+    if (V.puntos[secId]) { pintarPuntos_(secId); return; }
+    notaDibujo_('Ubicando los números del dibujo...');
+    llamar_('getPuntosDibujoManual', V.opts.code, V.opts.usuario, secId, V.opts.orden || null).then(function (r) {
+      if (!V) return;
+      V.puntos[secId] = (r && r.success && Array.isArray(r.puntos)) ? r.puntos : [];
+      pintarPuntos_(secId);
+    }).catch(function () { if (V) { V.puntos[secId] = []; pintarPuntos_(secId); } });
+  }
+  function pintarPuntos_(secId) {
+    var img = document.getElementById('cp-dibujo'), cont = document.getElementById('cp-puntos');
+    if (!img || !cont || Number(img.getAttribute('data-sec')) !== secId) return;
+    var lista = V.puntos[secId] || [];
+    cont.innerHTML = lista.map(function (p, i) {
+      return '<button type="button" class="cp-punto' + (V.resaltarRef !== null && claveRef_(p.ref) === V.resaltarRef ? ' cp-activo' : '') + '" data-punto="' + i + '" data-ref="' + esc_(claveRef_(p.ref)) + '" title="Ir a la pieza ' + esc_(p.ref) + '" aria-label="Pieza ' + esc_(p.ref) + '"></button>';
+    }).join('');
+    Array.prototype.forEach.call(cont.querySelectorAll('[data-punto]'), function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); irARef_(b.getAttribute('data-ref')); });
+    });
+    notaDibujo_(lista.length ? 'Toca un número del dibujo para ir a esa pieza.' : '');
+    posicionarPuntos_();
+  }
+  // Coloca cada marca sobre su número: el dibujo se ve con object-fit:contain
+  // (puede tener franjas a los lados), así que se calcula dónde quedó la imagen.
+  function posicionarPuntos_() {
+    var img = document.getElementById('cp-dibujo'), cont = document.getElementById('cp-puntos');
+    if (!img || !cont || !V) return;
+    var lista = (V.puntos || {})[Number(img.getAttribute('data-sec'))] || [];
+    var nw = img.naturalWidth, nh = img.naturalHeight, cw = img.clientWidth, ch = img.clientHeight;
+    if (!nw || !nh || !cw || !ch) return;
+    var esc = Math.min(cw / nw, ch / nh);
+    var x0 = img.offsetLeft + (cw - nw * esc) / 2, y0 = img.offsetTop + (ch - nh * esc) / 2;
+    Array.prototype.forEach.call(cont.querySelectorAll('[data-punto]'), function (b) {
+      var p = lista[Number(b.getAttribute('data-punto'))];
+      if (!p) return;
+      b.style.left = Math.round(x0 + p.x * nw * esc) + 'px';
+      b.style.top = Math.round(y0 + p.y * nh * esc) + 'px';
+    });
+  }
+  // Marca la(s) pieza(s) con ese número y baja hasta la primera.
+  function irARef_(clave) {
+    V.resaltarRef = clave;
+    V.resaltarPieza = null;
+    var det = document.getElementById('cp-detalle');
+    var filas = det.querySelectorAll('tr[data-pieza]');
+    var primera = null;
+    Array.prototype.forEach.call(filas, function (tr) {
+      var si = tr.getAttribute('data-ref') === clave;
+      tr.classList.toggle('cp-resaltada', si);
+      if (si && !primera) primera = tr;
+    });
+    Array.prototype.forEach.call(det.querySelectorAll('.cp-punto'), function (b) { b.classList.toggle('cp-activo', b.getAttribute('data-ref') === clave); });
+    if (primera && primera.scrollIntoView) primera.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else notaDibujo_('El número ' + clave + ' no está en la lista de esta sección.');
   }
 
   // Portada estilo John Deere: tarjetas de los grupos (con el dibujo de su
@@ -862,6 +938,8 @@
   }
 
   window.CatalogoPartes = { abrir: abrir, cerrar: cerrar, subirPdf: subirPdf, traducir: traducir, leerPdf: leerPdf, verFotos: verFotos };
+
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', function () { if (V && V.puntos) posicionarPuntos_(); });
 
   // Visor de fotos suelto (lo usan el Panel y Taller para las fotos de la
   // orden): CatalogoPartes.verFotos([url, ...], indice)

@@ -3700,6 +3700,25 @@ CREATE TABLE IF NOT EXISTS verificaciones_padron (
   placa_cargada  TINYINT(1) NOT NULL DEFAULT 0   -- 1 = la placa de Maquinaria se llenó desde el archivo
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Dic-2026 (Carlos): el costo se separa en Costo verificación y Costo gestión, con
+-- el gestor que hizo el trámite (catálogo de gestores). verificaciones.costo queda
+-- como el TOTAL (verificación + gestión). Las de antes: su costo pasa a ser de verificación.
+CREATE TABLE IF NOT EXISTS verificaciones_gestores (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  nombre         VARCHAR(150) NOT NULL,
+  telefono       VARCHAR(50)  DEFAULT NULL,
+  costo_gestion  DECIMAL(10,2) DEFAULT NULL,   -- lo que cobra normalmente (se propone al registrar)
+  notas          VARCHAR(500) DEFAULT NULL,
+  activo         TINYINT(1) NOT NULL DEFAULT 1,
+  creado_en      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_gestor_nombre (nombre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'verificaciones' AND column_name = 'costo_verificacion');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE verificaciones ADD COLUMN costo_verificacion DECIMAL(10,2) DEFAULT NULL, ADD COLUMN costo_gestion DECIMAL(10,2) DEFAULT NULL, ADD COLUMN gestor_id INT DEFAULT NULL', 'SELECT 1');
+SET @sql_mig = IF(@col_exists = 0, 'UPDATE verificaciones SET costo_verificacion = costo WHERE costo IS NOT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+PREPARE stmt_mig FROM @sql_mig; EXECUTE stmt_mig; DEALLOCATE PREPARE stmt_mig;
+
 -- Unidad automotriz que no se verifica (p. ej. una plana): no aparece como pendiente.
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'maquinaria' AND column_name = 'verificacion_exenta');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE maquinaria ADD COLUMN verificacion_exenta TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');

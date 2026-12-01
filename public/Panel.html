@@ -4920,6 +4920,7 @@
           <option value="exenta">No se verifican</option>
         </select>
         <select id="ver-mes"><option value="">Todos los meses</option></select>
+        <button class="export-btn" id="ver-gestores">Gestores</button>
         <button class="export-btn" id="ver-actualizar">Actualizar</button>
       </div>
       <div class="seg-sub" style="margin:2px 0 8px;">El periodo se calcula con el último número de la placa: 5-6 ene-feb / jul-ago · 7-8 feb-mar / ago-sep · 3-4 mar-abr / sep-oct · 1-2 abr-may / oct-nov · 9-0 may-jun / nov-dic.</div>
@@ -4947,8 +4948,13 @@
         </div>
         <div class="maq-field-row">
           <div class="maq-field"><label>Folio del certificado</label><input type="text" id="ver-f-folio"></div>
-          <div class="maq-field"><label>Costo pagado</label><input type="number" id="ver-f-costo" min="0" step="0.01"></div>
+          <div class="maq-field"><label>Costo verificación</label><input type="number" id="ver-f-costo" min="0" step="0.01" placeholder="Lo que cobró el verificentro"></div>
         </div>
+        <div class="maq-field-row">
+          <div class="maq-field"><label>Gestor <button type="button" class="seg-btn-claro" id="ver-f-gestores" style="padding:1px 7px;font-size:11px;margin-left:4px;">Catálogo</button></label><select id="ver-f-gestor"><option value="">— Sin gestor —</option></select></div>
+          <div class="maq-field"><label>Costo gestión</label><input type="number" id="ver-f-costo-gestion" min="0" step="0.01" placeholder="Lo que cobró el gestor"></div>
+        </div>
+        <div class="seg-sub" id="ver-f-total" style="margin:-4px 0 8px;text-align:right;font-weight:600;"></div>
         <div class="maq-field"><label>Comprobante (PDF o foto)</label><input type="file" id="ver-f-archivo" accept="application/pdf,image/*"><div class="seg-pdf-actual" id="ver-f-archivo-actual"></div></div>
         <div class="maq-field"><label>Observaciones</label><textarea id="ver-f-obs"></textarea></div>
         <div class="maq-modal-actions">
@@ -4956,6 +4962,26 @@
           <button class="maq-save-btn" id="ver-guardar">Guardar</button>
         </div>
         <div class="maq-modal-status" id="ver-f-status"></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="vg-overlay">
+      <div class="maq-modal" style="max-width:720px;">
+        <button class="maq-modal-close" id="vg-cerrar">&times;</button>
+        <h3>Gestores de verificación</h3>
+        <div class="seg-sub" style="margin-bottom:8px;">Quien hace el trámite de la verificación. El costo de gestión que pongas aquí se propone al registrar (se puede cambiar en cada una).</div>
+        <div class="table-wrap" style="max-height:300px;overflow:auto;"><table class="vg-tabla"><thead><tr><th>Gestor</th><th>Teléfono</th><th>Costo gestión</th><th>Verificaciones</th><th></th></tr></thead><tbody id="vg-tbody"></tbody></table></div>
+        <div class="avance-paso" style="margin:12px 0 6px;" id="vg-form-titulo">Agregar gestor</div>
+        <input type="hidden" id="vg-id">
+        <div class="maq-field-row">
+          <div class="maq-field"><label>Nombre *</label><input type="text" id="vg-nombre" maxlength="150"></div>
+          <div class="maq-field"><label>Teléfono</label><input type="text" id="vg-telefono" maxlength="50"></div>
+          <div class="maq-field"><label>Costo de gestión usual</label><input type="number" id="vg-costo" min="0" step="0.01"></div>
+        </div>
+        <div class="maq-field"><label>Notas</label><input type="text" id="vg-notas" maxlength="500" placeholder="Ej. zona, verificentro donde trabaja..."></div>
+        <label class="seg-sub" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="vg-activo" checked style="width:auto;"> Activo (aparece para elegir)</label>
+        <div class="maq-modal-actions"><button class="seg-btn-claro" id="vg-nuevo" style="margin-right:auto;">Limpiar</button><button class="maq-save-btn" id="vg-guardar">Guardar gestor</button></div>
+        <div class="maq-modal-status" id="vg-status"></div>
       </div>
     </div>
 
@@ -5377,7 +5403,7 @@ var PANEL_SOLO_EN_LINEA = {
   buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true,
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
-  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
+  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
   actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
@@ -21502,7 +21528,8 @@ function renderVerificaciones_(){
     + tarjeta(cuenta('vencida'), 'Vencidas sin verificar', 'rojo', 'vencida')
     + tarjeta(periodosHechos + ' / ' + periodosTot, 'Verificaciones ' + d.anio, 'verde', 'verificada')
     + tarjeta(d.unidades.filter(verPendienteDato_).length, 'Pendientes de llenar dato', 'rojo', 'pendiente_dato')
-    + (d.sinUnidad.length ? tarjeta(d.sinUnidad.length, 'Del archivo sin unidad', 'ambar', 'sin_unidad') : '');
+    + (d.sinUnidad.length ? tarjeta(d.sinUnidad.length, 'Del archivo sin unidad', 'ambar', 'sin_unidad') : '')
+    + tarjeta(segMoney_(d.gastoAnio || 0), 'Gastado ' + d.anio + ' (verificación + gestión)', '', 'verificada');
   document.querySelectorAll('#ver-tarjetas .seg-tarjeta').forEach(function(t){
     t.addEventListener('click', function(){
       if(t.dataset.filtro === 'sin_unidad'){ document.getElementById('ver-sin-unidad-wrap').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -21521,7 +21548,7 @@ function renderVerificaciones_(){
     if(!p) return '<span class="seg-sub">—</span>';
     var r = p.registro;
     var html = '<div><b>' + p.texto + '</b> ' + '<span class="seg-badge ' + VER_ESTADO_CLASE[p.estado] + '">' + VER_ESTADO_TXT[p.estado] + '</span></div>';
-    if(r) html += '<div class="seg-sub">' + segFechaTxt_(r.fecha) + (r.holograma ? ' · holograma ' + escapeHtml(r.holograma) : '') + (r.folio ? ' · folio ' + escapeHtml(r.folio) : '') + (r.costo !== null ? ' · ' + segMoney_(r.costo) : '')
+    if(r) html += '<div class="seg-sub">' + segFechaTxt_(r.fecha) + (r.holograma ? ' · holograma ' + escapeHtml(r.holograma) : '') + (r.folio ? ' · folio ' + escapeHtml(r.folio) : '') + (r.costo !== null ? ' · ' + segMoney_(r.costo) + (r.costoGestion !== null && r.costoGestion !== undefined ? ' <span title="Verificación ' + segMoney_(r.costoVerificacion) + ' + gestión ' + segMoney_(r.costoGestion) + '">(verif. ' + segMoney_(r.costoVerificacion) + ' + gestión ' + segMoney_(r.costoGestion) + ')</span>' : '') : '') + (r.gestor ? ' · gestor ' + escapeHtml(r.gestor) : '')
       + (r.comprobanteUrl ? ' · <a href="' + escapeHtml(r.comprobanteUrl) + '" target="_blank" rel="noopener">comprobante</a>' : '') + '</div>';
     if(puede && p.estado !== 'exenta') html += '<button type="button" class="seg-btn-claro ver-btn-reg" style="padding:3px 8px;font-size:11.5px;margin-top:3px;" data-codigo="' + escapeHtml(u.codigoUnidad) + '" data-periodo="' + p.periodo + '">' + (r ? 'Ver / editar' : 'Registrar') + '</button>';
     else if(r) html += '<button type="button" class="seg-btn-claro ver-btn-reg" style="padding:3px 8px;font-size:11.5px;margin-top:3px;" data-codigo="' + escapeHtml(u.codigoUnidad) + '" data-periodo="' + p.periodo + '">Ver</button>';
@@ -21576,7 +21603,11 @@ function verAbrirRegistro_(codigo, periodo){
   document.getElementById('ver-f-fecha').value = r ? r.fecha : ahDiaHoy_();
   document.getElementById('ver-f-holograma').value = r ? r.holograma : '';
   document.getElementById('ver-f-folio').value = r ? r.folio : '';
-  document.getElementById('ver-f-costo').value = r && r.costo !== null ? r.costo : '';
+  var cv = r ? (r.costoVerificacion !== null && r.costoVerificacion !== undefined ? r.costoVerificacion : (r.costoGestion === null || r.costoGestion === undefined ? r.costo : null)) : null;
+  document.getElementById('ver-f-costo').value = cv !== null && cv !== undefined ? cv : '';
+  document.getElementById('ver-f-costo-gestion').value = r && r.costoGestion !== null && r.costoGestion !== undefined ? r.costoGestion : '';
+  verLlenarGestores_(r ? r.gestorId : null);
+  verTotal_();
   document.getElementById('ver-f-obs').value = r ? r.observaciones : '';
   document.getElementById('ver-f-archivo').value = '';
   document.getElementById('ver-f-archivo-actual').innerHTML = r && r.comprobanteUrl ? 'Actual: <a href="' + escapeHtml(r.comprobanteUrl) + '" target="_blank" rel="noopener">ver comprobante</a> (sube otro para reemplazarlo)' : '';
@@ -21590,7 +21621,8 @@ document.getElementById('ver-guardar').addEventListener('click', function(){
   var btn = this, st = document.getElementById('ver-f-status');
   var datos = { codigoUnidad: document.getElementById('ver-f-codigo').value, anio: VER_DATOS.anio, periodo: Number(document.getElementById('ver-f-periodo').value),
     fecha: document.getElementById('ver-f-fecha').value, holograma: document.getElementById('ver-f-holograma').value, folio: document.getElementById('ver-f-folio').value,
-    costo: document.getElementById('ver-f-costo').value, observaciones: document.getElementById('ver-f-obs').value };
+    costoVerificacion: document.getElementById('ver-f-costo').value, costoGestion: document.getElementById('ver-f-costo-gestion').value,
+    gestorId: Number(document.getElementById('ver-f-gestor').value) || null, observaciones: document.getElementById('ver-f-obs').value };
   var enviar = function(){
     btn.disabled = true; st.textContent = 'Guardando...'; st.className = 'maq-modal-status show';
     google.script.run
@@ -21617,6 +21649,80 @@ document.getElementById('ver-borrar').addEventListener('click', function(){
     .withSuccessHandler(function(r){ if(!r || !r.success){ alert((r && r.error) || 'No se pudo.'); return; } document.getElementById('ver-overlay').classList.remove('open'); cargarVerificaciones_(); })
     .withFailureHandler(function(){ alert('No se pudo.'); })
     .eliminarVerificacion(ACCESS_CODE, PANEL_USUARIO, id);
+});
+// ---- Costo de gestión y catálogo de gestores (dic-2026) ----
+function verLlenarGestores_(elegido){
+  var sel = document.getElementById('ver-f-gestor');
+  var gs = (VER_DATOS && VER_DATOS.gestores) || [];
+  sel.innerHTML = '<option value="">— Sin gestor —</option>' + gs.filter(function(g){ return g.activo || g.id === elegido; }).map(function(g){
+    return '<option value="' + g.id + '">' + escapeHtml(g.nombre) + (g.activo ? '' : ' (inactivo)') + '</option>';
+  }).join('');
+  sel.value = elegido ? String(elegido) : '';
+}
+function verTotal_(){
+  var a = parseFloat(document.getElementById('ver-f-costo').value), b = parseFloat(document.getElementById('ver-f-costo-gestion').value);
+  var el = document.getElementById('ver-f-total');
+  el.textContent = (isNaN(a) && isNaN(b)) ? '' : 'Total: ' + segMoney_((isNaN(a) ? 0 : a) + (isNaN(b) ? 0 : b));
+}
+document.getElementById('ver-f-costo').addEventListener('input', verTotal_);
+document.getElementById('ver-f-costo-gestion').addEventListener('input', verTotal_);
+document.getElementById('ver-f-gestor').addEventListener('change', function(){
+  var g = ((VER_DATOS && VER_DATOS.gestores) || []).find(function(x){ return x.id === Number(this.value); }, this);
+  var c = document.getElementById('ver-f-costo-gestion');
+  if(g && g.costoGestion !== null && c.value === '') { c.value = g.costoGestion; verTotal_(); }
+});
+function vgPintar_(){
+  var gs = (VER_DATOS && VER_DATOS.gestores) || [];
+  var usos = {};
+  ((VER_DATOS && VER_DATOS.unidades) || []).forEach(function(u){ u.periodos.forEach(function(p){ if(p.registro && p.registro.gestorId) usos[p.registro.gestorId] = (usos[p.registro.gestorId] || 0) + 1; }); });
+  var puede = verPuede_();
+  document.getElementById('vg-tbody').innerHTML = gs.length ? gs.map(function(g){
+    return '<tr' + (g.activo ? '' : ' style="opacity:.55;"') + '><td><b>' + escapeHtml(g.nombre) + '</b>' + (g.notas ? '<div class="seg-sub">' + escapeHtml(g.notas) + '</div>' : '') + (g.activo ? '' : ' <span class="seg-sub">(inactivo)</span>') + '</td>'
+      + '<td>' + escapeHtml(g.telefono || '—') + '</td><td>' + segMoney_(g.costoGestion) + '</td><td>' + (usos[g.id] || 0) + ' en ' + VER_DATOS.anio + '</td>'
+      + '<td>' + (puede ? '<button type="button" class="seg-btn-claro vg-editar" data-id="' + g.id + '" style="padding:2px 8px;font-size:11.5px;">Editar</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="5" class="seg-sub">Todavía no hay gestores. Agrégalos abajo.</td></tr>';
+  document.querySelectorAll('#vg-tbody .vg-editar').forEach(function(b){ b.addEventListener('click', function(){ vgForm_(gs.find(function(x){ return x.id === Number(b.dataset.id); })); }); });
+  ['vg-guardar', 'vg-nuevo'].forEach(function(id){ document.getElementById(id).style.display = puede ? '' : 'none'; });
+}
+function vgForm_(g){
+  document.getElementById('vg-form-titulo').textContent = g ? 'Editar gestor: ' + g.nombre : 'Agregar gestor';
+  document.getElementById('vg-id').value = g ? g.id : '';
+  document.getElementById('vg-nombre').value = g ? g.nombre : '';
+  document.getElementById('vg-telefono').value = g ? g.telefono : '';
+  document.getElementById('vg-costo').value = g && g.costoGestion !== null ? g.costoGestion : '';
+  document.getElementById('vg-notas').value = g ? g.notas : '';
+  document.getElementById('vg-activo').checked = g ? g.activo : true;
+  var st = document.getElementById('vg-status'); st.textContent = ''; st.className = 'maq-modal-status';
+}
+function vgAbrir_(){
+  if(!VER_DATOS) return;
+  var ov = document.getElementById('vg-overlay');
+  if(ov.parentNode !== document.body) document.body.appendChild(ov);
+  vgForm_(null); vgPintar_(); ov.classList.add('open');
+}
+document.getElementById('ver-gestores').addEventListener('click', vgAbrir_);
+document.getElementById('ver-f-gestores').addEventListener('click', vgAbrir_);
+document.getElementById('vg-cerrar').addEventListener('click', function(){ document.getElementById('vg-overlay').classList.remove('open'); });
+document.getElementById('vg-nuevo').addEventListener('click', function(){ vgForm_(null); });
+document.getElementById('vg-guardar').addEventListener('click', function(){
+  var btn = this, st = document.getElementById('vg-status');
+  var datos = { id: Number(document.getElementById('vg-id').value) || null, nombre: document.getElementById('vg-nombre').value, telefono: document.getElementById('vg-telefono').value,
+    costoGestion: document.getElementById('vg-costo').value, notas: document.getElementById('vg-notas').value, activo: document.getElementById('vg-activo').checked };
+  btn.disabled = true; st.textContent = 'Guardando...'; st.className = 'maq-modal-status show';
+  google.script.run
+    .withSuccessHandler(function(r){
+      btn.disabled = false;
+      if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; return; }
+      st.textContent = 'Guardado.'; st.className = 'maq-modal-status show';
+      // Recarga los datos y, si el registro está abierto, deja elegido el gestor nuevo.
+      var abierto = document.getElementById('ver-overlay').classList.contains('open');
+      google.script.run.withSuccessHandler(function(d){
+        if(d && d.success){ VER_DATOS = d; renderVerificaciones_(); vgPintar_(); vgForm_(null);
+          if(abierto){ var prev = document.getElementById('ver-f-gestor').value; verLlenarGestores_(datos.id ? (Number(prev) || null) : r.id); if(!datos.id) document.getElementById('ver-f-gestor').dispatchEvent(new Event('change')); } }
+      }).getVerificaciones(ACCESS_CODE, PANEL_USUARIO, VER_DATOS.anio);
+    })
+    .withFailureHandler(function(e){ btn.disabled = false; st.textContent = (e && e.message) || 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; })
+    .guardarGestorVerificacion(ACCESS_CODE, PANEL_USUARIO, datos);
 });
 document.getElementById('ver-anio').addEventListener('change', cargarVerificaciones_);
 document.getElementById('ver-actualizar').addEventListener('click', cargarVerificaciones_);

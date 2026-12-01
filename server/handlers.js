@@ -13931,6 +13931,9 @@ async function getVerificaciones(code, nombreUsuario, anio) {
       WHERE m.usa_gasolina = 1` + (relacionadas.length ? ' OR m.codigo_unidad IN (?)' : '') + `
       ORDER BY m.codigo_unidad`, relacionadas.length ? [relacionadas] : []);
   const [regs] = await pool.query('SELECT * FROM verificaciones WHERE anio = ?', [a]);
+  const [gestores] = await pool.query('SELECT id, nombre, telefono, costo_gestion, notas, activo FROM verificaciones_gestores ORDER BY activo DESC, nombre');
+  const nombreGestor = (id) => { const g = gestores.find((x) => x.id === Number(id)); return g ? g.nombre : ''; };
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
   const unidades = maq.map((m) => {
     const p = pad.find((x) => x.codigo_unidad === m.codigo_unidad) || null;
     const placa = String(m.placa || '').trim();
@@ -13950,7 +13953,8 @@ async function getVerificaciones(code, nombreUsuario, anio) {
         const r = regs.find((x) => x.codigo_unidad === m.codigo_unidad && Number(x.periodo) === per.periodo) || null;
         return Object.assign({}, per, {
           estado: exenta && !r ? 'exenta' : estadoPeriodoVerif_(a, per, hoy, r),
-          registro: r ? { id: r.id, fecha: fechaSoloOrNull(r.fecha), holograma: r.holograma || '', folio: r.folio || '', costo: r.costo === null ? null : Number(r.costo),
+          registro: r ? { id: r.id, fecha: fechaSoloOrNull(r.fecha), holograma: r.holograma || '', folio: r.folio || '', costo: num(r.costo),
+            costoVerificacion: num(r.costo_verificacion), costoGestion: num(r.costo_gestion), gestorId: r.gestor_id || null, gestor: r.gestor_id ? nombreGestor(r.gestor_id) : '',
             comprobanteUrl: r.comprobante_url || '', observaciones: r.observaciones || '', placa: r.placa || '', registradoPor: r.registrado_por || '' } : null,
         });
       }),
@@ -13959,7 +13963,9 @@ async function getVerificaciones(code, nombreUsuario, anio) {
   const sinUnidad = pad.filter((p) => !p.codigo_unidad).map((p) => ({ af: p.af, conductor: p.conductor || '', marca: p.marca || '', modelo: p.modelo || '', anio: p.anio_modelo || '', placa: p.placa || '', serie: p.serie || '' }));
   const anios = [];
   for (let y = VERIF_ANIO_MIN; y <= Math.max(anioHoy + 1, VERIF_ANIO_MIN); y++) anios.push(y);
-  return { success: true, hoy, anio: a, anios, unidades, sinUnidad };
+  const gastoAnio = regs.reduce((t, r) => t + (Number(r.costo) || 0), 0);
+  return { success: true, hoy, anio: a, anios, unidades, sinUnidad, gastoAnio: Math.round(gastoAnio * 100) / 100,
+    gestores: gestores.map((g) => ({ id: g.id, nombre: g.nombre, telefono: g.telefono || '', costoGestion: num(g.costo_gestion), notas: g.notas || '', activo: !!Number(g.activo) })) };
 }
 
 // data: { codigoUnidad, anio, periodo, fecha, holograma, folio, costo, observaciones, archivoDataUrl }
@@ -13976,8 +13982,18 @@ async function guardarVerificacion(code, nombreUsuario, data) {
   if (fecha > fechaMexico_()) return { success: false, error: 'La fecha no puede ser futura.' };
   const [[m]] = await pool.query('SELECT codigo_unidad, placa FROM maquinaria WHERE codigo_unidad = ?', [codigo]);
   if (!m) return { success: false, error: 'Esa unidad ya no existe en Maquinaria.' };
-  const costo = data.costo === '' || data.costo === null || data.costo === undefined ? null : Number(data.costo);
-  if (costo !== null && !(costo >= 0)) return { success: false, error: 'Revisa el costo.' };
+  // Dic-2026: costo de verificación + costo de gestión (con su gestor). costo = total.
+  const aNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+  const costoVerif = aNum(data.costoVerificacion !== undefined ? data.costoVerificacion : data.costo);
+  const costoGestion = aNum(data.costoGestion);
+  if (costoVerif !== null && !(costoVerif >= 0)) return { success: false, error: 'Revisa el costo de la verificación.' };
+  if (costoGestion !== null && !(costoGestion >= 0)) return { success: false, error: 'Revisa el costo de la gestión.' };
+  const gestorId = Number(data.gestorId) || null;
+  if (gestorId) {
+    const [[g]] = await pool.query('SELECT id FROM verificaciones_gestores WHERE id = ?', [gestorId]);
+    if (!g) return { success: false, error: 'Ese gestor ya no existe.' };
+  }
+  const costo = costoVerif === null && costoGestion === null ? null : Math.round(((costoVerif || 0) + (costoGestion || 0)) * 100) / 100;
   let url = null;
   if (data.archivoDataUrl) {
     if (!/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,/i.test(data.archivoDataUrl)) return { success: false, error: 'El comprobante debe ser PDF o foto.' };
@@ -13986,13 +14002,39 @@ async function guardarVerificacion(code, nombreUsuario, data) {
   }
   const t = (v, n) => { const x = String(v === null || v === undefined ? '' : v).trim(); return x ? x.slice(0, n) : null; };
   await pool.query(
-    `INSERT INTO verificaciones (codigo_unidad, anio, periodo, placa, fecha, holograma, folio, costo, comprobante_url, observaciones, registrado_por)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO verificaciones (codigo_unidad, anio, periodo, placa, fecha, holograma, folio, costo, costo_verificacion, costo_gestion, gestor_id, comprobante_url, observaciones, registrado_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE placa = VALUES(placa), fecha = VALUES(fecha), holograma = VALUES(holograma), folio = VALUES(folio), costo = VALUES(costo),
+       costo_verificacion = VALUES(costo_verificacion), costo_gestion = VALUES(costo_gestion), gestor_id = VALUES(gestor_id),
        comprobante_url = COALESCE(VALUES(comprobante_url), comprobante_url), observaciones = VALUES(observaciones), registrado_por = VALUES(registrado_por)`,
-    [codigo, anio, periodo, t(m.placa, 50), fecha, t(data.holograma, 10), t(data.folio, 60), costo, url, t(data.observaciones, 2000), t(nombreUsuario, 255)]);
+    [codigo, anio, periodo, t(m.placa, 50), fecha, t(data.holograma, 10), t(data.folio, 60), costo, costoVerif, costoGestion, gestorId, url, t(data.observaciones, 2000), t(nombreUsuario, 255)]);
   await registrarAuditoria_('verificaciones', codigo, 'verificacion', nombreUsuario, anio + ' periodo ' + periodo + ' · ' + fecha + (data.folio ? ' · folio ' + data.folio : ''));
   return { success: true };
+}
+
+// Catálogo de gestores de verificación (dic-2026). data: { id?, nombre, telefono, costoGestion, notas, activo }
+async function guardarGestorVerificacion(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'verificaciones', 'capturar');
+  data = data || {};
+  const id = Number(data.id) || null;
+  const nombre = String(data.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 150);
+  if (!nombre) return { success: false, error: 'Escribe el nombre del gestor.' };
+  const costo = data.costoGestion === '' || data.costoGestion === null || data.costoGestion === undefined ? null : Number(data.costoGestion);
+  if (costo !== null && !(costo >= 0)) return { success: false, error: 'Revisa el costo de gestión.' };
+  const [dup] = await pool.query('SELECT id FROM verificaciones_gestores WHERE nombre = ? AND id <> ?', [nombre, id || 0]);
+  if (dup.length) return { success: false, error: 'Ya hay un gestor con ese nombre.' };
+  const t = (v, n) => { const x = String(v === null || v === undefined ? '' : v).trim(); return x ? x.slice(0, n) : null; };
+  const activo = data.activo === false ? 0 : 1;
+  let nuevoId = id;
+  if (id) {
+    const [u] = await pool.query('UPDATE verificaciones_gestores SET nombre = ?, telefono = ?, costo_gestion = ?, notas = ?, activo = ? WHERE id = ?', [nombre, t(data.telefono, 50), costo, t(data.notas, 500), activo, id]);
+    if (!u.affectedRows) return { success: false, error: 'Ese gestor ya no existe.' };
+  } else {
+    const [r] = await pool.query('INSERT INTO verificaciones_gestores (nombre, telefono, costo_gestion, notas, activo) VALUES (?, ?, ?, ?, ?)', [nombre, t(data.telefono, 50), costo, t(data.notas, 500), activo]);
+    nuevoId = r.insertId;
+  }
+  await registrarAuditoria_('verificaciones_gestores', String(nuevoId), id ? 'editar' : 'alta', nombreUsuario, nombre + (activo ? '' : ' (desactivado)'));
+  return { success: true, id: nuevoId };
 }
 
 async function eliminarVerificacion(code, nombreUsuario, id) {
@@ -14402,6 +14444,7 @@ module.exports = {
   eliminarSiniestroSeguro, prepararInventarioSeguros, aplicarInventarioSeguros, leerInventarioUnidades_, guardarCotizacionSeguro, eliminarCotizacionSeguro, getComparativoSeguro,
   getVerificaciones,
   guardarVerificacion,
+  guardarGestorVerificacion,
   eliminarVerificacion,
   guardarPlacaVerificacion,
   marcarExentaVerificacion,

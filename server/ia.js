@@ -139,6 +139,11 @@ async function _llamarClaude(contentBlocks, mensajeFaltaLlave) {
           detalle
       );
     }
+    // Dic-2026: la cuenta de Anthropic se quedó sin saldo (pasa con todas las funciones de IA).
+    if (/credit balance is too low/i.test(detalle || '')) {
+      throw new Error('La cuenta de IA (Anthropic) se quedó sin saldo. El administrador debe recargar créditos en console.anthropic.com → Plans & Billing; ' +
+        'en cuanto se recargue vuelve a funcionar (no hay que cambiar nada en el sistema).');
+    }
     if (resp.status === 429) {
       throw new Error('Se alcanzó el límite de uso de la IA por ahora. Intenta de nuevo en unos minutos.');
     }

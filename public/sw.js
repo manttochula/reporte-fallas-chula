@@ -12,7 +12,7 @@
 // manifiesto/ícono con que se instala) carguen sin señal; una vez cargada,
 // el resto (encolar y reintentar el envío) lo hace el propio Index.html
 // con IndexedDB + fetch normal.
-const CACHE_NOMBRE = 'reportar-shell-v5';
+const CACHE_NOMBRE = 'reportar-shell-v6';
 // Librerías y tipografías de otros sitios que usa el Panel (no cambian:
 // llevan la versión en la dirección). Se guardan la primera vez y después
 // se usan de la copia, para que el Panel se vea igual sin internet.
@@ -103,8 +103,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Dic-2026: los scripts compartidos (catalogoPartes.js) primero de la red: con
+  // "la guardada gana" un cambio recién publicado no se veía hasta la 2ª vez.
+  if (/\.js$/.test(url.pathname)) { event.respondWith(responderRedPrimero_(url)); return; }
   event.respondWith(responderPagina_(event, url));
 });
+
+async function responderRedPrimero_(url) {
+  const guardada = await caches.match(url.pathname);
+  try {
+    const r = await Promise.race([
+      fetch(url.pathname, { cache: 'no-store' }),
+      new Promise((ok, mal) => setTimeout(() => (guardada ? mal(new Error('lenta')) : null), 5000)),
+    ]);
+    if (r && r.ok) { const copia = r.clone(); caches.open(CACHE_NOMBRE).then((c) => c.put(url.pathname, copia)); return r; }
+    return guardada || r;
+  } catch (e) {
+    if (guardada) return guardada;
+    throw e;
+  }
+}
 
 async function responderPagina_(event, url) {
   const guardada = await caches.match(url.pathname);

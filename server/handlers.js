@@ -7249,7 +7249,7 @@ async function getManualPartesOrden(code, nombreUsuario, orden, manualIdElegido)
 // en manuales_partes_secciones.puntos. Si la IA falla, se reintenta al día siguiente.
 const PUNTOS_EN_CURSO_ = new Map();
 function claveRef_(r) { return (r || '').toString().trim().toUpperCase().replace(/^0+(?=[0-9])/, ''); }
-async function getPuntosDibujoManual(code, nombreUsuario, seccionId, orden) {
+async function getPuntosDibujoManual(code, nombreUsuario, seccionId, orden, reintentar) {
   if (orden) await requiereAccesoOrdenSeccionPorFolio_(code, nombreUsuario, orden, 'visualizar');
   else await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_MARCAS_, 'visualizar');
   const id = Number(seccionId) || 0;
@@ -7258,8 +7258,8 @@ async function getPuntosDibujoManual(code, nombreUsuario, seccionId, orden) {
   const sec = rows[0];
   if (sec.puntos) {
     let g = null; try { g = JSON.parse(sec.puntos); } catch (e) { g = null; }
-    if (g && Array.isArray(g.puntos)) return { success: true, puntos: g.puntos };
-    if (g && g.error && g.en && Date.now() - new Date(g.en).getTime() < 24 * 3600 * 1000) return { success: true, puntos: [], error: g.error };
+    if (g && Array.isArray(g.puntos) && !(reintentar && !g.puntos.length)) return { success: true, puntos: g.puntos };
+    if (g && g.error && !reintentar && g.en && Date.now() - new Date(g.en).getTime() < 24 * 3600 * 1000) return { success: true, puntos: [], error: g.error };
   }
   if (PUNTOS_EN_CURSO_.has(id)) return PUNTOS_EN_CURSO_.get(id);
   const trabajo = (async () => {
@@ -7269,7 +7269,8 @@ async function getPuntosDibujoManual(code, nombreUsuario, seccionId, orden) {
     if (!refs.length) { await guardar({ puntos: [] }); return { success: true, puntos: [] }; }
     try {
       const buf = await leerArchivoComoBuffer_(sec.imagen_url);
-      if (!buf || !buf.length || buf.length > 4.5 * 1024 * 1024) throw new Error('El dibujo es demasiado grande para ubicar los números.');
+      if (!buf || !buf.length) throw new Error('No pude leer el archivo del dibujo.');
+      if (buf.length > 4.5 * 1024 * 1024) throw new Error('El dibujo es demasiado grande para ubicar los números.');
       const ext = (sec.imagen_url.split('?')[0].split('.').pop() || '').toLowerCase();
       const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
       const prompt =

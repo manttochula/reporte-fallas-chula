@@ -555,15 +555,17 @@
   // ---- Números del dibujo (dic-2026) ----
   function claveRef_(r) { return (r === null || r === undefined ? '' : String(r)).trim().toUpperCase().replace(/^0+(?=[0-9])/, ''); }
   function notaDibujo_(t) { var n = document.getElementById('cp-dibujo-nota'); if (n) n.textContent = t || ''; }
-  function cargarPuntos_(secId) {
+  function cargarPuntos_(secId, reintentar) {
     if (!secId) return;
-    if (V.puntos[secId]) { pintarPuntos_(secId); return; }
+    if (V.puntos[secId] && !reintentar) { pintarPuntos_(secId); return; }
+    V.puntosError = V.puntosError || {};
     notaDibujo_('Ubicando los números del dibujo...');
-    llamar_('getPuntosDibujoManual', V.opts.code, V.opts.usuario, secId, V.opts.orden || null).then(function (r) {
+    llamar_('getPuntosDibujoManual', V.opts.code, V.opts.usuario, secId, V.opts.orden || null, !!reintentar).then(function (r) {
       if (!V) return;
       V.puntos[secId] = (r && r.success && Array.isArray(r.puntos)) ? r.puntos : [];
+      V.puntosError[secId] = (r && (r.error || (!r.success && r.error))) || (r && !r.success ? 'No se pudo.' : '');
       pintarPuntos_(secId);
-    }).catch(function () { if (V) { V.puntos[secId] = []; pintarPuntos_(secId); } });
+    }).catch(function (e) { if (V) { V.puntos[secId] = []; V.puntosError[secId] = (e && e.message) || 'Sin conexión.'; pintarPuntos_(secId); } });
   }
   function pintarPuntos_(secId) {
     var img = document.getElementById('cp-dibujo'), cont = document.getElementById('cp-puntos');
@@ -575,7 +577,15 @@
     Array.prototype.forEach.call(cont.querySelectorAll('[data-punto]'), function (b) {
       b.addEventListener('click', function (e) { e.stopPropagation(); irARef_(b.getAttribute('data-ref')); });
     });
-    notaDibujo_(lista.length ? 'Toca un número del dibujo para ir a esa pieza.' : '');
+    var err = (V.puntosError || {})[secId];
+    var n = document.getElementById('cp-dibujo-nota');
+    if (n) {
+      n.innerHTML = lista.length ? 'Toca un número del dibujo para ir a esa pieza.'
+        : esc_(err ? 'No se pudieron ubicar los números del dibujo (' + err + ').' : 'No se encontraron números en este dibujo.') +
+          ' <button type="button" class="cp-ir" id="cp-puntos-otra">Volver a intentar</button>';
+      var b2 = document.getElementById('cp-puntos-otra');
+      if (b2) b2.addEventListener('click', function () { cargarPuntos_(secId, true); });
+    }
     posicionarPuntos_();
   }
   // Coloca cada marca sobre su número: el dibujo se ve con object-fit:contain

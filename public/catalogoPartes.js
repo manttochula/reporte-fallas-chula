@@ -846,6 +846,35 @@
     });
   }
 
+  // Dic-2026: página completa (para el dibujo) + 4 partes ampliadas que se
+  // traslapan (para que la IA lea la letra chica de las tablas en foto).
+  function imagenesPagina_(doc, num) {
+    return doc.getPage(num).then(function (pg) {
+      var base = pg.getViewport({ scale: 1 });
+      var escala = Math.min(4, 3400 / Math.max(base.width, base.height));
+      var vp = pg.getViewport({ scale: escala });
+      var lienzo = document.createElement('canvas');
+      lienzo.width = Math.ceil(vp.width); lienzo.height = Math.ceil(vp.height);
+      var ctx = lienzo.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+      return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+        var W = lienzo.width, H = lienzo.height;
+        var corte = function (x, y, w, h, factor) {
+          var c = document.createElement('canvas');
+          c.width = Math.round(w * factor); c.height = Math.round(h * factor);
+          var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+          g.drawImage(lienzo, x, y, w, h, 0, 0, c.width, c.height);
+          return c.toDataURL('image/jpeg', 0.85);
+        };
+        var tw = Math.round(W * 0.56), th = Math.round(H * 0.56);
+        return {
+          completa: corte(0, 0, W, H, 0.5),
+          partes: [corte(0, 0, tw, th, 1), corte(W - tw, 0, tw, th, 1), corte(0, H - th, tw, th, 1), corte(W - tw, H - th, tw, th, 1)],
+        };
+      });
+    });
+  }
+
   // Nov-2026: uno o varios PDF (o.files) -> un solo catálogo. Con o.manualId se
   // agregan al catálogo que ya existe; una sección con el mismo código en un
   // archivo más nuevo reemplaza a la vieja (lo hace el servidor al terminar).
@@ -867,6 +896,13 @@
       var pref = files.length > 1 ? 'Archivo ' + (k + 1) + ' de ' + files.length + ' (' + files[k].name + '): ' : '';
       return leerPdf(files[k], function (t) { progreso(pref + t); }).then(function (r) {
         var secs = parser.leerCatalogo(r.paginas);
+        // Dic-2026: catálogo "propio" (PDF de Word, tablas en foto): la IA lee cada página.
+        if (!secs.length && o.ia !== false) {
+          leidos.push({ doc: r.doc, ia: true, secciones: [] });
+          paginas += r.doc.numPages;
+          total += r.doc.numPages;
+          return leerUno(k + 1);
+        }
         if (!secs.length) {
           throw new Error((files.length > 1 ? 'En "' + files[k].name + '" no' : 'No') + ' se encontró ninguna tabla de piezas en el PDF. Por ahora se leen catálogos de Kubota ' +
             '(No. | Código de pieza | Descripción | Cant ...) y de John Deere (PDF del diagrama de partscatalog.deere.com: "Parts List" con "Part Number"). Si es de otra marca o formato, mándaselo a Claude para agregarlo.');
@@ -878,7 +914,9 @@
       });
     };
     return leerUno(0).then(function () {
-      progreso('Se encontraron ' + total + ' secciones' + (files.length > 1 ? ' en ' + files.length + ' archivos' : '') + '. Guardando...');
+      var conIa = leidos.some(function (L) { return L.ia; });
+      progreso(conIa ? 'No es de Kubota ni de John Deere: la IA va a leer cada página (' + total + ' en total)...'
+        : 'Se encontraron ' + total + ' secciones' + (files.length > 1 ? ' en ' + files.length + ' archivos' : '') + '. Guardando...');
       return agregando
         ? llamar_('agregarArchivosManualPartes', o.code, o.usuario, o.manualId)
         : llamar_('crearManualPartes', o.code, o.usuario, { modeloId: o.modeloId, nombreArchivo: nombres, paginas: paginas, series: o.series || [] });
@@ -890,6 +928,21 @@
       function guardarUna(intento) {
         if (f >= leidos.length) return Promise.resolve();
         var L = leidos[f];
+        if (L.ia) {
+          if (i >= L.doc.numPages) { f++; i = 0; return guardarUna(0); }
+          progreso('Leyendo con IA la página ' + (i + 1) + ' de ' + L.doc.numPages + (leidos.length > 1 ? ' (archivo ' + (f + 1) + ')' : '') + '... ' + n + ' sección(es) hasta ahora');
+          return imagenesPagina_(L.doc, i + 1).then(function (im) {
+            return llamar_('leerPaginaCatalogoIa', o.code, o.usuario, manualId, { pagina: i + 1, parte: parteBase + f, agregando: agregando }, im.completa, im.partes);
+          }).then(function (res) {
+            if (!res || !res.success) throw new Error((res && res.error) || 'La IA no pudo leer la página ' + (i + 1) + '.');
+            n += res.secciones || 0;
+            i++;
+            return guardarUna(0);
+          }, function (err) {
+            if (intento < 2) return guardarUna(intento + 1);
+            throw err;
+          });
+        }
         if (i >= L.secciones.length) { f++; i = 0; return guardarUna(0); }
         var s = L.secciones[i];
         progreso('Guardando sección ' + (n + 1) + ' de ' + total + ': ' + s.titulo);

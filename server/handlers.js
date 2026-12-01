@@ -6869,11 +6869,15 @@ async function guardarSeccionManualPartes(code, nombreUsuario, manualId, seccion
   if (!titulo) return { success: false, error: 'Falta el nombre de la sección.' };
   let imagenUrl = null;
   if (imagenDataUrl) imagenUrl = await guardarArchivo_(imagenDataUrl);
+  return insertarSeccionManual_(id, !!m[0].completo, seccion, titulo, imagenUrl);
+}
+
+async function insertarSeccionManual_(id, completo, seccion, titulo, imagenUrl) {
   const corta = (v, n) => ((v === null || v === undefined ? '' : v).toString().trim().slice(0, n) || null);
   const [r] = await pool.query(
     'INSERT INTO manuales_partes_secciones (manual_id, orden, codigo, titulo, aplica, serie, grupo, imagen_url, parte, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [id, Number(seccion.orden) || 0, corta(seccion.codigo, 20), titulo.slice(0, 255), corta(seccion.aplica, 100), corta(seccion.serie, 100), corta(seccion.grupo, 255), imagenUrl,
-      Number(seccion.parte) || 0, m[0].completo ? 1 : 0]
+      Number(seccion.parte) || 0, completo ? 1 : 0]
   );
   // Nov-2026: los códigos que se actualizaron a mano (el proveedor los cambió) se respetan al volver a subir el PDF.
   const cambios = await codigosActualizados_();
@@ -6898,6 +6902,52 @@ async function guardarSeccionManualPartes(code, nombreUsuario, manualId, seccion
     );
   }
   return { success: true, seccionId: r.insertId, piezas: piezas.length };
+}
+
+// Dic-2026 (Carlos, aspersoras armadas por la empresa): catálogos "propios" (PDF de
+// Word con fotos de tablas) que no son de Kubota ni de John Deere. Cada página se
+// manda como imagen (completa + 4 partes ampliadas para la letra chica) y la IA
+// saca las listas de piezas. Cada lista queda como una sección con la página de dibujo.
+async function leerPaginaCatalogoIa(code, nombreUsuario, manualId, datos, imagenDataUrl, partes) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const id = Number(manualId);
+  const [m] = await pool.query('SELECT id, completo FROM manuales_partes WHERE id = ?', [id]);
+  if (!m.length) return { success: false, error: 'No se encontró el catálogo que se está subiendo.' };
+  datos = datos || {};
+  if (m[0].completo && !datos.agregando) return { success: false, error: 'Ese catálogo ya se terminó de subir.' };
+  if (!imagenDataUrl) return { success: false, error: 'Falta la imagen de la página.' };
+  const fotos = [imagenDataUrl].concat((Array.isArray(partes) ? partes : []).slice(0, 4));
+  const prompt =
+    'Las fotos son UNA página de un catálogo de partes de un equipo armado por la empresa (por ejemplo una aspersora para tractor). ' +
+    'Foto #1 = la página completa. ' + (fotos.length > 1 ? 'Fotos #2 a #' + fotos.length + ' = la misma página en partes ampliadas (arriba-izquierda, arriba-derecha, abajo-izquierda, abajo-derecha), que se traslapan un poco: úsalas para leer la letra chica y NO repitas renglones que salen en dos partes. ' : '') +
+    'Las listas de piezas pueden venir como texto o como fotos de tablas (columnas tipo "No. Parte", "Código", "Descripción", "Cantidad", "Marca", "Parte").\n' +
+    'Para CADA lista o tabla de piezas de la página da una sección: "titulo" = el conjunto (ej. "Bomba Kappa 43 (234016)", "Aguilón", "Remolque"), y sus "piezas", cada una con:\n' +
+    '- "ref": el número de la pieza en el dibujo (columna "No." / "No. Parte" chica, ej. "10"), o "" si no hay;\n' +
+    '- "codigo": el número de parte o código del fabricante (ej. "R2010234018"), o "" si no hay;\n' +
+    '- "descripcion": la descripción tal como viene, en español;\n' +
+    '- "cantidad": número o null;\n' +
+    '- "observaciones": lo demás útil (marca, tipo, medida), ej. "Marca SWISSMEX".\n' +
+    'Si una tabla viene partida en dos (ej. "A Piezas de desgaste" y "B Piezas de uso medio") del mismo conjunto, es UNA sola sección. ' +
+    'Si la página tiene un diagrama general con letreros (nombres de partes) y sin tabla, da una sección con esos letreros como piezas (sin código). ' +
+    'Si la página no tiene piezas (portada, solo fotos), regresa {"secciones":[]}. Copia los códigos exactamente, sin inventar.\n' +
+    'Responde ÚNICAMENTE un objeto JSON, sin texto antes ni después: {"secciones":[{"titulo":"...","piezas":[{"ref":"1","codigo":"R2010234018","descripcion":"TORNILLO","cantidad":3,"observaciones":""}]}]}';
+  const r = extraerJson_(await preguntarleAClaudeSobreImagenes_(fotos, prompt)) || {};
+  const secciones = (Array.isArray(r.secciones) ? r.secciones : [])
+    .map((x) => ({ titulo: (x && x.titulo ? String(x.titulo) : '').trim(), piezas: (x && Array.isArray(x.piezas) ? x.piezas : []).filter((p) => p && (p.codigo || p.descripcion)) }))
+    .filter((x) => x.piezas.length);
+  if (!secciones.length) return { success: true, secciones: 0, piezas: 0 };
+  const imagenUrl = await guardarArchivo_(imagenDataUrl);
+  let piezas = 0;
+  for (let k = 0; k < secciones.length; k++) {
+    const sx = secciones[k];
+    const titulo = (sx.titulo || ('Página ' + (Number(datos.pagina) || 1))).slice(0, 255);
+    const res = await insertarSeccionManual_(id, !!m[0].completo, {
+      orden: (Number(datos.pagina) || 0) * 10 + k, titulo, grupo: datos.grupo || null, parte: datos.parte, agregando: datos.agregando,
+      piezas: sx.piezas.map((p) => ({ ref: p.ref, codigo: p.codigo, descripcion: p.descripcion, cantidad: p.cantidad, observaciones: p.observaciones })),
+    }, titulo, imagenUrl);
+    piezas += res.piezas || 0;
+  }
+  return { success: true, secciones: secciones.length, piezas, titulos: secciones.map((x) => x.titulo) };
 }
 
 async function terminarManualPartes(code, nombreUsuario, manualId, extra) {
@@ -14511,6 +14561,7 @@ module.exports = {
   getManualPartesOrden,
   proponerPiezasManual,
   getPuntosDibujoManual,
+  leerPaginaCatalogoIa,
   guardarCostoReparacion,
   marcarRefaccionNecesariaEntregada,
   marcarRefaccionNecesariaPendiente,

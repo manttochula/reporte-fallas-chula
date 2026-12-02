@@ -14835,11 +14835,13 @@ async function getGpsViajes(code, nombreUsuario, filtros) {
 }
 
 // Resumen de un fin de semana (sábado y domingo) por equipo.
-async function getGpsFinDeSemana(code, nombreUsuario, sabado) {
+async function getGpsFinDeSemana(code, nombreUsuario, sabado, hora) {
   await requierePermisoPanel_(code, nombreUsuario, 'gps', 'visualizar');
-  return calcularFindeGps_(sabado);
+  return calcularFindeGps_(sabado, hora);
 }
-async function calcularFindeGps_(sabado) {
+// hora (dic-2026): desde qué hora cuenta como "de noche" (Carlos: 10 p.m. o 8 p.m.). 'HH:MM', default 22:00.
+async function calcularFindeGps_(sabado, hora) {
+  const corte = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(hora || '')) ? String(hora) : '22:00';
   if (!fechaGpsValida_(sabado) || new Date(sabado + 'T12:00:00Z').getUTCDay() !== 6) return { success: false, error: 'Elige un sábado.' };
   const [rows] = await pool.query(
     `SELECT v.equipo_gps, e.codigo_unidad, m.unidad, DATE_FORMAT(v.inicio, ${GPS_FMT_}) inicio, DATE_FORMAT(v.fin, ${GPS_FMT_}) fin,
@@ -14851,7 +14853,7 @@ async function calcularFindeGps_(sabado) {
   const por = {};
   // Dic-2026 (Carlos, formato "USO FIN DE SEMANA"): por día, km, duración de los
   // viajes y si anduvo después de las 10:00 p.m. (hasta qué hora).
-  const nuevo = (equipoGps, codigo, unidad) => ({ equipoGps, codigoUnidad: codigo || '', unidad: unidad || '', kmSab: 0, kmDom: 0, segSab: 0, segDom: 0, tardeSab: null, tardeDom: null,
+  const nuevo = (equipoGps, codigo, unidad) => ({ equipoGps, codigoUnidad: codigo || '', unidad: unidad || '', kmSab: 0, kmDom: 0, segSab: 0, segDom: 0, tardeSab: null, tardeDom: null, kmTardeSab: 0, kmTardeDom: 0,
     segMov: 0, viajes: 0, primero: null, ultimo: null, lugares: {}, sospechosos: 0 });
   equipos.forEach((e) => { por[e.equipo_gps] = nuevo(e.equipo_gps, e.codigo_unidad, e.unidad); });
   const domingo = sumarDias_(sabado, 1);
@@ -14863,9 +14865,15 @@ async function calcularFindeGps_(sabado) {
     const dia = esSab ? sabado : domingo;
     if (esSab) { x.kmSab += km; x.segSab += Number(r.duracion_seg) || 0; } else { x.kmDom += km; x.segDom += Number(r.duracion_seg) || 0; }
     const hasta = r.fin || r.inicio;
-    if (hasta >= dia + ' 22:00:00' && km >= 0.1) {
+    const limite = dia + ' ' + corte + ':00';
+    if (hasta > limite && km >= 0.1) {
       const k = esSab ? 'tardeSab' : 'tardeDom';
       if (!x[k] || hasta > x[k]) x[k] = hasta;
+      // Km después de la hora: todo el viaje si empezó después; si la cruzó, la parte proporcional al tiempo.
+      const t = (v) => Date.parse(v.replace(' ', 'T') + 'Z');
+      const ti = t(r.inicio), tf = t(hasta), tc = t(limite);
+      const parte = r.inicio >= limite || !(tf > ti) ? 1 : Math.max(0, Math.min(1, (tf - tc) / (tf - ti)));
+      x[esSab ? 'kmTardeSab' : 'kmTardeDom'] += km * parte;
     }
     x.segMov += Number(r.duracion_seg) || 0;
     x.viajes++;
@@ -14875,9 +14883,10 @@ async function calcularFindeGps_(sabado) {
   });
   const lista = Object.values(por).map((x) => {
     const lugares = Object.keys(x.lugares).sort((a, b) => x.lugares[b] - x.lugares[a]).slice(0, 3);
-    return Object.assign(x, { kmSab: Math.round(x.kmSab * 10) / 10, kmDom: Math.round(x.kmDom * 10) / 10, kmTotal: Math.round((x.kmSab + x.kmDom) * 10) / 10, lugares });
+    return Object.assign(x, { kmSab: Math.round(x.kmSab * 10) / 10, kmDom: Math.round(x.kmDom * 10) / 10,
+      kmTardeSab: Math.round(x.kmTardeSab * 10) / 10, kmTardeDom: Math.round(x.kmTardeDom * 10) / 10, kmTotal: Math.round((x.kmSab + x.kmDom) * 10) / 10, lugares });
   }).sort((a, b) => b.kmTotal - a.kmTotal || a.equipoGps.localeCompare(b.equipoGps, 'es'));
-  return { success: true, sabado, hayDatos: cubre.n > 0, equipos: lista };
+  return { success: true, sabado, hora: corte, hayDatos: cubre.n > 0, equipos: lista };
 }
 
 // ---------- Zonas (límites de huertas) y salidas ----------

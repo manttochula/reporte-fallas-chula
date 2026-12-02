@@ -999,6 +999,16 @@
   #gps-mapa{ height:420px; border:1px solid var(--line); border-radius:6px; margin:0 0 10px; display:none; }
   .gps-sosp{ color:var(--text-dim); font-style:italic; }
   .gps-cero td{ color:var(--text-dim); }
+  .gps-ms{ position:relative; display:inline-block; }
+  .gps-ms-btn{ padding:8px 12px; min-width:190px; text-align:left; border:1px solid var(--line, #444); border-radius:6px; background:var(--panel-2); color:inherit; cursor:pointer; font:inherit; font-size:13px; }
+  .gps-ms.activo .gps-ms-btn{ border-color:var(--amber); }
+  .gps-ms-panel{ display:none; position:absolute; z-index:50; top:100%; left:0; margin-top:4px; min-width:240px; max-height:320px; overflow:auto; background:var(--panel-2); border:1px solid var(--line, #444); border-radius:6px; padding:6px 0; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  .gps-ms.abierto .gps-ms-panel{ display:block; }
+  .gps-ms-panel label{ display:flex; align-items:center; gap:8px; padding:5px 12px; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .gps-ms-panel label:hover{ background:rgba(255,255,255,.06); }
+  .gps-ms-panel input{ width:auto; }
+  .gps-ms-acc{ display:flex; gap:10px; padding:4px 12px 6px; border-bottom:1px solid var(--line, #444); margin-bottom:4px; }
+  .gps-ms-acc button{ border:none; background:none; color:var(--amber); cursor:pointer; padding:0; font-size:12px; }
   .gps-finde-dia{ text-align:center; border-bottom:1px solid var(--line, #444); }
   .gps-finde-ini{ border-left:1px solid var(--line, #444); }
   #gps-finde-tabla .gps-finde-tarde{ color:var(--danger); font-style:normal; font-weight:600; }
@@ -4793,8 +4803,8 @@
         <button type="button" class="gps-subtab" data-vista="jefes">🔔 Avisos a jefes</button>
       </div>
       <div class="toolbar" id="gps-filtros-gen" style="margin:-4px 0 8px;">
-        <select id="gps-f-empresa" title="Empresa de la unidad (Maquinaria)"><option value="">Todas las empresas</option></select>
-        <select id="gps-f-rango" title="Rango del operador asignado a la unidad (Catálogo → Operadores)"><option value="">Todos los rangos</option></select>
+        <div class="gps-ms" id="gps-f-empresa" title="Empresa de la unidad (Maquinaria)"><button type="button" class="gps-ms-btn">Todas las empresas ▾</button><div class="gps-ms-panel"></div></div>
+        <div class="gps-ms" id="gps-f-rango" title="Rango del operador asignado (Catálogo → Operadores)"><button type="button" class="gps-ms-btn">Todos los rangos ▾</button><div class="gps-ms-panel"></div></div>
         <span class="seg-sub" id="gps-f-nota"></span>
       </div>
       <div id="gps-v-finde">
@@ -28115,27 +28125,64 @@ function gpsCargarFinde_(){
 }
 // ---- Filtros generales de GPS: empresa y rango del operador (dic-2026) ----
 var GPS_ASIG = {};
+// Dic-2026: se puede elegir más de una empresa y más de un rango (vacío = todas/todos).
+var GPS_F_SEL = { 'gps-f-empresa': [], 'gps-f-rango': [] };
 function gpsPasaGen_(equipoGps){
-  var emp = document.getElementById('gps-f-empresa').value, ran = document.getElementById('gps-f-rango').value;
-  if(!emp && !ran) return true;
+  var emps = GPS_F_SEL['gps-f-empresa'], rans = GPS_F_SEL['gps-f-rango'];
+  if(!emps.length && !rans.length) return true;
   var a = GPS_ASIG[equipoGps] || {};
-  if(emp){ var eid = a.empresaId ? String(a.empresaId) : ''; if(emp === '__sin__' ? eid !== '' : eid !== emp) return false; }
-  if(ran && (a.rango || '__sin__') !== ran) return false;
+  if(emps.length && emps.indexOf(a.empresaId ? String(a.empresaId) : '__sin__') === -1) return false;
+  if(rans.length && rans.indexOf(a.rango || '__sin__') === -1) return false;
   return true;
+}
+function gpsMsPintar_(id, opciones, todos, singular, plural){
+  var cont = document.getElementById(id), sel = GPS_F_SEL[id];
+  sel = GPS_F_SEL[id] = sel.filter(function(v){ return opciones.some(function(o){ return o.v === v; }); });
+  cont._opc = opciones;
+  cont.querySelector('.gps-ms-panel').innerHTML = '<div class="gps-ms-acc"><button type="button" data-acc="todas">Marcar todas</button><button type="button" data-acc="ninguna">Quitar filtro</button></div>'
+    + opciones.map(function(o){ return '<label><input type="checkbox" value="' + escapeHtml(o.v) + '"' + (sel.indexOf(o.v) !== -1 ? ' checked' : '') + '> ' + escapeHtml(o.t) + '</label>'; }).join('');
+  var btn = cont.querySelector('.gps-ms-btn');
+  btn.textContent = (!sel.length ? todos : sel.length === 1 ? opciones.find(function(o){ return o.v === sel[0]; }).t : sel.length + ' ' + plural) + ' ▾';
+  cont.classList.toggle('activo', sel.length > 0);
+  cont._textos = { todos: todos, plural: plural };
 }
 function gpsLlenarFiltrosGen_(r){
   GPS_ASIG = {};
   (r.asignacion || []).forEach(function(a){ GPS_ASIG[a.equipoGps] = a; });
-  var se = document.getElementById('gps-f-empresa'), sr = document.getElementById('gps-f-rango'), ve = se.value, vr = sr.value;
-  se.innerHTML = '<option value="">Todas las empresas</option>' + (r.empresas || []).map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.nombre.split(',')[0]) + '</option>'; }).join('') + '<option value="__sin__">Sin empresa</option>';
-  sr.innerHTML = '<option value="">Todos los rangos</option>' + (r.rangos || []).map(function(x){ return '<option value="' + x + '">' + x.charAt(0) + x.slice(1).toLowerCase() + '</option>'; }).join('') + '<option value="__sin__">Sin rango</option>';
-  se.value = ve; sr.value = vr;
+  gpsMsPintar_('gps-f-empresa', (r.empresas || []).map(function(e){ return { v: String(e.id), t: e.nombre.split(',')[0] }; }).concat([{ v: '__sin__', t: 'Sin empresa' }]), 'Todas las empresas', 'empresa', 'empresas');
+  gpsMsPintar_('gps-f-rango', (r.rangos || []).map(function(x){ return { v: x, t: x.charAt(0) + x.slice(1).toLowerCase() }; }).concat([{ v: '__sin__', t: 'Sin rango' }]), 'Todos los rangos', 'rango', 'rangos');
   gpsNotaGen_();
 }
 function gpsNotaGen_(){
   var n = Object.keys(GPS_ASIG).filter(gpsPasaGen_).length, tot = Object.keys(GPS_ASIG).length;
-  document.getElementById('gps-f-nota').textContent = (document.getElementById('gps-f-empresa').value || document.getElementById('gps-f-rango').value) ? n + ' de ' + tot + ' unidades GPS' : '';
+  document.getElementById('gps-f-nota').textContent = (GPS_F_SEL['gps-f-empresa'].length || GPS_F_SEL['gps-f-rango'].length) ? n + ' de ' + tot + ' unidades GPS' : '';
 }
+['gps-f-empresa', 'gps-f-rango'].forEach(function(id){
+  var cont = document.getElementById(id);
+  var aplicar = function(){
+    var t = cont._textos || {};
+    gpsMsPintar_(id, cont._opc || [], t.todos || '', '', t.plural || '');
+    gpsNotaGen_(); gpsMostrarVista_();
+  };
+  cont.querySelector('.gps-ms-btn').addEventListener('click', function(e){
+    e.stopPropagation();
+    document.querySelectorAll('.gps-ms.abierto').forEach(function(x){ if(x !== cont) x.classList.remove('abierto'); });
+    cont.classList.toggle('abierto');
+  });
+  cont.querySelector('.gps-ms-panel').addEventListener('click', function(e){ e.stopPropagation(); });
+  cont.querySelector('.gps-ms-panel').addEventListener('change', function(e){
+    if(e.target.type !== 'checkbox') return;
+    var v = e.target.value, sel = GPS_F_SEL[id].filter(function(x){ return x !== v; });
+    if(e.target.checked) sel.push(v);
+    GPS_F_SEL[id] = sel; aplicar();
+  });
+  cont.querySelector('.gps-ms-panel').addEventListener('click', function(e){
+    var b = e.target.closest('[data-acc]'); if(!b) return;
+    GPS_F_SEL[id] = b.getAttribute('data-acc') === 'todas' ? (cont._opc || []).map(function(o){ return o.v; }) : [];
+    aplicar();
+  });
+});
+document.addEventListener('click', function(){ document.querySelectorAll('.gps-ms.abierto').forEach(function(x){ x.classList.remove('abierto'); }); });
 function gpsOperadorTxt_(equipoGps){ var a = GPS_ASIG[equipoGps]; return a && a.operador ? a.operador + (a.rango ? ' · ' + a.rango.charAt(0) + a.rango.slice(1).toLowerCase() : '') : ''; }
 function gpsFiltrarFinde_(){
   if(!GPS_FINDE) return [];
@@ -28676,7 +28723,6 @@ document.getElementById('gps-sabado').addEventListener('change', gpsCargarFinde_
 document.getElementById('gps-finde-hora').addEventListener('change', function(){ if(this.value) gpsCargarFinde_(); });
 document.getElementById('gps-finde-buscar').addEventListener('input', gpsPintarFinde_);
 document.getElementById('gps-finde-solo').addEventListener('change', gpsPintarFinde_);
-['gps-f-empresa', 'gps-f-rango'].forEach(function(id){ document.getElementById(id).addEventListener('change', function(){ gpsNotaGen_(); gpsMostrarVista_(); }); });
 document.getElementById('gps-finde-excel').addEventListener('click', gpsExcelFinde_);
 document.getElementById('gps-rec-ver').addEventListener('click', gpsCargarRec_);
 ['gps-rec-desde', 'gps-rec-hasta', 'gps-rec-equipo'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsCargarRec_); });

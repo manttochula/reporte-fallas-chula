@@ -14768,6 +14768,29 @@ async function getGpsEstado(code, nombreUsuario) {
   };
 }
 
+// Dic-2026 (Carlos, AF-616 28/11: el informe del correo traía 14 de 20 viajes): subir a
+// mano un informe de Viajes de PosiTrace (Excel/CSV) para completar días. Los viajes que
+// ya estaban se actualizan (misma unidad y hora de inicio), los que faltaban se agregan.
+async function subirInformeGps(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'gps', 'capturar');
+  data = data || {};
+  const nombre = String(data.nombre || 'informe.xlsx').slice(0, 200);
+  if (/\.pdf$/i.test(nombre)) return { success: false, error: 'El PDF no trae los datos en tabla. En PosiTrace descarga el mismo informe de Viajes en Excel (.xlsx) y súbelo.' };
+  if (!/\.(xlsx|csv)$/i.test(nombre)) return { success: false, error: 'Sube el informe de Viajes de PosiTrace en Excel (.xlsx) o CSV.' };
+  const m = String(data.archivoDataUrl || '').match(/^data:[^;]*;base64,(.+)$/);
+  if (!m) return { success: false, error: 'No se recibió el archivo.' };
+  const buf = Buffer.from(m[1], 'base64');
+  if (!buf.length || buf.length > 15 * 1024 * 1024) return { success: false, error: 'El archivo está vacío o pasa de 15 MB.' };
+  const id = 'manual-' + crypto.createHash('sha256').update(buf).digest('hex').slice(0, 40);
+  const [[ya]] = await pool.query('SELECT id FROM gps_archivos WHERE message_id = ?', [id]);
+  let r;
+  if (ya) r = await positrace.procesarArchivo_(ya.id);
+  else r = await positrace.guardarAdjunto_(id, 'Subido a mano por ' + (nombreUsuario || ''), new Date(), nombre, buf);
+  if (!r || r.tipo !== 'viajes') return { success: false, error: 'Ese archivo no es un "Informe de Viajes" de PosiTrace.' };
+  await registrarAuditoria_('gps_archivos', id, 'subir', nombreUsuario, nombre + ': ' + r.filas + ' viajes, ' + r.nuevos + ' nuevos');
+  return { success: true, filas: r.filas, nuevos: r.nuevos };
+}
+
 async function revisarCorreoGpsAhora(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'gps', 'visualizar');
   const r = await positrace.revisarCorreoGps();
@@ -15295,6 +15318,6 @@ async function revisarAvisosGps_(opciones) {
 Object.assign(module.exports, {
   getGpsJefes, guardarGpsJefe, eliminarGpsJefe, buscarChatsTelegramGps, probarGpsJefe, revisarAvisosGps_,
   getGpsUsoFuera, getGpsZonas, guardarZonaGps, eliminarZonaGps, guardarHorarioGps, getGpsSalidas,
-  getGpsEstado, revisarCorreoGpsAhora, getGpsEquipos, guardarLigaGps, getGpsViajes, getGpsFinDeSemana,
+  getGpsEstado, revisarCorreoGpsAhora, subirInformeGps, getGpsEquipos, guardarLigaGps, getGpsViajes, getGpsFinDeSemana,
   revisarCorreoGps_: () => positrace.revisarCorreoGps(),
 });

@@ -5436,7 +5436,7 @@ var PANEL_SOLO_EN_LINEA = {
   buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true,
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
-  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
+  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
   actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
@@ -28079,11 +28079,30 @@ function gpsPintarEstado_(){
   partes.push('<span>' + (r.viajes || 0).toLocaleString('es-MX') + ' viajes' + (r.desde ? ' · del ' + escapeHtml(gpsFechaHora_(r.desde).slice(0, 5)) + ' al ' + escapeHtml(gpsFechaHora_(r.hasta).slice(0, 5)) : '') + '</span>');
   if(r.archivos && r.archivos.length){
     var a = r.archivos[0];
-    partes.push('<span class="dim" title="' + escapeHtml(r.archivos.map(function(x){ return x.recibido + ' · ' + x.nombre + ' · ' + (x.tipo || '?') + ' · ' + x.filas + ' filas' + (x.error ? ' · ERROR: ' + x.error : ''); }).join('\n')) + '">Último informe: ' + escapeHtml(gpsFechaHora_(a.recibido)) + ' (' + escapeHtml(a.tipo || '?') + ')</span>');
+    partes.push('<span class="dim" title="' + escapeHtml(r.archivos.map(function(x){ return x.recibido + ' · ' + x.nombre + (x.informe_fechas ? ' · cubre ' + x.informe_fechas : '') + ' · ' + (x.tipo || '?') + ' · ' + x.filas + ' filas' + (x.error ? ' · ERROR: ' + x.error : ''); }).join('\n')) + '">Último informe: ' + escapeHtml(gpsFechaHora_(a.recibido)) + ' (' + escapeHtml(a.tipo || '?') + ')</span>');
   }
   if(r.equiposSinLigar) partes.push('<a href="#" id="gps-ir-sinliga" class="mal">' + r.equiposSinLigar + ' unidad(es) sin ligar</a>');
   partes.push('<button class="export-btn" id="gps-revisar">Revisar correo ahora</button>');
+  if(gpsPuede_()) partes.push('<button class="export-btn" id="gps-subir" title="Para completar viajes que no llegaron en el correo: descarga en PosiTrace el Informe de Viajes en Excel y súbelo aquí">Subir informe (Excel)</button><input type="file" id="gps-subir-archivo" accept=".xlsx,.csv" style="display:none;">');
   document.getElementById('gps-estado').innerHTML = partes.join('');
+  var bs = document.getElementById('gps-subir');
+  if(bs){
+    bs.addEventListener('click', function(){ document.getElementById('gps-subir-archivo').click(); });
+    document.getElementById('gps-subir-archivo').addEventListener('change', function(){
+      var f = this.files[0]; if(!f) return;
+      bs.disabled = true; bs.textContent = 'Subiendo...';
+      var rd = new FileReader();
+      rd.onload = function(){
+        gpsLlamar_('subirInformeGps', [{ nombre: f.name, archivoDataUrl: rd.result }], function(x){
+          bs.disabled = false; bs.textContent = 'Subir informe (Excel)';
+          if(!x || !x.success){ alert((x && x.error) || 'No se pudo subir.'); return; }
+          alert('Listo: ' + x.filas + ' viaje(s) en el informe, ' + x.nuevos + ' nuevo(s) que faltaban.');
+          GPS_FINDE = null; GPS_REC = null; GPS_USO = null; GPS_SAL = null; gpsCargarEstado_(); gpsMostrarVista_();
+        }, function(m){ bs.disabled = false; bs.textContent = 'Subir informe (Excel)'; alert(m); });
+      };
+      rd.readAsDataURL(f);
+    });
+  }
   document.getElementById('gps-revisar').addEventListener('click', gpsRevisarAhora_);
   var ir = document.getElementById('gps-ir-sinliga');
   if(ir) ir.addEventListener('click', function(e){ e.preventDefault(); GPS_VISTA = 'equipos'; document.getElementById('gps-eq-sin').checked = true; gpsMostrarVista_(); });

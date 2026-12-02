@@ -28104,8 +28104,14 @@ function gpsFiltrarFinde_(){
 // Dic-2026: "Activo después de las 10:00 p.m." → "Sí · hasta 23:40" (o la hora del día siguiente).
 function gpsTardeTxt_(hasta, dia){
   if(!hasta) return '';
-  var hora = hasta.slice(11, 16);
+  var hora = gpsHora12_(hasta.slice(11, 16));
   return 'Sí · hasta ' + hora + (hasta.slice(0, 10) !== dia ? ' (' + gpsNombreDia_(hasta.slice(0, 10)) + ')' : '');
+}
+// "23:37" → "11:37 p.m.", "08:11" → "8:11 a.m." (dic-2026, Carlos: mejor que 23 h)
+function gpsHora12_(hhmm){
+  var p = String(hhmm || '').split(':'), h = Number(p[0]);
+  if(isNaN(h)) return hhmm || '';
+  return (h % 12 || 12) + ':' + (p[1] || '00') + (h < 12 ? ' a.m.' : ' p.m.');
 }
 // "22:00" → "10 p.m.", "20:30" → "8:30 p.m."
 function gpsHoraTxt_(hhmm){
@@ -28135,8 +28141,8 @@ function gpsPintarFinde_(){
       + '<td class="gps-finde-ini">' + gpsKm_(x.kmSab) + '</td><td>' + (x.tardeSab ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeSab, r.sabado)) + '</span>' : '') + '</td><td>' + (x.tardeSab ? '<b class="gps-finde-tarde">' + gpsKm_(x.kmTardeSab) + '</b>' : '') + '</td><td>' + (x.segSab ? gpsHoras_(x.segSab) : '') + '</td>'
       + '<td class="gps-finde-ini">' + gpsKm_(x.kmDom) + '</td><td>' + (x.tardeDom ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeDom, gpsDomingoDe_(r.sabado))) + '</span>' : '') + '</td><td>' + (x.tardeDom ? '<b class="gps-finde-tarde">' + gpsKm_(x.kmTardeDom) + '</b>' : '') + '</td><td>' + (x.segDom ? gpsHoras_(x.segDom) : '') + '</td>'
       + '<td><b>' + gpsKm_(x.kmTotal) + '</b></td><td>' + x.viajes + '</td>'
-      + '<td>' + (x.primero ? gpsNombreDia_(x.primero.slice(0, 10)) + ' ' + escapeHtml(x.primero.slice(11, 16)) + ' → ' + gpsNombreDia_(x.ultimo.slice(0, 10)) + ' ' + escapeHtml(x.ultimo.slice(11, 16)) : '—') + '</td>'
-      + '<td style="font-size:12px;">' + escapeHtml(x.lugares.join(' · ')) + (x.sospechosos ? ' <span class="gps-sosp" title="Viajes de más de 20 h o con días sin señal: no se suman">(' + x.sospechosos + ' sin señal)</span>' : '') + '</td>'
+      + '<td>' + (x.primero ? gpsNombreDia_(x.primero.slice(0, 10)) + ' ' + escapeHtml(gpsHora12_(x.primero.slice(11, 16))) + ' → ' + gpsNombreDia_(x.ultimo.slice(0, 10)) + ' ' + escapeHtml(gpsHora12_(x.ultimo.slice(11, 16))) : '—') + '</td>'
+      + '<td style="font-size:12px;min-width:260px;">' + escapeHtml(x.lugares.join(' · ')) + (x.sospechosos ? ' <span class="gps-sosp" title="Viajes de más de 20 h o con días sin señal: no se suman">(' + x.sospechosos + ' sin señal)</span>' : '') + '</td>'
       + '<td>' + (x.viajes ? '<button class="export-btn gps-ver-rec" data-eq="' + escapeHtml(x.equipoGps) + '">Ver recorrido</button>' : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="15" style="text-align:center;color:var(--text-dim);">Ninguna unidad con ese filtro.</td></tr>';
   tb.querySelectorAll('.gps-ver-rec').forEach(function(b){

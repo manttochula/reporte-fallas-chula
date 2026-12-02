@@ -9898,11 +9898,16 @@ async function eliminarTipoUnidad(code, nombreUsuario, id) { return catalogoTipo
 // tienen su propia implementación en vez de usar fabricaCatalogoSimple_
 // (mismo patrón que Huertas con empresa/proveedor; eliminar sí la sigue
 // usando, no cambia).
+const RANGOS_OPERADOR_ = ['GERENTE', 'JEFE', 'SUPERVISOR', 'OPERADOR'];
 async function getOperadoresCatalogo(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
   const [rows] = await pool.query(
-    'SELECT id AS Id, nombre AS Nombre, direccion AS Direccion, telefono AS Telefono, flotilla AS Flotilla FROM operadores ORDER BY nombre'
+    'SELECT id AS Id, nombre AS Nombre, direccion AS Direccion, telefono AS Telefono, flotilla AS Flotilla, rango AS Rango FROM operadores ORDER BY nombre'
   );
+  // Dic-2026: las unidades que tienen asignado a ese operador en Maquinaria.
+  const [uni] = await pool.query("SELECT codigo_unidad, operador_asignado FROM maquinaria WHERE operador_asignado IS NOT NULL AND operador_asignado <> '' AND baja_fecha IS NULL ORDER BY codigo_unidad");
+  const norm = (t) => String(t || '').trim().toUpperCase();
+  rows.forEach((r) => { r.Unidades = uni.filter((u) => norm(u.operador_asignado) === norm(r.Nombre)).map((u) => u.codigo_unidad); });
   return rows;
 }
 
@@ -9919,13 +9924,14 @@ async function guardarOperador(code, nombreUsuario, id, data) {
       data.flotilla && flotillasValidas.indexOf(String(data.flotilla).toUpperCase()) !== -1
         ? String(data.flotilla).toUpperCase()
         : null;
+    const rango = RANGOS_OPERADOR_.indexOf(String(data.rango || '').toUpperCase()) !== -1 ? String(data.rango).toUpperCase() : null;
     if (id) {
-      await pool.query('UPDATE operadores SET nombre=?, direccion=?, telefono=?, flotilla=? WHERE id=?', [nombre, direccion, telefono, flotilla, id]);
+      await pool.query('UPDATE operadores SET nombre=?, direccion=?, telefono=?, flotilla=?, rango=? WHERE id=?', [nombre, direccion, telefono, flotilla, rango, id]);
       return { success: true, id: Number(id) };
     }
     const [result] = await pool.query(
-      'INSERT INTO operadores (nombre, direccion, telefono, flotilla) VALUES (?, ?, ?, ?)',
-      [nombre, direccion, telefono, flotilla]
+      'INSERT INTO operadores (nombre, direccion, telefono, flotilla, rango) VALUES (?, ?, ?, ?, ?)',
+      [nombre, direccion, telefono, flotilla, rango]
     );
     return { success: true, id: result.insertId };
   } catch (err) {
@@ -14775,11 +14781,20 @@ async function revisarCorreoGpsAhora(code, nombreUsuario) {
 async function getGpsEquipos(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'gps', 'visualizar');
   const [rows] = await pool.query(
-    `SELECT e.equipo_gps, e.codigo_unidad, e.ligado, DATE_FORMAT(e.ultimo_viaje, ${GPS_FMT_}) ultimo_viaje, m.unidad, m.tipo_unidad
-     FROM gps_equipos e LEFT JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad ORDER BY e.equipo_gps`);
+    `SELECT e.equipo_gps, e.codigo_unidad, e.ligado, DATE_FORMAT(e.ultimo_viaje, ${GPS_FMT_}) ultimo_viaje, m.unidad, m.tipo_unidad,
+            m.empresa_id, emp.nombre AS empresa, m.operador_asignado, o.rango
+     FROM gps_equipos e LEFT JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad
+     LEFT JOIN empresas emp ON emp.id = m.empresa_id
+     LEFT JOIN operadores o ON UPPER(TRIM(o.nombre)) = UPPER(TRIM(m.operador_asignado))
+     ORDER BY e.equipo_gps`);
   const [unidades] = await pool.query('SELECT codigo_unidad, unidad FROM maquinaria WHERE baja_fecha IS NULL ORDER BY codigo_unidad');
+  const [empresas] = await pool.query('SELECT id, nombre FROM empresas ORDER BY nombre');
   return {
     success: true,
+    // Dic-2026: filtros de GPS por empresa y por rango del operador asignado.
+    empresas: empresas.map((e) => ({ id: e.id, nombre: e.nombre })),
+    rangos: RANGOS_OPERADOR_,
+    asignacion: rows.map((r) => ({ equipoGps: r.equipo_gps, empresaId: r.empresa_id || null, empresa: r.empresa || '', operador: r.operador_asignado || '', rango: r.rango || '' })),
     unidades: unidades.map((u) => ({ codigo: u.codigo_unidad, unidad: u.unidad || '' })),
     equipos: rows.map((r) => ({ equipoGps: r.equipo_gps, codigoUnidad: r.codigo_unidad, ligado: r.ligado, ultimoViaje: r.ultimo_viaje, unidad: r.unidad || '', tipo: r.tipo_unidad || '', numeroAf: positrace.numeroAf_(r.equipo_gps) })),
   };

@@ -2856,6 +2856,12 @@ PREPARE stmt_alter FROM @sql_alter;
 EXECUTE stmt_alter;
 DEALLOCATE PREPARE stmt_alter;
 
+-- Dic-2026 (Carlos): rango del operador (GERENTE, JEFE, SUPERVISOR, OPERADOR). En GPS se
+-- filtra por rango con el operador asignado de cada unidad (maquinaria.operador_asignado).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'operadores' AND column_name = 'rango');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE operadores ADD COLUMN rango VARCHAR(30) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
 CREATE TABLE IF NOT EXISTS operadores_salario (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   nombre          VARCHAR(255) NOT NULL UNIQUE,

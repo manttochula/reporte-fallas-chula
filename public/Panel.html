@@ -3321,6 +3321,18 @@
               <option value="VEHICULAR">Vehicular</option>
             </select>
           </div>
+          <div class="maq-field">
+            <label>Rango</label>
+            <select id="catsimple-f-rango">
+              <option value="">Sin rango</option>
+              <option value="GERENTE">Gerente</option>
+              <option value="JEFE">Jefe</option>
+              <option value="SUPERVISOR">Supervisor</option>
+              <option value="OPERADOR">Operador</option>
+            </select>
+            <small style="display:block;color:var(--text-dim);margin-top:4px;">Las unidades se le asignan en Maquinaria ("Operador asignado"). En GPS se filtran por rango y empresa.</small>
+            <div id="catsimple-f-op-unidades" style="font-size:12px;margin-top:4px;"></div>
+          </div>
         </div>
         <div class="maq-field" id="catsimple-f-categoria-wrap" style="display:none;">
           <label>Categoría</label>
@@ -4779,6 +4791,11 @@
         <button type="button" class="gps-subtab" data-vista="equipos">Unidades GPS</button>
         <button type="button" class="gps-subtab" data-vista="uso">🌙 Uso fuera de horario</button>
         <button type="button" class="gps-subtab" data-vista="jefes">🔔 Avisos a jefes</button>
+      </div>
+      <div class="toolbar" id="gps-filtros-gen" style="margin:-4px 0 8px;">
+        <select id="gps-f-empresa" title="Empresa de la unidad (Maquinaria)"><option value="">Todas las empresas</option></select>
+        <select id="gps-f-rango" title="Rango del operador asignado a la unidad (Catálogo → Operadores)"><option value="">Todos los rangos</option></select>
+        <span class="seg-sub" id="gps-f-nota"></span>
       </div>
       <div id="gps-v-finde">
         <div class="seg-tarjetas" id="gps-tarjetas"></div>
@@ -23746,9 +23763,11 @@ function renderCatalogoSimple(key){
       if(r.ProveedorNombre) partes.push('Proveedor: ' + r.ProveedorNombre);
       extra = ' <span class="cat-catalogo-extra">(' + escapeHtml(partes.join(' · ')) + ')</span>';
     }
-    if(cfg.tieneOperadorExtra && (r.Telefono || r.Flotilla)){
+    if(cfg.tieneOperadorExtra && (r.Telefono || r.Flotilla || r.Rango || (r.Unidades && r.Unidades.length))){
       const partes = [];
+      if(r.Rango) partes.push(r.Rango.charAt(0) + r.Rango.slice(1).toLowerCase());
       if(r.Flotilla) partes.push(r.Flotilla === 'AGRICOLA' ? 'Agrícola' : 'Vehicular');
+      if(r.Unidades && r.Unidades.length) partes.push('Unidades: ' + r.Unidades.join(', '));
       if(r.Telefono) partes.push(r.Telefono);
       extra = ' <span class="cat-catalogo-extra">(' + escapeHtml(partes.join(' · ')) + ')</span>';
     }
@@ -23841,6 +23860,8 @@ function abrirModalCatalogoSimple(key, registro){
     document.getElementById('catsimple-f-direccion').value = (registro && registro.Direccion) || '';
     document.getElementById('catsimple-f-telefono').value = (registro && registro.Telefono) || '';
     document.getElementById('catsimple-f-flotilla').value = (registro && registro.Flotilla) || '';
+    document.getElementById('catsimple-f-rango').value = (registro && registro.Rango) || '';
+    document.getElementById('catsimple-f-op-unidades').textContent = registro && registro.Unidades && registro.Unidades.length ? 'Unidades asignadas: ' + registro.Unidades.join(', ') : (registro ? 'Sin unidades asignadas en Maquinaria.' : '');
   } else {
     operadorWrap.style.display = 'none';
   }
@@ -23968,6 +23989,7 @@ document.getElementById('catsimple-btn-save').addEventListener('click', function
     data.direccion = document.getElementById('catsimple-f-direccion').value.trim();
     data.telefono = document.getElementById('catsimple-f-telefono').value.trim();
     data.flotilla = document.getElementById('catsimple-f-flotilla').value;
+    data.rango = document.getElementById('catsimple-f-rango').value;
   }
   if(cfg.tieneCategoriaExtra){
     data.categoria = document.getElementById('catsimple-f-categoria').value;
@@ -28091,11 +28113,36 @@ function gpsCargarFinde_(){
     GPS_FINDE = r; gpsPintarFinde_();
   }, function(m){ document.getElementById('gps-finde-status').textContent = m; });
 }
+// ---- Filtros generales de GPS: empresa y rango del operador (dic-2026) ----
+var GPS_ASIG = {};
+function gpsPasaGen_(equipoGps){
+  var emp = document.getElementById('gps-f-empresa').value, ran = document.getElementById('gps-f-rango').value;
+  if(!emp && !ran) return true;
+  var a = GPS_ASIG[equipoGps] || {};
+  if(emp){ var eid = a.empresaId ? String(a.empresaId) : ''; if(emp === '__sin__' ? eid !== '' : eid !== emp) return false; }
+  if(ran && (a.rango || '__sin__') !== ran) return false;
+  return true;
+}
+function gpsLlenarFiltrosGen_(r){
+  GPS_ASIG = {};
+  (r.asignacion || []).forEach(function(a){ GPS_ASIG[a.equipoGps] = a; });
+  var se = document.getElementById('gps-f-empresa'), sr = document.getElementById('gps-f-rango'), ve = se.value, vr = sr.value;
+  se.innerHTML = '<option value="">Todas las empresas</option>' + (r.empresas || []).map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.nombre.split(',')[0]) + '</option>'; }).join('') + '<option value="__sin__">Sin empresa</option>';
+  sr.innerHTML = '<option value="">Todos los rangos</option>' + (r.rangos || []).map(function(x){ return '<option value="' + x + '">' + x.charAt(0) + x.slice(1).toLowerCase() + '</option>'; }).join('') + '<option value="__sin__">Sin rango</option>';
+  se.value = ve; sr.value = vr;
+  gpsNotaGen_();
+}
+function gpsNotaGen_(){
+  var n = Object.keys(GPS_ASIG).filter(gpsPasaGen_).length, tot = Object.keys(GPS_ASIG).length;
+  document.getElementById('gps-f-nota').textContent = (document.getElementById('gps-f-empresa').value || document.getElementById('gps-f-rango').value) ? n + ' de ' + tot + ' unidades GPS' : '';
+}
+function gpsOperadorTxt_(equipoGps){ var a = GPS_ASIG[equipoGps]; return a && a.operador ? a.operador + (a.rango ? ' · ' + a.rango.charAt(0) + a.rango.slice(1).toLowerCase() : '') : ''; }
 function gpsFiltrarFinde_(){
   if(!GPS_FINDE) return [];
   var q = document.getElementById('gps-finde-buscar').value.trim().toLowerCase();
   var solo = document.getElementById('gps-finde-solo').checked;
   return GPS_FINDE.equipos.filter(function(x){
+    if(!gpsPasaGen_(x.equipoGps)) return false;
     if(solo && !x.viajes) return false;
     if(q && (x.equipoGps + ' ' + x.codigoUnidad + ' ' + x.unidad).toLowerCase().indexOf(q) === -1) return false;
     return true;
@@ -28123,12 +28170,13 @@ function gpsDomingoDe_(sab){ var d = new Date(sab + 'T12:00:00'); d.setDate(d.ge
 function gpsPintarFinde_(){
   var r = GPS_FINDE; if(!r) return;
   var lista = gpsFiltrarFinde_();
-  var movidas = r.equipos.filter(function(x){ return x.viajes; });
+  var delFiltro = r.equipos.filter(function(x){ return gpsPasaGen_(x.equipoGps); });
+  var movidas = delFiltro.filter(function(x){ return x.viajes; });
   var kmTot = movidas.reduce(function(a, x){ return a + x.kmTotal; }, 0);
   var mas = movidas.filter(function(x){ return x.kmTotal >= 50; }).length;
   var t = function(n, txt, cls){ return '<div class="seg-tarjeta ' + cls + '"><div class="n">' + n + '</div><div class="t">' + txt + '</div></div>'; };
   document.getElementById('gps-tarjetas').innerHTML = r.hayDatos
-    ? t(movidas.length, 'Se movieron', movidas.length ? 'ambar' : 'verde') + t(r.equipos.length - movidas.length, 'No se movieron', 'verde') + t(gpsKm_(kmTot), 'Km en total', '') + t(mas, 'Más de 50 km', mas ? 'rojo' : 'verde')
+    ? t(movidas.length, 'Se movieron', movidas.length ? 'ambar' : 'verde') + t(delFiltro.length - movidas.length, 'No se movieron', 'verde') + t(gpsKm_(kmTot), 'Km en total', '') + t(mas, 'Más de 50 km', mas ? 'rojo' : 'verde')
     : '';
   document.getElementById('gps-finde-status').textContent = r.hayDatos ? '' : 'Todavía no hay informes de PosiTrace de ese fin de semana. Llegan con el informe diario de Viajes.';
   var hTxt = gpsHoraTxt_(r.hora);
@@ -28137,7 +28185,8 @@ function gpsPintarFinde_(){
   var tb = document.getElementById('gps-finde-tbody');
   if(!r.hayDatos){ tb.innerHTML = ''; return; }
   tb.innerHTML = lista.map(function(x){
-    return '<tr class="' + (x.viajes ? '' : 'gps-cero') + '"><td>' + escapeHtml(x.equipoGps) + '</td><td>' + escapeHtml(x.codigoUnidad ? x.codigoUnidad + (x.unidad && x.unidad !== x.codigoUnidad ? ' · ' + x.unidad : '') : '—') + '</td>'
+    var opTxt = gpsOperadorTxt_(x.equipoGps);
+    return '<tr class="' + (x.viajes ? '' : 'gps-cero') + '"><td>' + escapeHtml(x.equipoGps) + '</td><td>' + escapeHtml(x.codigoUnidad ? x.codigoUnidad + (x.unidad && x.unidad !== x.codigoUnidad ? ' · ' + x.unidad : '') : '—') + (opTxt ? '<div class="seg-sub">' + escapeHtml(opTxt) + '</div>' : '') + '</td>'
       + '<td class="gps-finde-ini">' + gpsKm_(x.kmSab) + '</td><td>' + (x.tardeSab ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeSab, r.sabado)) + '</span>' : '') + '</td><td>' + (x.tardeSab ? '<b class="gps-finde-tarde">' + gpsKm_(x.kmTardeSab) + '</b>' : '') + '</td><td>' + (x.segSab ? gpsHoras_(x.segSab) : '') + '</td>'
       + '<td class="gps-finde-ini">' + gpsKm_(x.kmDom) + '</td><td>' + (x.tardeDom ? '<span class="gps-finde-tarde">' + escapeHtml(gpsTardeTxt_(x.tardeDom, gpsDomingoDe_(r.sabado))) + '</span>' : '') + '</td><td>' + (x.tardeDom ? '<b class="gps-finde-tarde">' + gpsKm_(x.kmTardeDom) + '</b>' : '') + '</td><td>' + (x.segDom ? gpsHoras_(x.segDom) : '') + '</td>'
       + '<td><b>' + gpsKm_(x.kmTotal) + '</b></td><td>' + x.viajes + '</td>'
@@ -28156,13 +28205,15 @@ function gpsExcelFinde_(){
   if(!GPS_FINDE || !GPS_FINDE.hayDatos){ alert('No hay datos de ese fin de semana.'); return; }
   var dom = gpsDomingoDe_(GPS_FINDE.sabado);
   var filas = gpsFiltrarFinde_().map(function(x){
-    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', sab: x.kmSab, tardeSab: gpsTardeTxt_(x.tardeSab, GPS_FINDE.sabado), kmTardeSab: x.tardeSab ? x.kmTardeSab : '', durSab: x.segSab ? gpsHoras_(x.segSab) : '',
+    var a = GPS_ASIG[x.equipoGps] || {};
+    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', empresa: (a.empresa || '').split(',')[0], operador: a.operador || '', rango: a.rango || '', sab: x.kmSab, tardeSab: gpsTardeTxt_(x.tardeSab, GPS_FINDE.sabado), kmTardeSab: x.tardeSab ? x.kmTardeSab : '', durSab: x.segSab ? gpsHoras_(x.segSab) : '',
       dom: x.kmDom, tardeDom: gpsTardeTxt_(x.tardeDom, dom), kmTardeDom: x.tardeDom ? x.kmTardeDom : '', durDom: x.segDom ? gpsHoras_(x.segDom) : '', total: x.kmTotal, viajes: x.viajes,
       primero: x.primero || '', ultimo: x.ultimo || '', lugares: x.lugares.join(' · ') };
   });
   // Mismo orden que el reporte "USO FIN DE SEMANA" (dic-2026).
   var hTxt = gpsHoraTxt_(GPS_FINDE.hora);
   var cols = [{header:'Equipos (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16},
+    {header:'Empresa', key:'empresa', width:24}, {header:'Operador asignado', key:'operador', width:24}, {header:'Rango', key:'rango', width:12},
     {header:'Km recorridos sábado', key:'sab', width:12}, {header:'Activo después de las ' + hTxt + ' (sábado)', key:'tardeSab', width:20}, {header:'Km después de las ' + hTxt + ' (sábado)', key:'kmTardeSab', width:14}, {header:'Duración del viaje (sábado)', key:'durSab', width:14},
     {header:'Km recorridos domingo', key:'dom', width:12}, {header:'Activo después de las ' + hTxt + ' (domingo)', key:'tardeDom', width:20}, {header:'Km después de las ' + hTxt + ' (domingo)', key:'kmTardeDom', width:14}, {header:'Duración del viaje (domingo)', key:'durDom', width:14},
     {header:'Total km', key:'total', width:10}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19}, {header:'Último movimiento', key:'ultimo', width:19}, {header:'Lugares', key:'lugares', width:60}];
@@ -28190,7 +28241,7 @@ function gpsCargarRec_(){
 function gpsFiltrarRec_(){
   if(!GPS_REC) return [];
   var q = document.getElementById('gps-rec-buscar').value.trim().toLowerCase();
-  return GPS_REC.viajes.filter(function(v){ return !q || (v.equipoGps + ' ' + v.codigoUnidad + ' ' + v.llegada).toLowerCase().indexOf(q) !== -1; });
+  return GPS_REC.viajes.filter(function(v){ return gpsPasaGen_(v.equipoGps) && (!q || (v.equipoGps + ' ' + v.codigoUnidad + ' ' + v.llegada).toLowerCase().indexOf(q) !== -1); });
 }
 function gpsPintarRec_(){
   var r = GPS_REC; if(!r) return;
@@ -28269,6 +28320,7 @@ function gpsFiltrarSalidas_(){
   var q = document.getElementById('gps-sal-buscar').value.trim().toLowerCase();
   var fuera = document.getElementById('gps-sal-fuera').checked;
   return GPS_SAL.salidas.filter(function(s){
+    if(!gpsPasaGen_(s.equipoGps)) return false;
     if(z && s.zona !== z) return false;
     if(fuera && !s.fueraDeHorario) return false;
     if(q && (s.equipoGps + ' ' + s.codigoUnidad + ' ' + s.lugares.join(' ') + ' ' + s.llegoA).toLowerCase().indexOf(q) === -1) return false;
@@ -28294,7 +28346,7 @@ function gpsCargarUso_(){
 function gpsFiltrarUso_(){
   if(!GPS_USO) return [];
   var q = document.getElementById('gps-uso-buscar').value.trim().toLowerCase();
-  return GPS_USO.usoFuera.filter(function(g){ return !q || (g.equipoGps + ' ' + g.codigoUnidad + ' ' + g.viajes.map(function(v){ return v.llegada; }).join(' ')).toLowerCase().indexOf(q) !== -1; });
+  return GPS_USO.usoFuera.filter(function(g){ return gpsPasaGen_(g.equipoGps) && (!q || (g.equipoGps + ' ' + g.codigoUnidad + ' ' + g.viajes.map(function(v){ return v.llegada; }).join(' ')).toLowerCase().indexOf(q) !== -1); });
 }
 function gpsPintarUso_(){
   var r = GPS_USO; if(!r) return;
@@ -28578,6 +28630,8 @@ function gpsCargarEquipos_(){
   gpsLlamar_('getGpsEquipos', [], function(r){
     if(!r || !r.success) return;
     GPS_EQUIPOS = r.equipos;
+    gpsLlenarFiltrosGen_(r);
+    if(GPS_VISTA === 'finde' && GPS_FINDE) gpsPintarFinde_();
     document.getElementById('gps-eq-codigos').innerHTML = (r.unidades || []).map(function(u){ return '<option value="' + escapeHtml(u.codigo) + '">' + escapeHtml(u.unidad) + '</option>'; }).join('');
     var sel = document.getElementById('gps-rec-equipo'), antes = sel.value;
     sel.innerHTML = '<option value="">Todas las unidades</option>' + r.equipos.map(function(e){ return '<option value="' + escapeHtml(e.equipoGps) + '">' + escapeHtml(e.equipoGps + (e.codigoUnidad ? ' (' + e.codigoUnidad + ')' : '')) + '</option>'; }).join('');
@@ -28593,7 +28647,7 @@ function gpsPintarEquipos_(){
   var q = document.getElementById('gps-eq-buscar').value.trim().toLowerCase();
   var sin = document.getElementById('gps-eq-sin').checked;
   var puede = gpsPuede_();
-  var lista = GPS_EQUIPOS.filter(function(e){ return (!sin || !e.codigoUnidad) && (!q || (e.equipoGps + ' ' + (e.codigoUnidad || '') + ' ' + e.unidad).toLowerCase().indexOf(q) !== -1); });
+  var lista = GPS_EQUIPOS.filter(function(e){ return gpsPasaGen_(e.equipoGps) && (!sin || !e.codigoUnidad) && (!q || (e.equipoGps + ' ' + (e.codigoUnidad || '') + ' ' + e.unidad).toLowerCase().indexOf(q) !== -1); });
   tb.innerHTML = lista.map(function(e, i){
     var liga = e.ligado === 'manual' ? 'A mano' : (e.ligado === 'auto' && e.codigoUnidad ? 'Automática (AF)' : 'Sin ligar');
     return '<tr><td>' + escapeHtml(e.equipoGps) + '</td><td>'
@@ -28622,6 +28676,7 @@ document.getElementById('gps-sabado').addEventListener('change', gpsCargarFinde_
 document.getElementById('gps-finde-hora').addEventListener('change', function(){ if(this.value) gpsCargarFinde_(); });
 document.getElementById('gps-finde-buscar').addEventListener('input', gpsPintarFinde_);
 document.getElementById('gps-finde-solo').addEventListener('change', gpsPintarFinde_);
+['gps-f-empresa', 'gps-f-rango'].forEach(function(id){ document.getElementById(id).addEventListener('change', function(){ gpsNotaGen_(); gpsMostrarVista_(); }); });
 document.getElementById('gps-finde-excel').addEventListener('click', gpsExcelFinde_);
 document.getElementById('gps-rec-ver').addEventListener('click', gpsCargarRec_);
 ['gps-rec-desde', 'gps-rec-hasta', 'gps-rec-equipo'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsCargarRec_); });

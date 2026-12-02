@@ -277,6 +277,10 @@ app.post('/export/indicadores/:formato', async (req, res) => {
 });
 
 app.listen(PORT, () => {
+  // Dic-2026: la estructura de la base se actualiza sola en Render (ver aplicarSchemaAlIniciar.js).
+  require('./aplicarSchemaAlIniciar').aplicarSchemaAlIniciar()
+    .then((r) => { if (r.corrio) console.log('  Estructura de la base actualizada (' + r.ms + ' ms).'); })
+    .catch((e) => console.error('  No se pudo actualizar la estructura de la base:', e && e.message));
   console.log('');
   console.log('  Sistema de Reporte de Fallas — servidor local');
   console.log('  ------------------------------------------------');

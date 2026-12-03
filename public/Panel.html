@@ -5279,7 +5279,9 @@
           <div class="maq-field"><label>Nombre completo</label><input type="text" id="op-nombre-completo" placeholder="Ej. Juan Pérez López" autocomplete="off"></div>
         </div>
         <div class="maq-field-row">
-          <div class="maq-field"><label id="op-pass-label">Contraseña *</label><input type="text" id="op-pass" placeholder="Mínimo 4 caracteres" autocomplete="new-password"></div>
+          <div class="maq-field"><label id="op-pass-label">Contraseña *</label>
+            <span style="display:flex;gap:6px;"><input type="password" id="op-pass" placeholder="Mínimo 4 caracteres" autocomplete="new-password" style="flex:1;"><button type="button" class="export-btn" id="op-pass-ojo" title="Mostrar / ocultar">👁</button></span>
+            <div id="op-pass-actual" style="font-size:12px;margin-top:4px;display:none;"><span>Contraseña actual: <b id="op-pass-actual-txt">••••</b></span> <button type="button" class="export-btn" id="op-pass-ver" style="padding:2px 8px;font-size:11px;">👁 Ver</button></div></div>
         </div>
         <div class="maq-field"><label>Huertas <span style="font-weight:400;color:#888;">(la primera que marques es la principal)</span></label>
           <div id="op-huertas" style="max-height:150px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:4px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));"></div>
@@ -11329,7 +11331,7 @@ function opPintar_(){
     return '<tr' + (o.activo ? '' : ' style="opacity:.55;"') + '><td><b>' + escapeHtml(o.nombre) + '</b>' + (o.nombreCompleto ? '<div class="mnt-subtext">' + escapeHtml(o.nombreCompleto) + '</div>' : '') + '</td>'
       + '<td>' + escapeHtml(opHuertasDe_(o).join(', ') || '—') + '</td><td style="font-size:12px;">' + escapeHtml(opPestanasDe_(o).map(opNombrePestana_).join(', ')) + '</td><td>' + opEquiposCelda_(o) + '</td>'
       + '<td>' + (o.activo ? '<span class="seg-badge vigente">Activo</span>' : '<span class="seg-badge vencida">Desactivado</span>') + (o.tieneClave ? '' : ' <span class="mnt-subtext" style="display:inline;">sin contraseña</span>') + '</td>'
-      + '<td>' + (puede ? '<button type="button" class="row-view op-editar" data-id="' + o.id + '">Editar</button> <button type="button" class="row-view op-activar" data-id="' + o.id + '">' + (o.activo ? 'Desactivar' : 'Activar') + '</button>' : '') + '</td></tr>';
+      + '<td>' + (puede ? '<button type="button" class="row-view op-editar" data-id="' + o.id + '">Editar</button> <button type="button" class="row-view op-duplicar" data-id="' + o.id + '" title="Crear otro operador igual (mismas huertas, permisos y equipos); solo cambias nombre y contraseña">Duplicar</button> <button type="button" class="row-view op-activar" data-id="' + o.id + '">' + (o.activo ? 'Desactivar' : 'Activar') + '</button>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:20px;">' + (OP_DATOS.operadores.length ? 'Nada coincide con los filtros.' : 'Todavía no hay operadores. Da "+ Nuevo operador".') + '</td></tr>';
 }
 function opPintarTractores_(){
@@ -11361,15 +11363,30 @@ function opPintarEm_(){
   const r = function(m, t){ return t + ': ' + (OP_EM[m].length ? OP_EM[m].length + ' equipo(s)' : 'sin restricción'); };
   document.getElementById('op-em-resumen').textContent = [r('form', 'Reportar falla'), r('diesel', 'Cargar diésel'), r('avance', 'Avance huerta')].join(' · ');
 }
+// Dic-2026 (Carlos): "duplicar usuarios... namas cambie el operador". Copia
+// huertas, qué ve en la app y equipos por parte; nombre, contraseña y tractores
+// asignados (son de una sola persona) quedan vacíos.
+function opDuplicar_(o){
+  const copia = Object.assign({}, o, { id: 0, nombre: '', nombreCompleto: '', tractores: [], activo: true, claveVisible: false });
+  opAbrir_(copia);
+  document.getElementById('op-titulo').textContent = 'Nuevo operador (copia de ' + o.nombre + ')';
+}
 function opAbrir_(o){
   const ov = document.getElementById('op-overlay');
   if(ov.parentNode !== document.body) document.body.appendChild(ov);
-  document.getElementById('op-titulo').textContent = o ? 'Operador: ' + o.nombre : 'Nuevo operador';
-  document.getElementById('op-id').value = o ? o.id : '';
+  const editando = !!(o && o.id);
+  document.getElementById('op-titulo').textContent = editando ? 'Operador: ' + o.nombre : 'Nuevo operador';
+  document.getElementById('op-id').value = editando ? o.id : '';
   document.getElementById('op-nombre').value = o ? o.nombre : '';
   document.getElementById('op-nombre-completo').value = o ? o.nombreCompleto : '';
   document.getElementById('op-pass').value = '';
-  document.getElementById('op-pass-label').textContent = o ? 'Contraseña nueva (vacío = no cambia)' : 'Contraseña *';
+  document.getElementById('op-pass').type = 'password';
+  document.getElementById('op-pass-label').textContent = editando ? 'Contraseña nueva (vacío = no cambia)' : 'Contraseña *';
+  document.getElementById('op-pass-actual').style.display = editando ? '' : 'none';
+  document.getElementById('op-pass-actual-txt').textContent = editando && o.claveVisible ? '••••' : 'no disponible (se puso antes; ponle una nueva para poder verla)';
+  document.getElementById('op-pass-ver').style.display = editando && o.claveVisible ? '' : 'none';
+  document.getElementById('op-pass-ver').dataset.id = editando ? o.id : '';
+  document.getElementById('op-pass-ver').dataset.visto = ''; document.getElementById('op-pass-ver').textContent = '👁 Ver';
   OP_HU_SEL = o ? opHuertasDe_(o).slice() : (document.getElementById('op-f-huerta').value ? [document.getElementById('op-f-huerta').value] : []);
   opPintarHuertas_();
   const pv = o ? opPestanasDe_(o) : ['form', 'avance'];
@@ -11417,6 +11434,20 @@ document.getElementById('op-huertas').addEventListener('change', function(e){
   if(e.target.checked) OP_HU_SEL.push(h);
   setTimeout(opPintarHuertas_, 0);
 });
+document.getElementById('op-pass-ojo').addEventListener('click', function(){
+  const i = document.getElementById('op-pass'); i.type = i.type === 'password' ? 'text' : 'password';
+});
+document.getElementById('op-pass-ver').addEventListener('click', function(){
+  const b = this, txt = document.getElementById('op-pass-actual-txt');
+  if(b.dataset.visto === '1'){ txt.textContent = '••••'; b.dataset.visto = ''; b.textContent = '👁 Ver'; return; }
+  b.disabled = true;
+  google.script.run.withSuccessHandler(function(r){
+    b.disabled = false;
+    if(!r || !r.success){ txt.textContent = (r && r.error) || 'No se pudo.'; return; }
+    txt.textContent = r.password; b.dataset.visto = '1'; b.textContent = 'Ocultar';
+  }).withFailureHandler(function(e){ b.disabled = false; txt.textContent = (e && e.message) || 'No se pudo.'; })
+    .verPasswordOperadorApp(ACCESS_CODE, PANEL_USUARIO, Number(b.dataset.id));
+});
 document.getElementById('op-cerrar').addEventListener('click', function(){ document.getElementById('op-overlay').classList.remove('open'); });
 document.getElementById('op-guardar').addEventListener('click', function(){
   const btn = this, st = document.getElementById('op-modal-status');
@@ -11441,6 +11472,7 @@ document.getElementById('op-tbody').addEventListener('click', function(e){
   const o = OP_DATOS.operadores.find(function(x){ return x.id === Number(b.dataset.id); });
   if(!o) return;
   if(b.classList.contains('op-editar')) { opAbrir_(o); return; }
+  if(b.classList.contains('op-duplicar')) { opDuplicar_(o); return; }
   if(b.classList.contains('op-activar')){
     if(o.activo && !confirm('¿Desactivar a ' + o.nombre + '? Ya no podrá entrar a la app (no se borra; lo puedes volver a activar).')) return;
     b.disabled = true;

@@ -2044,10 +2044,18 @@ const PESTANAS_OPERADOR_APP_ = [
   { id: 'solicitud', label: 'Solicitar diésel' }, { id: 'misreportes', label: 'Mis reportes' }, { id: 'movimientos', label: 'Movimientos' },
 ];
 const PESTANAS_CELULAR_TODAS_ = ['form', 'diesel', 'movimientos', 'misreportes', 'avance', 'solicitud'];
+const MODULOS_EQUIPOS_APP_ = ['form', 'diesel', 'avance'];
+function parseEquiposApp_(v) {
+  let o = {};
+  try { o = v ? JSON.parse(v) : {}; } catch (e) { o = {}; }
+  const out = {};
+  MODULOS_EQUIPOS_APP_.forEach((m) => { out[m] = Array.isArray(o && o[m]) ? o[m].map(String) : []; });
+  return out;
+}
 const esSoloOperador_ = (modulos) => { const m = String(modulos || '').split(',').map((x) => x.trim()).filter(Boolean); return !m.length || m.every((x) => x === 'Reportar'); };
 async function getOperadoresApp(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'operadores', 'visualizar');
-  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, modulos, app_inactivo, password_hash, creado_en FROM usuarios ORDER BY nombre');
+  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, equipos_app, modulos, app_inactivo, password_hash, creado_en FROM usuarios ORDER BY nombre');
   const [asig] = await pool.query('SELECT codigo_unidad, unidad, usuario_asignado_app FROM maquinaria WHERE usuario_asignado_app IS NOT NULL AND usuario_asignado_app <> \'\'');
   const [huertas] = await pool.query('SELECT nombre FROM huertas ORDER BY nombre');
   const eq = await equiposAvanceHuerta_();
@@ -2055,11 +2063,16 @@ async function getOperadoresApp(code, nombreUsuario) {
     id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', huerta: u.huerta || '', huertas: huertasEfectivasDeFila_(u), activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash,
     pestanas: PESTANAS_CELULAR_TODAS_.filter((p) => !parseHuertasJson_(u.pestanas_celular_ocultas).includes(p)),
     tractores: asig.filter((a) => String(a.usuario_asignado_app).trim().toLowerCase() === String(u.nombre).trim().toLowerCase()).map((a) => a.codigo_unidad),
+    equiposModulo: parseEquiposApp_(u.equipos_app),
   }));
+  // Dic-2026: equipos para elegir por módulo (Reportar: todos; Diésel: los de diésel; Avance: tractores/retro).
+  const [todas] = await pool.query('SELECT codigo_unidad, unidad, usa_diesel FROM maquinaria WHERE baja_fecha IS NULL ORDER BY codigo_unidad');
+  const enAvance = new Set(eq.equipos.map((e) => e.codigo));
   const asignadoA = {};
   asig.forEach((a) => { asignadoA[a.codigo_unidad] = a.usuario_asignado_app; });
   return { success: true, operadores, huertas: huertas.map((h) => h.nombre), pestanasApp: PESTANAS_OPERADOR_APP_,
     tractores: eq.equipos.map((e) => ({ codigo: e.codigo, unidad: e.unidad, asignadoA: asignadoA[e.codigo] || '' })),
+    unidades: todas.filter((u) => !String(u.unidad || '').trim().toUpperCase().startsWith('IA')).map((u) => ({ codigo: u.codigo_unidad, unidad: u.unidad || '', diesel: !!Number(u.usa_diesel), avance: enAvance.has(u.codigo_unidad) })),
     otrosUsuarios: us.filter((u) => u.nombre && !esSoloOperador_(u.modulos)).map((u) => u.nombre) };
 }
 // data: { id (para editar), nombre, nombreCompleto, password, huerta, tractores: [codigo], activo }
@@ -2095,6 +2108,25 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
     if (faltan.length) return { success: false, error: 'Estos equipos no están en Maquinaria: ' + faltan.join(', ') };
   }
   const ocultas = JSON.stringify(PESTANAS_CELULAR_TODAS_.filter((p) => !visibles.includes(p)));
+  // Dic-2026: equipos por módulo (Reportar falla, Cargar diésel, Avance huerta).
+  let equiposAppStr = null;
+  if (data.equiposModulo && typeof data.equiposModulo === 'object') {
+    const em = {};
+    const todosCod = [];
+    MODULOS_EQUIPOS_APP_.forEach((m) => {
+      em[m] = Array.from(new Set((Array.isArray(data.equiposModulo[m]) ? data.equiposModulo[m] : []).map((c) => (c || '').toString().trim()).filter(Boolean)));
+      todosCod.push(...em[m]);
+    });
+    if (todosCod.length) {
+      const [ex] = await pool.query('SELECT codigo_unidad FROM maquinaria WHERE codigo_unidad IN (?)', [Array.from(new Set(todosCod))]);
+      const faltan = Array.from(new Set(todosCod)).filter((c) => !ex.some((x) => x.codigo_unidad === c));
+      if (faltan.length) return { success: false, error: 'Estos equipos no están en Maquinaria: ' + faltan.join(', ') };
+      equiposAppStr = JSON.stringify(em);
+    }
+  } else if (id) {
+    const [[prev]] = await pool.query('SELECT equipos_app FROM usuarios WHERE id = ?', [id]);
+    equiposAppStr = prev ? prev.equipos_app : null;   // la llamada vieja (sin equiposModulo) no lo borra
+  }
   const inactivo = data.activo === false ? 1 : 0;
   const nombreCompleto = (data.nombreCompleto || '').toString().trim().slice(0, 255) || null;
   const conn = await pool.getConnection();
@@ -2102,13 +2134,13 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
   try {
     await conn.beginTransaction();
     if (id) {
-      await conn.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, huerta = ?, huertas_adicionales = ?, modulos = ?, pestanas_celular_ocultas = ?, app_inactivo = ?' + (pass ? ', password_hash = ?' : '') + ' WHERE id = ?',
-        [nombre, nombreCompleto, huerta, adicionalesStr, 'Reportar', ocultas, inactivo].concat(pass ? [await bcrypt.hash(pass, 10)] : [], [id]));
+      await conn.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, huerta = ?, huertas_adicionales = ?, modulos = ?, pestanas_celular_ocultas = ?, equipos_app = ?, app_inactivo = ?' + (pass ? ', password_hash = ?' : '') + ' WHERE id = ?',
+        [nombre, nombreCompleto, huerta, adicionalesStr, 'Reportar', ocultas, equiposAppStr, inactivo].concat(pass ? [await bcrypt.hash(pass, 10)] : [], [id]));
       // Si le cambiaron el nombre, sus tractores lo siguen
       if (anterior && anterior.nombre !== nombre) await conn.query('UPDATE maquinaria SET usuario_asignado_app = ? WHERE LOWER(TRIM(usuario_asignado_app)) = LOWER(TRIM(?))', [nombre, anterior.nombre]);
     } else {
-      const [r] = await conn.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, huertas_adicionales, password_hash, modulos, pestanas_celular_ocultas, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [nombre, nombreCompleto, huerta, adicionalesStr, await bcrypt.hash(pass, 10), 'Reportar', ocultas, inactivo]);
+      const [r] = await conn.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, huertas_adicionales, password_hash, modulos, pestanas_celular_ocultas, equipos_app, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [nombre, nombreCompleto, huerta, adicionalesStr, await bcrypt.hash(pass, 10), 'Reportar', ocultas, equiposAppStr, inactivo]);
       nuevoId = r.insertId;
     }
     await conn.query('UPDATE maquinaria SET usuario_asignado_app = NULL WHERE LOWER(TRIM(usuario_asignado_app)) = LOWER(TRIM(?))' + (tractores.length ? ' AND codigo_unidad NOT IN (?)' : ''), [nombre].concat(tractores.length ? [tractores] : []));
@@ -3143,6 +3175,8 @@ async function datosReportarUsuario_(usuario) {
     // elegir (Reportar, Diesel, Movimientos, Avance Huerta). Vacío = ve
     // todo el equipo, igual que siempre.
     equiposAsignados: await equiposAsignadosUsuario_(usuario.nombre),
+    // Dic-2026: equipos por parte de la app ({form, diesel, avance}); lista vacía = se usa equiposAsignados.
+    equiposModulo: parseEquiposApp_(usuario.equipos_app),
     // Módulos (nov-2026): la app del celular decide si muestra Reportar,
     // Taller o los dos. Sin módulos capturados = Reportar (como siempre).
     modulos: usuario.nombre
@@ -3155,7 +3189,7 @@ async function datosReportarUsuario_(usuario) {
 async function getHuertaPorUsuario(nombre) {
   if (!nombre) return datosReportarUsuario_({});
   const [rows] = await pool.query(
-    'SELECT nombre, modulos, huerta, huertas_adicionales, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, pestanas_celular_ocultas, app_inactivo FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
+    'SELECT nombre, modulos, huerta, huertas_adicionales, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, pestanas_celular_ocultas, equipos_app, app_inactivo FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
     [nombre]
   );
   const datos = await datosReportarUsuario_(rows.length ? rows[0] : {});

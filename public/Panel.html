@@ -5270,6 +5270,13 @@
           <input type="text" id="op-tr-buscar" placeholder="Buscar tractor..." style="margin-bottom:4px;">
           <div id="op-tractores" style="max-height:200px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:4px 8px;"></div>
         </div>
+        <div class="maq-field"><label>Equipos por parte de la app <span style="font-weight:400;color:#888;">(opcional: si marcas equipos en una columna, ahí solo podrá elegir esos; sin marcar = sus tractores asignados, o todos)</span></label>
+          <input type="text" id="op-em-buscar" placeholder="Buscar equipo..." style="margin-bottom:4px;">
+          <div style="max-height:230px;overflow:auto;border:1px solid #ddd;border-radius:4px;">
+            <table class="op-em-tabla" style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr><th style="text-align:left;padding:4px 8px;">Equipo</th><th style="padding:4px;">Reportar falla</th><th style="padding:4px;">Cargar diésel</th><th style="padding:4px;">Avance huerta</th></tr></thead><tbody id="op-em-tbody"></tbody></table>
+          </div>
+          <div class="mnt-subtext" id="op-em-resumen" style="margin-top:3px;"></div>
+        </div>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-top:6px;"><input type="checkbox" id="op-activo" checked style="width:auto;"> Activo (puede entrar a la app)</label>
         <div class="maq-modal-status" id="op-modal-status"></div>
         <div class="maq-modal-actions"><button class="maq-save-btn" id="op-guardar">Guardar</button></div>
@@ -11299,6 +11306,23 @@ function opPintarTractores_(){
   }).join('') || '<div style="color:#888;font-size:12px;">No hay tractores.</div>';
 }
 let OP_TR_SEL = [], OP_EDIT_NOMBRE = '';
+// Dic-2026: equipos por módulo { form, diesel, avance } (arreglos de códigos).
+let OP_EM = { form: [], diesel: [], avance: [] };
+function opPintarEm_(){
+  const q = document.getElementById('op-em-buscar').value.trim().toLowerCase();
+  const marcado = function(c){ return OP_EM.form.indexOf(c) !== -1 || OP_EM.diesel.indexOf(c) !== -1 || OP_EM.avance.indexOf(c) !== -1; };
+  const lista = (OP_DATOS.unidades || []).filter(function(u){ return marcado(u.codigo) || !q || (u.codigo + ' ' + u.unidad).toLowerCase().indexOf(q) !== -1; })
+    .sort(function(a, b){ return (marcado(b.codigo) ? 1 : 0) - (marcado(a.codigo) ? 1 : 0) || a.unidad.localeCompare(b.unidad, 'es', { numeric: true }); }).slice(0, 300);
+  const celda = function(u, m, aplica){
+    if(!aplica) return '<td style="text-align:center;color:#bbb;">—</td>';
+    return '<td style="text-align:center;"><input type="checkbox" class="op-em" data-m="' + m + '" value="' + escapeHtml(u.codigo) + '"' + (OP_EM[m].indexOf(u.codigo) !== -1 ? ' checked' : '') + ' style="width:auto;"></td>';
+  };
+  document.getElementById('op-em-tbody').innerHTML = lista.map(function(u){
+    return '<tr style="border-top:1px solid #eee;"><td style="padding:3px 8px;">' + escapeHtml(u.unidad) + ' <span style="color:#888;">' + escapeHtml(u.codigo) + '</span></td>' + celda(u, 'form', true) + celda(u, 'diesel', u.diesel) + celda(u, 'avance', u.avance) + '</tr>';
+  }).join('') || '<tr><td colspan="4" style="color:#888;padding:6px 8px;">No hay equipos con esa búsqueda.</td></tr>';
+  const r = function(m, t){ return t + ': ' + (OP_EM[m].length ? OP_EM[m].length + ' equipo(s)' : 'sin restricción'); };
+  document.getElementById('op-em-resumen').textContent = [r('form', 'Reportar falla'), r('diesel', 'Cargar diésel'), r('avance', 'Avance huerta')].join(' · ');
+}
 function opAbrir_(o){
   const ov = document.getElementById('op-overlay');
   if(ov.parentNode !== document.body) document.body.appendChild(ov);
@@ -11317,6 +11341,10 @@ function opAbrir_(o){
   document.getElementById('op-activo').checked = o ? o.activo : true;
   document.getElementById('op-tr-buscar').value = '';
   OP_TR_SEL = o ? o.tractores.slice() : []; OP_EDIT_NOMBRE = o ? o.nombre : '';
+  var em = (o && o.equiposModulo) || {};
+  OP_EM = { form: (em.form || []).slice(), diesel: (em.diesel || []).slice(), avance: (em.avance || []).slice() };
+  document.getElementById('op-em-buscar').value = '';
+  opPintarEm_();
   const st = document.getElementById('op-modal-status'); st.textContent = ''; st.className = 'maq-modal-status';
   opPintarTractores_();
   ov.classList.add('open');
@@ -11335,6 +11363,15 @@ document.getElementById('op-tractores').addEventListener('change', function(e){
   if(e.target.checked) OP_TR_SEL.push(c);
 });
 document.getElementById('op-tr-buscar').addEventListener('input', opPintarTractores_);
+document.getElementById('op-em-buscar').addEventListener('input', opPintarEm_);
+document.getElementById('op-em-tbody').addEventListener('change', function(e){
+  if(!e.target.classList.contains('op-em')) return;
+  var m = e.target.getAttribute('data-m'), c = e.target.value;
+  OP_EM[m] = OP_EM[m].filter(function(x){ return x !== c; });
+  if(e.target.checked) OP_EM[m].push(c);
+  var b = document.getElementById('op-em-resumen');
+  b.textContent = ['form', 'diesel', 'avance'].map(function(k, i){ return ['Reportar falla', 'Cargar diésel', 'Avance huerta'][i] + ': ' + (OP_EM[k].length ? OP_EM[k].length + ' equipo(s)' : 'sin restricción'); }).join(' · ');
+});
 document.getElementById('op-huertas').addEventListener('change', function(e){
   if(!e.target.classList.contains('op-hu')) return;
   const h = e.target.value;
@@ -11348,6 +11385,7 @@ document.getElementById('op-guardar').addEventListener('click', function(){
   const datos = { id: Number(document.getElementById('op-id').value) || null, nombre: document.getElementById('op-nombre').value.trim().toUpperCase(),
     nombreCompleto: document.getElementById('op-nombre-completo').value.trim(), password: document.getElementById('op-pass').value,
     huertas: OP_HU_SEL.slice(), tractores: OP_TR_SEL.slice(), activo: document.getElementById('op-activo').checked,
+    equiposModulo: { form: OP_EM.form.slice(), diesel: OP_EM.diesel.slice(), avance: OP_EM.avance.slice() },
     pestanas: Array.prototype.map.call(document.querySelectorAll('#op-pestanas .op-pe:checked'), function(x){ return x.value; }) };
   if(!datos.pestanas.length){ st.textContent = 'Marca al menos una cosa que pueda hacer en la app.'; st.className = 'maq-modal-status show err'; return; }
   if(datos.pestanas.indexOf('diesel') !== -1 && !datos.huertas.length){ st.textContent = 'Para cargar diésel necesita al menos una huerta.'; st.className = 'maq-modal-status show err'; return; }

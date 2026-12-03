@@ -2053,14 +2053,56 @@ function parseEquiposApp_(v) {
   return out;
 }
 const esSoloOperador_ = (modulos) => { const m = String(modulos || '').split(',').map((x) => x.trim()).filter(Boolean); return !m.length || m.every((x) => x === 'Reportar'); };
+// Dic-2026 (Carlos): ver la contraseña de los operadores de la app. Llave:
+// CLAVE_CIFRADO_APP (variable en Render) o, si no hay, una llave generada y
+// guardada en configuracion. El texto cifrado dice cuál llave usó (env|db).
+async function llaveCifradoOperador_(origen) {
+  if (origen === 'env') return process.env.CLAVE_CIFRADO_APP ? crypto.createHash('sha256').update(process.env.CLAVE_CIFRADO_APP).digest() : null;
+  let [[c]] = await pool.query("SELECT valor FROM configuracion WHERE clave = 'clave_cifrado_operadores'");
+  if (!c) {
+    await pool.query("INSERT IGNORE INTO configuracion (clave, valor) VALUES ('clave_cifrado_operadores', ?)", [crypto.randomBytes(32).toString('base64')]);
+    [[c]] = await pool.query("SELECT valor FROM configuracion WHERE clave = 'clave_cifrado_operadores'");
+  }
+  return Buffer.from(c.valor, 'base64');
+}
+async function cifrarClaveOperador_(texto) {
+  const origen = process.env.CLAVE_CIFRADO_APP ? 'env' : 'db';
+  const llave = await llaveCifradoOperador_(origen);
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', llave, iv);
+  const datos = Buffer.concat([c.update(String(texto), 'utf8'), c.final()]);
+  return ['v1', origen, iv.toString('base64'), c.getAuthTag().toString('base64'), datos.toString('base64')].join(':');
+}
+async function descifrarClaveOperador_(guardado) {
+  const p = String(guardado || '').split(':');
+  if (p.length !== 5 || p[0] !== 'v1') return null;
+  const llave = await llaveCifradoOperador_(p[1]);
+  if (!llave) return null;
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', llave, Buffer.from(p[2], 'base64'));
+    d.setAuthTag(Buffer.from(p[3], 'base64'));
+    return Buffer.concat([d.update(Buffer.from(p[4], 'base64')), d.final()]).toString('utf8');
+  } catch (e) { return null; }
+}
+async function verPasswordOperadorApp(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'operadores', 'capturar');
+  const [[u]] = await pool.query('SELECT nombre, modulos, password_cifrada FROM usuarios WHERE id = ?', [Number(id) || 0]);
+  if (!u) return { success: false, error: 'Ese operador ya no existe.' };
+  if (!esSoloOperador_(u.modulos)) return { success: false, error: 'Solo se puede ver la contraseña de operadores de la app.' };
+  const clave = u.password_cifrada ? await descifrarClaveOperador_(u.password_cifrada) : null;
+  if (!clave) return { success: false, error: 'No está disponible: se puso antes de que se guardara para verla. Ponle una contraseña nueva (Editar → Contraseña nueva).' };
+  await registrarAuditoria_('usuarios', u.nombre, 'ver_contrasena', nombreUsuario, 'Vio la contraseña del operador');
+  return { success: true, password: clave };
+}
+
 async function getOperadoresApp(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'operadores', 'visualizar');
-  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, equipos_app, modulos, app_inactivo, password_hash, creado_en FROM usuarios ORDER BY nombre');
+  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, equipos_app, modulos, app_inactivo, password_hash, password_cifrada, creado_en FROM usuarios ORDER BY nombre');
   const [asig] = await pool.query('SELECT codigo_unidad, unidad, usuario_asignado_app FROM maquinaria WHERE usuario_asignado_app IS NOT NULL AND usuario_asignado_app <> \'\'');
   const [huertas] = await pool.query('SELECT nombre FROM huertas ORDER BY nombre');
   const eq = await equiposAvanceHuerta_();
   const operadores = us.filter((u) => u.nombre && esSoloOperador_(u.modulos)).map((u) => ({
-    id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', huerta: u.huerta || '', huertas: huertasEfectivasDeFila_(u), activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash,
+    id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', huerta: u.huerta || '', huertas: huertasEfectivasDeFila_(u), activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash, claveVisible: !!u.password_cifrada,
     pestanas: PESTANAS_CELULAR_TODAS_.filter((p) => !parseHuertasJson_(u.pestanas_celular_ocultas).includes(p)),
     tractores: asig.filter((a) => String(a.usuario_asignado_app).trim().toLowerCase() === String(u.nombre).trim().toLowerCase()).map((a) => a.codigo_unidad),
     equiposModulo: parseEquiposApp_(u.equipos_app),
@@ -2135,13 +2177,13 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
   try {
     await conn.beginTransaction();
     if (id) {
-      await conn.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, huerta = ?, huertas_adicionales = ?, modulos = ?, pestanas_celular_ocultas = ?, equipos_app = ?, app_inactivo = ?' + (pass ? ', password_hash = ?' : '') + ' WHERE id = ?',
-        [nombre, nombreCompleto, huerta, adicionalesStr, 'Reportar', ocultas, equiposAppStr, inactivo].concat(pass ? [await bcrypt.hash(pass, 10)] : [], [id]));
+      await conn.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, huerta = ?, huertas_adicionales = ?, modulos = ?, pestanas_celular_ocultas = ?, equipos_app = ?, app_inactivo = ?' + (pass ? ', password_hash = ?, password_cifrada = ?' : '') + ' WHERE id = ?',
+        [nombre, nombreCompleto, huerta, adicionalesStr, 'Reportar', ocultas, equiposAppStr, inactivo].concat(pass ? [await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass)] : [], [id]));
       // Si le cambiaron el nombre, sus tractores lo siguen
       if (anterior && anterior.nombre !== nombre) await conn.query('UPDATE maquinaria SET usuario_asignado_app = ? WHERE LOWER(TRIM(usuario_asignado_app)) = LOWER(TRIM(?))', [nombre, anterior.nombre]);
     } else {
-      const [r] = await conn.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, huertas_adicionales, password_hash, modulos, pestanas_celular_ocultas, equipos_app, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [nombre, nombreCompleto, huerta, adicionalesStr, await bcrypt.hash(pass, 10), 'Reportar', ocultas, equiposAppStr, inactivo]);
+      const [r] = await conn.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, huertas_adicionales, password_hash, password_cifrada, modulos, pestanas_celular_ocultas, equipos_app, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [nombre, nombreCompleto, huerta, adicionalesStr, await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass), 'Reportar', ocultas, equiposAppStr, inactivo]);
       nuevoId = r.insertId;
     }
     await conn.query('UPDATE maquinaria SET usuario_asignado_app = NULL WHERE LOWER(TRIM(usuario_asignado_app)) = LOWER(TRIM(?))' + (tractores.length ? ' AND codigo_unidad NOT IN (?)' : ''), [nombre].concat(tractores.length ? [tractores] : []));
@@ -3392,7 +3434,7 @@ async function guardarUsuario(code, nombreUsuario, nombre, huerta, password, mod
       if (password) {
         const hash = await bcrypt.hash(String(password), 10);
         await pool.query(
-          'UPDATE usuarios SET huerta = ?, password_hash = ?, modulos = ?, panel_permisos = ?, huertas_ordenes = ?, ver_letrero_ord_pend = ?, huertas_reportar = ?, ve_casilla_soldadura = ?, ve_casilla_automotriz = ?, diesel_cuadros_ocultos = ?, huertas_adicionales = ?, pestanas_celular_ocultas = ? WHERE id = ?',
+          'UPDATE usuarios SET password_cifrada = NULL, huerta = ?, password_hash = ?, modulos = ?, panel_permisos = ?, huertas_ordenes = ?, ver_letrero_ord_pend = ?, huertas_reportar = ?, ve_casilla_soldadura = ?, ve_casilla_automotriz = ?, diesel_cuadros_ocultos = ?, huertas_adicionales = ?, pestanas_celular_ocultas = ? WHERE id = ?',
           [huerta || '', hash, modulosStr, panelPermisosStr, huertasOrdenesStr, veLetreroOrdPendInt, huertasReportarStr, veCasillaSoldaduraInt, veCasillaAutomotrizInt, dieselCuadrosOcultosStr, huertasAdicionalesStr, pestanasCelularOcultasStr, existe[0].id]
         );
       } else {
@@ -14494,7 +14536,7 @@ module.exports = {
   eliminarPolizaSeguro,
   marcarPagoSeguro,
   guardarSiniestroSeguro,
-  getOrdenesEliminadas, restaurarOrdenEliminada, getOperadoresApp, guardarOperadorApp,
+  getOrdenesEliminadas, restaurarOrdenEliminada, getOperadoresApp, guardarOperadorApp, verPasswordOperadorApp,
   eliminarSiniestroSeguro, prepararInventarioSeguros, aplicarInventarioSeguros, leerInventarioUnidades_, guardarCotizacionSeguro, eliminarCotizacionSeguro, getComparativoSeguro,
   getVerificaciones,
   guardarVerificacion,

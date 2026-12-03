@@ -2868,6 +2868,13 @@ SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_s
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE operadores ADD COLUMN telegram_chat_id VARCHAR(30) DEFAULT NULL, ADD COLUMN telegram_chat_nombre VARCHAR(150) DEFAULT NULL, ADD COLUMN jefe_directo_id INT DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
 
+-- Dic-2026 (Carlos): "que se permita ver la contraseña" de los operadores de la app.
+-- Copia cifrada reversible (AES-256-GCM, ver cifrarClaveOperador_ en handlers.js);
+-- password_hash sigue siendo con lo que se entra.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'usuarios' AND column_name = 'password_cifrada');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN password_cifrada TEXT DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
 -- Dic-2026 (Carlos): equipos que el operador puede elegir en cada parte de la app:
 -- JSON {"form":[codigos],"diesel":[...],"avance":[...]}. Lista vacía = se usan sus
 -- tractores asignados (maquinaria.usuario_asignado_app) o, si no tiene, todo.

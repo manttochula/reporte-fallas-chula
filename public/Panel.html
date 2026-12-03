@@ -3343,6 +3343,16 @@
             <small style="display:block;color:var(--text-dim);margin-top:4px;">Las unidades se le asignan en Maquinaria ("Operador asignado"). En GPS se filtran por rango y empresa.</small>
             <div id="catsimple-f-op-unidades" style="font-size:12px;margin-top:4px;"></div>
           </div>
+          <div class="maq-field">
+            <label>Telegram (avisos de GPS)</label>
+            <span style="display:flex;gap:6px;"><select id="catsimple-f-op-chat" style="flex:1;"><option value="">Sin Telegram</option></select><button type="button" class="export-btn" id="catsimple-f-op-buscar">Buscar chats</button></span>
+            <small style="display:block;color:var(--text-dim);margin-top:4px;">Que abra Telegram, busque el bot de avisos y le dé <b>Iniciar</b>; luego <b>Buscar chats</b> y elige su nombre.</small>
+          </div>
+          <div class="maq-field">
+            <label>Jefe directo</label>
+            <select id="catsimple-f-op-jefe"><option value="">Sin jefe directo</option></select>
+            <small style="display:block;color:var(--text-dim);margin-top:4px;">Los avisos de GPS de sus unidades (uso fuera de horario, resumen diario y de fin de semana) le llegan a él y a su jefe directo, con la leyenda de GPS → Avisos.</small>
+          </div>
         </div>
         <div class="maq-field" id="catsimple-f-categoria-wrap" style="display:none;">
           <label>Categoría</label>
@@ -4925,6 +4935,17 @@
           <div style="display:flex;gap:6px;margin-top:10px;"><button class="export-btn" id="gps-jefe-guardar" style="background:var(--amber);color:#1c1c1c;">Guardar</button><button class="export-btn" id="gps-jefe-cancelar">Cancelar</button></div>
         </div>
         <div class="table-wrap"><table><thead><tr><th>Jefe</th><th>Telegram</th><th>Avisos</th><th>Unidades</th><th></th></tr></thead><tbody id="gps-jefes-tbody"></tbody></table></div>
+        <h3 style="margin:22px 0 6px;font-size:15px;">Al operador y a su jefe directo</h3>
+        <div class="gps-aviso" style="margin-bottom:10px;">Los mismos avisos (🌙 uso fuera de horario, 📋 resumen diario y 🗓 fin de semana) le llegan también al <b>operador asignado</b> de la unidad (Maquinaria → Operador asignado) y a su <b>jefe directo</b>. El Telegram y el jefe directo se ponen en <b>Catálogo → Operadores</b>. Al operador el resumen diario/fin de semana solo le llega si su unidad se movió.</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <label class="gps-zl" style="flex:1 1 320px;">Leyenda para el operador
+            <textarea id="gps-ley-operador" rows="3" maxlength="1000" placeholder="Ej. Hola {nombre}, la unidad {unidad} se usó a las {hora} ({km} km). Avisa a tu jefe el motivo." style="width:100%;box-sizing:border-box;"></textarea></label>
+          <label class="gps-zl" style="flex:1 1 320px;">Leyenda para el jefe directo
+            <textarea id="gps-ley-jefe" rows="3" maxlength="1000" placeholder="Ej. {nombre}: la unidad {unidad} de {operador} se usó a las {hora}. Favor de revisar." style="width:100%;box-sizing:border-box;"></textarea></label>
+        </div>
+        <div class="gps-zona-ayuda">Datos que se llenan solos: <b>{nombre}</b> (quien recibe), <b>{operador}</b>, <b>{unidad}</b>, <b>{hora}</b>, <b>{km}</b>, <b>{viajes}</b>, <b>{fecha}</b>. La leyenda sale debajo del título del aviso.</div>
+        <div class="toolbar" style="margin-top:6px;"><button class="export-btn" id="gps-ley-guardar" style="background:var(--amber);color:#1c1c1c;">Guardar leyendas</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Operador</th><th>Telegram</th><th>Jefe directo</th><th>Unidades (GPS)</th><th></th></tr></thead><tbody id="gps-ops-tbody"></tbody></table></div>
       </div>
       <div id="gps-v-equipos" style="display:none;">
         <div class="toolbar">
@@ -23828,9 +23849,11 @@ function renderCatalogoSimple(key){
       if(r.ProveedorNombre) partes.push('Proveedor: ' + r.ProveedorNombre);
       extra = ' <span class="cat-catalogo-extra">(' + escapeHtml(partes.join(' · ')) + ')</span>';
     }
-    if(cfg.tieneOperadorExtra && (r.Telefono || r.Flotilla || r.Rango || (r.Unidades && r.Unidades.length))){
+    if(cfg.tieneOperadorExtra && (r.Telefono || r.Flotilla || r.Rango || r.TelegramChatId || r.JefeDirectoId || (r.Unidades && r.Unidades.length))){
       const partes = [];
       if(r.Rango) partes.push(r.Rango.charAt(0) + r.Rango.slice(1).toLowerCase());
+      if(r.JefeDirectoId){ const jd = (CATALOGO_SIMPLE_DATOS.operadores || []).find(function(o){ return o.Id === r.JefeDirectoId; }); if(jd) partes.push('Jefe: ' + jd.Nombre); }
+      if(r.TelegramChatId) partes.push('Telegram ✓');
       if(r.Flotilla) partes.push(r.Flotilla === 'AGRICOLA' ? 'Agrícola' : 'Vehicular');
       if(r.Unidades && r.Unidades.length) partes.push('Unidades: ' + r.Unidades.join(', '));
       if(r.Telefono) partes.push(r.Telefono);
@@ -23927,6 +23950,14 @@ function abrirModalCatalogoSimple(key, registro){
     document.getElementById('catsimple-f-flotilla').value = (registro && registro.Flotilla) || '';
     document.getElementById('catsimple-f-rango').value = (registro && registro.Rango) || '';
     document.getElementById('catsimple-f-op-unidades').textContent = registro && registro.Unidades && registro.Unidades.length ? 'Unidades asignadas: ' + registro.Unidades.join(', ') : (registro ? 'Sin unidades asignadas en Maquinaria.' : '');
+    const selChat = document.getElementById('catsimple-f-op-chat');
+    selChat.innerHTML = '<option value="">Sin Telegram</option>' + (registro && registro.TelegramChatId ? '<option value="' + escapeHtml(registro.TelegramChatId) + '" data-nombre="' + escapeHtml(registro.TelegramChatNombre || '') + '">' + escapeHtml(registro.TelegramChatNombre || registro.TelegramChatId) + '</option>' : '');
+    selChat.value = (registro && registro.TelegramChatId) || '';
+    const selJefe = document.getElementById('catsimple-f-op-jefe');
+    selJefe.innerHTML = '<option value="">Sin jefe directo</option>' + (CATALOGO_SIMPLE_DATOS.operadores || []).filter(function(o){ return !registro || o.Id !== registro.Id; })
+      .slice().sort(function(a, b){ return (a.Nombre || '').localeCompare(b.Nombre || '', 'es'); })
+      .map(function(o){ return '<option value="' + o.Id + '">' + escapeHtml(o.Nombre + (o.Rango ? ' (' + o.Rango.charAt(0) + o.Rango.slice(1).toLowerCase() + ')' : '')) + '</option>'; }).join('');
+    selJefe.value = (registro && registro.JefeDirectoId) ? String(registro.JefeDirectoId) : '';
   } else {
     operadorWrap.style.display = 'none';
   }
@@ -24055,6 +24086,10 @@ document.getElementById('catsimple-btn-save').addEventListener('click', function
     data.telefono = document.getElementById('catsimple-f-telefono').value.trim();
     data.flotilla = document.getElementById('catsimple-f-flotilla').value;
     data.rango = document.getElementById('catsimple-f-rango').value;
+    const selChat = document.getElementById('catsimple-f-op-chat'), optChat = selChat.options[selChat.selectedIndex];
+    data.telegramChatId = selChat.value;
+    data.telegramChatNombre = selChat.value && optChat ? (optChat.getAttribute('data-nombre') || optChat.textContent) : '';
+    data.jefeDirectoId = Number(document.getElementById('catsimple-f-op-jefe').value) || null;
   }
   if(cfg.tieneCategoriaExtra){
     data.categoria = document.getElementById('catsimple-f-categoria').value;
@@ -28676,6 +28711,7 @@ function gpsCargarJefes_(){
       : '⚠ Primero hay que configurar el bot de Telegram en <b>Avance Huerta → 🔔 Avisos</b>.';
     document.getElementById('gps-jefe-chat-ayuda').innerHTML = bot ? 'Si no aparece: que le dé <b>Iniciar</b> a ' + escapeHtml(bot) + ' en Telegram y vuelve a dar Buscar chats.' : '';
     gpsPintarJefes_();
+    gpsPintarOperadoresAviso_();
   });
 }
 function gpsPintarJefes_(){
@@ -28841,6 +28877,49 @@ document.getElementById('gps-jefe-buscar').addEventListener('click', function(){
   }, function(m){ b.disabled = false; b.textContent = 'Buscar chats'; alert(m); });
 });
 document.getElementById('gps-zona-nueva').addEventListener('click', function(){ gpsEditarZona_(null); });
+// ---------- Avisos al operador y a su jefe directo (dic-2026) ----------
+function gpsPintarOperadoresAviso_(){
+  var r = GPS_JEFES; if(!r) return;
+  var puede = gpsPuede_();
+  document.getElementById('gps-ley-operador').value = (r.leyendas && r.leyendas.operador) || '';
+  document.getElementById('gps-ley-jefe').value = (r.leyendas && r.leyendas.jefe) || '';
+  ['gps-ley-operador', 'gps-ley-jefe'].forEach(function(id){ document.getElementById(id).disabled = !puede; });
+  document.getElementById('gps-ley-guardar').style.display = puede ? '' : 'none';
+  var ops = r.operadores || [];
+  document.getElementById('gps-ops-tbody').innerHTML = ops.map(function(o){
+    var gente = ops.filter(function(x){ return x.jefeId === o.id; });
+    return '<tr><td>' + escapeHtml(o.nombre) + '</td><td>' + (o.chatId ? escapeHtml(o.chatNombre || o.chatId) : '<span style="color:var(--danger);">Sin Telegram</span>') + '</td>'
+      + '<td>' + (o.jefeNombre ? escapeHtml(o.jefeNombre) + (o.jefeChat ? '' : ' <span style="color:var(--danger);font-size:11px;">(sin Telegram)</span>') : '—') + '</td>'
+      + '<td style="font-size:12px;">' + (o.unidades.length ? escapeHtml(o.unidades.join(', ')) : '<span style="color:var(--text-dim);">Sin unidades con GPS</span>') + '</td>'
+      + '<td style="white-space:nowrap;">' + (puede && o.chatId ? '<button class="export-btn gps-op-probar" data-id="' + o.id + '" data-rol="operador">Probar</button>' + (gente.length ? ' <button class="export-btn gps-op-probar" data-id="' + o.id + '" data-rol="jefe">Probar como jefe</button>' : '') : '') + '</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);">Ningún operador tiene Telegram, jefe directo o unidades asignadas todavía (Catálogo → Operadores y Maquinaria → Operador asignado).</td></tr>';
+  document.querySelectorAll('.gps-op-probar').forEach(function(b){ b.addEventListener('click', function(){
+    b.disabled = true;
+    gpsLlamar_('probarAvisoOperadorGps', [Number(b.getAttribute('data-id')), b.getAttribute('data-rol')], function(x){ b.disabled = false; alert(x && x.success ? 'Listo: le llegó el mensaje de prueba con la leyenda.' : ((x && x.error) || 'No se pudo enviar.')); }, function(m){ b.disabled = false; alert(m); });
+  }); });
+}
+document.getElementById('gps-ley-guardar').addEventListener('click', function(){
+  var b = this; b.disabled = true;
+  gpsLlamar_('guardarLeyendasGps', [{ operador: document.getElementById('gps-ley-operador').value, jefe: document.getElementById('gps-ley-jefe').value }], function(r){
+    b.disabled = false;
+    if(!r || !r.success){ alert((r && r.error) || 'No se pudo guardar.'); return; }
+    alert('Leyendas guardadas.'); gpsCargarJefes_();
+  }, function(m){ b.disabled = false; alert(m); });
+});
+document.getElementById('catsimple-f-op-buscar').addEventListener('click', function(){
+  var b = this; b.disabled = true; b.textContent = 'Buscando...';
+  google.script.run.withSuccessHandler(function(r){
+    b.disabled = false; b.textContent = 'Buscar chats';
+    if(!r || !r.success){ alert((r && r.error) || 'No se pudo consultar Telegram.'); return; }
+    var sel = document.getElementById('catsimple-f-op-chat'), antes = sel.value;
+    var vistos = {}; Array.from(sel.options).forEach(function(o){ vistos[o.value] = true; });
+    r.chats.forEach(function(c){ if(vistos[c.id]) return; var o = document.createElement('option'); o.value = c.id; o.textContent = c.nombre + (c.tipo === 'grupo' ? ' (grupo)' : ''); o.setAttribute('data-nombre', c.nombre); sel.appendChild(o); });
+    sel.value = antes;
+    if(!r.chats.length) alert('No hay mensajes nuevos al bot. Pide al operador que le dé Iniciar (o le escriba "hola") y vuelve a buscar.');
+    else if(!antes && sel.options.length === 2) sel.selectedIndex = 1;
+  }).withFailureHandler(function(e){ b.disabled = false; b.textContent = 'Buscar chats'; alert((e && e.message) || 'No se pudo consultar Telegram (se necesita permiso de GPS).'); })
+    .buscarChatsTelegramGps(ACCESS_CODE, PANEL_USUARIO);
+});
 document.getElementById('gps-zona-deshacer').addEventListener('click', function(){ if(GPS_ZEDIT){ var p = GPS_ZEDIT.poligono.getPath(); if(p.getLength()) p.pop(); } });
 document.getElementById('gps-zona-guardar').addEventListener('click', gpsGuardarZona_);
 document.getElementById('gps-zona-cancelar').addEventListener('click', gpsCancelarZona_);

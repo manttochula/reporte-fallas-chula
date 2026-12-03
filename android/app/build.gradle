@@ -8,7 +8,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Nov-2026: cada APK compilado por GitHub sube de número (para instalarlo encima).
-        versionCode ((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer) + 1
+        // (con paréntesis completos: "versionCode (x) + 1" Groovy lo lee como versionCode(x) y luego null+1)
+        versionCode(((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer) + 1)
         versionName "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

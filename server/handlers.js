@@ -9937,7 +9937,8 @@ const RANGOS_OPERADOR_ = ['GERENTE', 'JEFE', 'SUPERVISOR', 'OPERADOR'];
 async function getOperadoresCatalogo(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
   const [rows] = await pool.query(
-    'SELECT id AS Id, nombre AS Nombre, direccion AS Direccion, telefono AS Telefono, flotilla AS Flotilla, rango AS Rango FROM operadores ORDER BY nombre'
+    'SELECT id AS Id, nombre AS Nombre, direccion AS Direccion, telefono AS Telefono, flotilla AS Flotilla, rango AS Rango, '
+      + 'telegram_chat_id AS TelegramChatId, telegram_chat_nombre AS TelegramChatNombre, jefe_directo_id AS JefeDirectoId FROM operadores ORDER BY nombre'
   );
   // Dic-2026: las unidades que tienen asignado a ese operador en Maquinaria.
   const [uni] = await pool.query("SELECT codigo_unidad, operador_asignado FROM maquinaria WHERE operador_asignado IS NOT NULL AND operador_asignado <> '' AND baja_fecha IS NULL ORDER BY codigo_unidad");
@@ -9960,13 +9961,25 @@ async function guardarOperador(code, nombreUsuario, id, data) {
         ? String(data.flotilla).toUpperCase()
         : null;
     const rango = RANGOS_OPERADOR_.indexOf(String(data.rango || '').toUpperCase()) !== -1 ? String(data.rango).toUpperCase() : null;
+    // Dic-2026: Telegram y jefe directo (avisos de GPS). Solo si vienen en data.
+    const conAvisos = Object.prototype.hasOwnProperty.call(data, 'telegramChatId') || Object.prototype.hasOwnProperty.call(data, 'jefeDirectoId');
+    const chatId = String(data.telegramChatId || '').trim();
+    if (chatId && !/^-?\d{1,20}$/.test(chatId)) return { success: false, error: 'Chat de Telegram inválido.' };
+    const chatNombre = chatId ? (String(data.telegramChatNombre || '').trim().slice(0, 150) || chatId) : null;
+    const jefeId = Number(data.jefeDirectoId) || null;
+    if (jefeId) {
+      if (id && Number(id) === jefeId) return { success: false, error: 'El jefe directo no puede ser el mismo operador.' };
+      const [[j]] = await pool.query('SELECT id FROM operadores WHERE id = ?', [jefeId]);
+      if (!j) return { success: false, error: 'No existe el jefe directo elegido.' };
+    }
     if (id) {
       await pool.query('UPDATE operadores SET nombre=?, direccion=?, telefono=?, flotilla=?, rango=? WHERE id=?', [nombre, direccion, telefono, flotilla, rango, id]);
+      if (conAvisos) await pool.query('UPDATE operadores SET telegram_chat_id=?, telegram_chat_nombre=?, jefe_directo_id=? WHERE id=?', [chatId || null, chatNombre, jefeId, id]);
       return { success: true, id: Number(id) };
     }
     const [result] = await pool.query(
-      'INSERT INTO operadores (nombre, direccion, telefono, flotilla, rango) VALUES (?, ?, ?, ?, ?)',
-      [nombre, direccion, telefono, flotilla, rango]
+      'INSERT INTO operadores (nombre, direccion, telefono, flotilla, rango, telegram_chat_id, telegram_chat_nombre, jefe_directo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [nombre, direccion, telefono, flotilla, rango, chatId || null, chatNombre, jefeId]
     );
     return { success: true, id: result.insertId };
   } catch (err) {
@@ -15194,9 +15207,92 @@ async function leerJefesGps_(soloActivos) {
   }));
 }
 
+// Dic-2026 (Carlos): "que los avisos le lleguen al operador y a su jefe directo
+// con una leyenda que pongamos nosotros". Operador de la unidad = Maquinaria →
+// "Operador asignado"; su jefe directo, Telegram = Catálogo → Operadores.
+async function leerOperadoresAvisoGps_() {
+  const [ops] = await pool.query('SELECT id, nombre, telegram_chat_id, telegram_chat_nombre, jefe_directo_id FROM operadores ORDER BY nombre');
+  const [uni] = await pool.query(`SELECT e.equipo_gps, m.operador_asignado FROM gps_equipos e JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad
+     WHERE m.operador_asignado IS NOT NULL AND m.operador_asignado <> ''`);
+  const norm = (t) => String(t || '').trim().toUpperCase();
+  const porId = {};
+  const lista = ops.map((o) => {
+    const x = { id: o.id, nombre: o.nombre, chatId: o.telegram_chat_id || '', chatNombre: o.telegram_chat_nombre || '', jefeId: o.jefe_directo_id || null,
+      unidades: uni.filter((u) => norm(u.operador_asignado) === norm(o.nombre)).map((u) => u.equipo_gps).sort() };
+    porId[o.id] = x; return x;
+  });
+  lista.forEach((o) => { const j = o.jefeId && porId[o.jefeId]; o.jefeNombre = j ? j.nombre : ''; o.jefeChat = !!(j && j.chatId); });
+  return lista;
+}
+const GPS_LEYENDAS_ = { operador: 'gps_leyenda_operador', jefe: 'gps_leyenda_jefe' };
+async function leerLeyendasGps_() {
+  const [r] = await pool.query('SELECT clave, valor FROM configuracion WHERE clave IN (?, ?)', [GPS_LEYENDAS_.operador, GPS_LEYENDAS_.jefe]);
+  const v = (k) => ((r.find((x) => x.clave === k) || {}).valor || '');
+  return { operador: v(GPS_LEYENDAS_.operador), jefe: v(GPS_LEYENDAS_.jefe) };
+}
+// Destinatarios "virtuales" para revisarAvisosGps_: el operador con sus unidades
+// y su jefe directo con las unidades de su gente. No se repite una unidad a un
+// chat que ya la tiene en la lista de Jefes GPS.
+function destinatariosOperadoresGps_(operadores, jefesGps) {
+  const yaTiene = (chat, eq) => jefesGps.some((j) => j.chatId === chat && j.unidades.indexOf(eq) !== -1);
+  const operadorDe = {};
+  operadores.forEach((o) => o.unidades.forEach((u) => { operadorDe[u] = o.nombre; }));
+  const out = [];
+  const base = { activo: true, avisoFuera: true, avisoDiario: true, avisoFinde: true, operadorDe };
+  operadores.filter((o) => o.chatId && o.unidades.length).forEach((o) => {
+    const unidades = o.unidades.filter((u) => !yaTiene(o.chatId, u));
+    if (unidades.length) out.push(Object.assign({}, base, { id: 'op' + o.id, nombre: o.nombre, chatId: o.chatId, rol: 'operador', unidades }));
+  });
+  operadores.filter((j) => j.chatId).forEach((j) => {
+    const gente = operadores.filter((o) => o.jefeId === j.id && o.id !== j.id);
+    const unidades = Array.from(new Set(gente.flatMap((o) => o.unidades))).filter((u) => !yaTiene(j.chatId, u)).sort();
+    if (unidades.length) out.push(Object.assign({}, base, { id: 'jd' + j.id, nombre: j.nombre, chatId: j.chatId, rol: 'jefe', unidades }));
+  });
+  return out;
+}
+// {nombre} {operador} {unidad} {hora} {km} {viajes} {fecha}
+function leyendaGps_(plantilla, vars) {
+  const t = String(plantilla || '').trim();
+  if (!t) return '';
+  return esc_(t).replace(/\{(nombre|operador|unidad|hora|km|viajes|fecha)\}/gi, (m, k) => esc_(vars[k.toLowerCase()] === undefined || vars[k.toLowerCase()] === null ? '' : String(vars[k.toLowerCase()])));
+}
+function conLeyendaGps_(html, j, leyendas, vars) {
+  if (!j.rol) return html;
+  const ley = leyendaGps_(leyendas[j.rol], Object.assign({ nombre: j.nombre }, vars));
+  if (!ley) return html;
+  const i = html.indexOf('\n');
+  return i < 0 ? html + '\n\n' + ley : html.slice(0, i) + '\n📝 ' + ley + '\n' + html.slice(i);
+}
+
 async function getGpsJefes(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'gps', 'visualizar');
-  return { success: true, jefes: await leerJefesGps_(false), telegram: await avisos.botTelegram_(), horas: { diario: GPS_HORA_DIARIO_, finde: GPS_HORA_FINDE_ } };
+  return { success: true, jefes: await leerJefesGps_(false), telegram: await avisos.botTelegram_(), horas: { diario: GPS_HORA_DIARIO_, finde: GPS_HORA_FINDE_ },
+    operadores: (await leerOperadoresAvisoGps_()).filter((o) => o.chatId || o.jefeId || o.unidades.length), leyendas: await leerLeyendasGps_() };
+}
+async function guardarLeyendasGps(code, nombreUsuario, datos) {
+  await requierePermisoPanel_(code, nombreUsuario, 'gps', 'capturar');
+  datos = datos || {};
+  for (const rol of ['operador', 'jefe']) {
+    const t = String(datos[rol] || '').trim().slice(0, 1000);
+    if (t) await pool.query('INSERT INTO configuracion (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [GPS_LEYENDAS_[rol], t]);
+    else await pool.query('DELETE FROM configuracion WHERE clave = ?', [GPS_LEYENDAS_[rol]]);
+  }
+  await registrarAuditoria_('configuracion', 'gps_leyendas', 'editar', nombreUsuario, 'Leyendas de avisos GPS (operador / jefe directo)');
+  return { success: true };
+}
+async function probarAvisoOperadorGps(code, nombreUsuario, id, rol) {
+  await requierePermisoPanel_(code, nombreUsuario, 'gps', 'capturar');
+  const ops = await leerOperadoresAvisoGps_();
+  const o = ops.find((x) => x.id === Number(id));
+  if (!o || !o.chatId) return { success: false, error: 'Ese operador no tiene chat de Telegram (Catálogo → Operadores).' };
+  rol = rol === 'jefe' ? 'jefe' : 'operador';
+  const gente = ops.filter((x) => x.jefeId === o.id);
+  const unidad = rol === 'jefe' ? ((gente.find((g) => g.unidades.length) || {}).unidades || [])[0] : o.unidades[0];
+  const opNombre = rol === 'jefe' ? ((gente.find((g) => g.unidades.length) || {}).nombre || '') : o.nombre;
+  const html = conLeyendaGps_('🔔 <b>Prueba de aviso de GPS</b> (' + (rol === 'jefe' ? 'como jefe directo' : 'como operador') + ')\nAsí te va a llegar el aviso cuando ' + (rol === 'jefe' ? 'una unidad de tu gente' : 'tu unidad') + ' se use fuera de horario.',
+    { rol, nombre: o.nombre }, await leerLeyendasGps_(), { operador: opNombre || '(operador)', unidad: unidad || '(unidad)', hora: '22:15', km: 12.5, viajes: 1, fecha: diaCorto_(ahoraMexico_().slice(0, 10)) });
+  try { await avisos.enviarTelegram_(o.chatId, html); } catch (err) { return { success: false, error: 'Telegram respondió: ' + err.message }; }
+  return { success: true };
 }
 async function guardarGpsJefe(code, nombreUsuario, datos) {
   await requierePermisoPanel_(code, nombreUsuario, 'gps', 'capturar');
@@ -15267,8 +15363,10 @@ async function revisarAvisosGps_(opciones) {
   const res = { enviados: 0, errores: [] };
   const tg = await avisos.botTelegram_();
   if (!tg.tieneToken) return res;
-  const jefes = await leerJefesGps_(true);
+  const jefesGps = await leerJefesGps_(true);
+  const jefes = jefesGps.concat(destinatariosOperadoresGps_(await leerOperadoresAvisoGps_(), jefesGps));
   if (!jefes.length) return res;
+  const leyendas = await leerLeyendasGps_();
   const ahora = ahoraMexico_(opciones.ahora);
   const hoy = ahora.slice(0, 10), ayer = sumarDias_(hoy, -1), hhmm = ahora.slice(11, 16);
   const deUnidad = (j) => new Set(j.unidades);
@@ -15295,7 +15393,8 @@ async function revisarAvisosGps_(opciones) {
           + '\n\n' + g.viajes.map((v) => '• ' + diaCorto_(v.inicio) + ' ' + v.inicio.slice(11, 16) + ' → ' + (v.fin ? v.fin.slice(11, 16) : '?') + ' · ' + (Math.round(Number(v.km) * 10) / 10) + ' km'
             + (v.llegada ? '\n   llegó a ' + esc_(String(v.llegada).replace(/^[,\s]+/, '')) : '')).join('\n')
           + '\n\nTotal: ' + g.viajes.length + ' viaje(s), ' + km + ' km';
-        await enviarUnaVezGps_(clave + '|' + g.viajes.length, j.chatId, html, res);
+        const vars = { operador: (j.operadorDe && j.operadorDe[g.equipoGps]) || '', unidad: g.equipoGps + (g.codigoUnidad ? ' (' + g.codigoUnidad + ')' : ''), hora: g.viajes[0].inicio.slice(11, 16), km, viajes: g.viajes.length, fecha: diaCorto_(g.noche) };
+        await enviarUnaVezGps_(clave + '|' + g.viajes.length, j.chatId, conLeyendaGps_(html, j, leyendas, vars), res);
       }
     }
   }
@@ -15311,6 +15410,8 @@ async function revisarAvisosGps_(opciones) {
         const clave = 'diario|' + j.id + '|' + ayer;
         if (await yaEnviadoGps_(clave)) continue;
         const mias = (r.salidas || []).filter((s) => deUnidad(j).has(s.equipoGps)).sort((a, b) => (a.equipoGps + a.salida < b.equipoGps + b.salida ? -1 : 1));
+        // Al operador solo le llega si su unidad salió (no el "todo bien" diario).
+        if (j.rol === 'operador' && (sinDatos || r.sinZonas || !mias.length)) continue;
         let html = '📋 <b>Salidas de ayer ' + diaCorto_(ayer) + '</b> · tus unidades';
         if (sinDatos) html += '\nTodavía no llega el informe de PosiTrace de ayer; en cuanto llegue lo puedes ver en el Panel (GPS → Salidas de huerta).';
         else if (r.sinZonas) html += '\nTodavía no hay límites de huertas en el Panel (GPS → Salidas de huerta → ✏ Límites de huertas).';
@@ -15319,7 +15420,10 @@ async function revisarAvisosGps_(opciones) {
           const fuera = mias.filter((s) => s.fueraDeHorario).length;
           html += '\n' + mias.length + ' salida(s)' + (fuera ? ', <b>' + fuera + ' fuera de horario 🌙</b>' : '') + '\n\n' + mias.map((s) => lineaSalida_(s, true)).join('\n');
         }
-        await enviarUnaVezGps_(clave, j.chatId, html, res);
+        const uni = Array.from(new Set(mias.map((s) => s.equipoGps)));
+        const varsD = { operador: Array.from(new Set(uni.map((u) => (j.operadorDe && j.operadorDe[u]) || '').filter(Boolean))).join(', '), unidad: uni.join(', '),
+          hora: mias.length ? mias[0].salida.slice(11, 16) : '', km: Math.round(mias.reduce((a, s) => a + (Number(s.km) || 0), 0) * 10) / 10, viajes: mias.length, fecha: diaCorto_(ayer) };
+        await enviarUnaVezGps_(clave, j.chatId, conLeyendaGps_(html, j, leyendas, varsD), res);
       }
     }
   }
@@ -15334,6 +15438,7 @@ async function revisarAvisosGps_(opciones) {
         const mias = r.equipos.filter((x) => deUnidad(j).has(x.equipoGps));
         const movidas = mias.filter((x) => x.viajes).sort((a, b) => b.kmTotal - a.kmTotal);
         const quietas = mias.filter((x) => !x.viajes);
+        if (j.rol === 'operador' && (!r.hayDatos || !movidas.length)) continue;
         let html = '🗓 <b>Fin de semana ' + diaCorto_(sabado) + ' – ' + diaCorto_(sumarDias_(sabado, 1)) + '</b> · tus unidades';
         if (!r.hayDatos) html += '\nTodavía no llegan los informes de PosiTrace del fin de semana.';
         else {
@@ -15342,7 +15447,9 @@ async function revisarAvisosGps_(opciones) {
             + (x.lugares.length ? '\n   ' + esc_(x.lugares.join(' · ')) : '')).join('\n');
           if (quietas.length) html += '\n\nNo se movieron: ' + quietas.map((x) => esc_(x.equipoGps)).join(', ');
         }
-        await enviarUnaVezGps_('finde|' + j.id + '|' + sabado, j.chatId, html, res);
+        const varsF = { operador: Array.from(new Set(movidas.map((x) => (j.operadorDe && j.operadorDe[x.equipoGps]) || '').filter(Boolean))).join(', '), unidad: movidas.map((x) => x.equipoGps).join(', '),
+          hora: '', km: Math.round(movidas.reduce((a, x) => a + x.kmTotal, 0) * 10) / 10, viajes: movidas.reduce((a, x) => a + (x.viajes || 0), 0), fecha: diaCorto_(sabado) };
+        await enviarUnaVezGps_('finde|' + j.id + '|' + sabado, j.chatId, conLeyendaGps_(html, j, leyendas, varsF), res);
       }
     }
   }
@@ -15351,7 +15458,7 @@ async function revisarAvisosGps_(opciones) {
 }
 
 Object.assign(module.exports, {
-  getGpsJefes, guardarGpsJefe, eliminarGpsJefe, buscarChatsTelegramGps, probarGpsJefe, revisarAvisosGps_,
+  getGpsJefes, guardarGpsJefe, eliminarGpsJefe, buscarChatsTelegramGps, probarGpsJefe, revisarAvisosGps_, guardarLeyendasGps, probarAvisoOperadorGps,
   getGpsUsoFuera, getGpsZonas, guardarZonaGps, eliminarZonaGps, guardarHorarioGps, getGpsSalidas,
   getGpsEstado, revisarCorreoGpsAhora, subirInformeGps, getGpsEquipos, guardarLigaGps, getGpsViajes, getGpsFinDeSemana,
   revisarCorreoGps_: () => positrace.revisarCorreoGps(),

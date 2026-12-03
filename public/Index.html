@@ -1021,6 +1021,11 @@ function opcionesPostServidor_(cuerpo){
 // ============================================================
 var RF_CACHE_ESPERA_MS = 8000;
 var RF_CACHE_NO_GUARDAR = { getVersionApp: true };
+// Dic-2026 (Pablo, señal débil): si la respuesta nueva llega DESPUÉS de que ya se
+// usó la copia del celular, estas consultas se vuelven a entregar con lo nuevo
+// (sus datos de usuario: huertas, equipos por parte... cambian desde el Panel).
+var RF_CACHE_REENTREGAR = { getHuertaPorUsuario: true, getUnidadesDieselPermitidas: true, getUbicacionesUnidades: true };
+// (getHuertaPorUsuario: ver asegurarUsuario, la 2a entrega solo actualiza equipos/huertas)
 function rfEsLecturaCacheable_(fn){
   return /^get[A-Z]/.test(fn) && !RF_CACHE_NO_GUARDAR[fn];
 }
@@ -1126,6 +1131,7 @@ function rfCacheLeer_(clave){
                 clearTimeout(timer);
                 rfCacheGuardar_(clave, data);
                 if (!resuelto) { resuelto = true; entregar(data); }
+                else if (RF_CACHE_REENTREGAR[prop]) entregar(data);
               }, (err) => {
                 clearTimeout(timer);
                 if (resuelto) return;
@@ -1885,8 +1891,14 @@ function asegurarUsuario(){
     return;
   }
   document.getElementById('f-nombre').value = nombre;
+  var yaAplicado = false;
   google.script.run
-    .withSuccessHandler(aplicarHuerta)
+    .withSuccessHandler(function(datos){
+      // La 1a respuesta (puede ser la copia del celular) se aplica completa; si
+      // luego llega la nueva del servidor, solo se actualizan equipos y huertas.
+      if(yaAplicado) aplicarDatosUsuarioSuave_(datos);
+      else { yaAplicado = true; aplicarHuerta(datos); }
+    })
     .withFailureHandler(function(){
       // Sin señal y sin copia de esta consulta: los datos que se guardaron
       // al entrar en este celular (huertas, pestañas...). Si tampoco hay, al
@@ -1898,6 +1910,34 @@ function asegurarUsuario(){
     .getHuertaPorUsuario(nombre);
 }
 window.addEventListener('load', asegurarUsuario);
+// Dic-2026: al volver a la app (sin cerrarla) se refrescan sus datos de usuario,
+// para que lo que se cambió en el Panel (equipos, huertas) le llegue sin reiniciar.
+var asegurarUsuarioUltimo_ = Date.now();
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState !== 'visible' || !localStorage.getItem('reporte_usuario')) return;
+  if(Date.now() - asegurarUsuarioUltimo_ < 60000) return;
+  asegurarUsuarioUltimo_ = Date.now();
+  google.script.run.withSuccessHandler(aplicarDatosUsuarioSuave_).withFailureHandler(function(){}).getHuertaPorUsuario(localStorage.getItem('reporte_usuario'));
+});
+// Actualiza solo lo que cambia desde el Panel (equipos por parte, tractores
+// asignados, huertas) sin tocar la pestaña abierta ni lo que ya llenó.
+function aplicarDatosUsuarioSuave_(datos){
+  datos = datos || {};
+  if(datos.inactivo){ aplicarHuerta(datos); return; }
+  var huertasNuevas = Array.isArray(datos.huertas) ? datos.huertas : (datos.huerta ? [datos.huerta] : huertasUsuarioActual);
+  var cambioHuertas = huertasNuevas.join('|').toUpperCase() !== (huertasUsuarioActual || []).join('|').toUpperCase();
+  if(Array.isArray(datos.equiposAsignados)) equiposAsignadosUsuario = datos.equiposAsignados;
+  if(datos.equiposModulo && typeof datos.equiposModulo === 'object') equiposModuloUsuario = datos.equiposModulo;
+  if(cambioHuertas){
+    huertaUsuarioActual = datos.huerta || huertaUsuarioActual;
+    huertasUsuarioActual = huertasNuevas;
+    poblarHuertaOrigenMov();
+    poblarHuertaDiesel_();
+    poblarHuertaDestinoMov();
+    poblarSelectHuertaAvance();
+  }
+  recomputarUnidadesFiltradas();
+}
 
 document.getElementById('login-btn').addEventListener('click', intentarLogin);
 document.getElementById('login-pass').addEventListener('keydown', function(e){

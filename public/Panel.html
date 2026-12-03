@@ -11335,7 +11335,7 @@ function opPintarEm_(){
     return '<span><input type="checkbox" class="op-em" data-m="' + m + '" value="' + escapeHtml(u.codigo) + '"' + (OP_EM[m].indexOf(u.codigo) !== -1 ? ' checked' : '') + ' style="width:auto;margin:0;"></span>';
   };
   document.getElementById('op-em-tbody').innerHTML = lista.map(function(u){
-    return '<div class="op-em-fila"><span>' + escapeHtml(u.unidad) + ' <span style="color:#888;">' + escapeHtml(u.codigo) + '</span></span>' + celda(u, 'form', true) + celda(u, 'diesel', u.diesel) + celda(u, 'avance', u.avance) + '</div>';
+    return '<div class="op-em-fila"><span>' + escapeHtml(u.unidad) + ' <span style="color:#888;">' + escapeHtml(u.codigo) + '</span>' + (u.diesel ? ' <span title="Funciona con diésel" style="color:#2e7d32;font-size:11px;">⛽</span>' : '') + '</span>' + celda(u, 'form', true) + celda(u, 'diesel', true) + celda(u, 'avance', u.avance) + '</div>';
   }).join('') || '<div style="color:#888;padding:6px 8px;font-size:12.5px;">No hay equipos con esa búsqueda.</div>';
   const r = function(m, t){ return t + ': ' + (OP_EM[m].length ? OP_EM[m].length + ' equipo(s)' : 'sin restricción'); };
   document.getElementById('op-em-resumen').textContent = [r('form', 'Reportar falla'), r('diesel', 'Cargar diésel'), r('avance', 'Avance huerta')].join(' · ');

@@ -1545,8 +1545,15 @@ function recomputarUnidadesFiltradas(){
   // Los implementos se eligen aparte: salen de las unidades de sus huertas (sin la restricción de equipos).
   IMPLEMENTOS = UNIDADES.filter(function(u){ return u.l.trim().toUpperCase().startsWith('IA'); });
   var restringir_ = function(lista, modulo){
-    var cods = (equiposModuloUsuario && equiposModuloUsuario[modulo]) || [];
-    if(!cods.length) cods = equiposAsignadosUsuario || [];
+    var propios = (equiposModuloUsuario && equiposModuloUsuario[modulo]) || [];
+    // Lista propia de esa parte: se respeta tal cual la marcaron en el Panel
+    // (aunque el equipo sea de otra huerta o no esté marcado "funciona con diésel",
+    // p. ej. los subsuelos IA...).
+    if(propios.length){
+      var setP = new Set(propios.map(String));
+      return UNIDADES_TODAS.filter(function(u){ return setP.has(String(u.v)); });
+    }
+    var cods = equiposAsignadosUsuario || [];
     if(!cods.length) return lista;
     var set = new Set(cods.map(String));
     return lista.filter(function(u){ return set.has(String(u.v)); });

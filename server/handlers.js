@@ -2072,7 +2072,8 @@ async function getOperadoresApp(code, nombreUsuario) {
   asig.forEach((a) => { asignadoA[a.codigo_unidad] = a.usuario_asignado_app; });
   return { success: true, operadores, huertas: huertas.map((h) => h.nombre), pestanasApp: PESTANAS_OPERADOR_APP_,
     tractores: eq.equipos.map((e) => ({ codigo: e.codigo, unidad: e.unidad, asignadoA: asignadoA[e.codigo] || '' })),
-    unidades: todas.filter((u) => !String(u.unidad || '').trim().toUpperCase().startsWith('IA')).map((u) => ({ codigo: u.codigo_unidad, unidad: u.unidad || '', diesel: !!Number(u.usa_diesel), avance: enAvance.has(u.codigo_unidad) })),
+    // Dic-2026: también los implementos (IA..., p. ej. subsuelos) para Reportar falla y Cargar diésel.
+    unidades: todas.map((u) => ({ codigo: u.codigo_unidad, unidad: u.unidad || '', diesel: !!Number(u.usa_diesel), avance: enAvance.has(u.codigo_unidad) && !String(u.unidad || '').trim().toUpperCase().startsWith('IA') })),
     otrosUsuarios: us.filter((u) => u.nombre && !esSoloOperador_(u.modulos)).map((u) => u.nombre) };
 }
 // data: { id (para editar), nombre, nombreCompleto, password, huerta, tractores: [codigo], activo }

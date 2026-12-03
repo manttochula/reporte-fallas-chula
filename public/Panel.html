@@ -5272,8 +5272,14 @@
         </div>
         <div class="maq-field"><label>Equipos por parte de la app <span style="font-weight:400;color:#888;">(opcional: si marcas equipos en una columna, ahí solo podrá elegir esos; sin marcar = sus tractores asignados, o todos)</span></label>
           <input type="text" id="op-em-buscar" placeholder="Buscar equipo..." style="margin-bottom:4px;">
-          <div style="max-height:230px;overflow:auto;border:1px solid #ddd;border-radius:4px;">
-            <table class="op-em-tabla" style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr><th style="text-align:left;padding:4px 8px;">Equipo</th><th style="padding:4px;">Reportar falla</th><th style="padding:4px;">Cargar diésel</th><th style="padding:4px;">Avance huerta</th></tr></thead><tbody id="op-em-tbody"></tbody></table>
+          <style>
+            .op-em-fila{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 84px;align-items:center;gap:4px;padding:3px 8px;border-top:1px solid #eee;font-size:12.5px;color:#222;background:#fff;}
+            .op-em-fila > span:not(:first-child){text-align:center;}
+            .op-em-cab{position:sticky;top:0;z-index:1;border-top:0;border-bottom:1px solid #ddd;background:#f5f5f5;font-weight:700;font-size:11px;text-transform:uppercase;color:#555;}
+          </style>
+          <div style="max-height:230px;overflow:auto;border:1px solid #ddd;border-radius:4px;background:#fff;">
+            <div class="op-em-fila op-em-cab"><span>Equipo</span><span>Reportar falla</span><span>Cargar diésel</span><span>Avance huerta</span></div>
+            <div id="op-em-tbody"></div>
           </div>
           <div class="mnt-subtext" id="op-em-resumen" style="margin-top:3px;"></div>
         </div>
@@ -11314,12 +11320,12 @@ function opPintarEm_(){
   const lista = (OP_DATOS.unidades || []).filter(function(u){ return marcado(u.codigo) || !q || (u.codigo + ' ' + u.unidad).toLowerCase().indexOf(q) !== -1; })
     .sort(function(a, b){ return (marcado(b.codigo) ? 1 : 0) - (marcado(a.codigo) ? 1 : 0) || a.unidad.localeCompare(b.unidad, 'es', { numeric: true }); }).slice(0, 300);
   const celda = function(u, m, aplica){
-    if(!aplica) return '<td style="text-align:center;color:#bbb;">—</td>';
-    return '<td style="text-align:center;"><input type="checkbox" class="op-em" data-m="' + m + '" value="' + escapeHtml(u.codigo) + '"' + (OP_EM[m].indexOf(u.codigo) !== -1 ? ' checked' : '') + ' style="width:auto;"></td>';
+    if(!aplica) return '<span style="color:#bbb;" title="No aplica para este equipo">—</span>';
+    return '<span><input type="checkbox" class="op-em" data-m="' + m + '" value="' + escapeHtml(u.codigo) + '"' + (OP_EM[m].indexOf(u.codigo) !== -1 ? ' checked' : '') + ' style="width:auto;margin:0;"></span>';
   };
   document.getElementById('op-em-tbody').innerHTML = lista.map(function(u){
-    return '<tr style="border-top:1px solid #eee;"><td style="padding:3px 8px;">' + escapeHtml(u.unidad) + ' <span style="color:#888;">' + escapeHtml(u.codigo) + '</span></td>' + celda(u, 'form', true) + celda(u, 'diesel', u.diesel) + celda(u, 'avance', u.avance) + '</tr>';
-  }).join('') || '<tr><td colspan="4" style="color:#888;padding:6px 8px;">No hay equipos con esa búsqueda.</td></tr>';
+    return '<div class="op-em-fila"><span>' + escapeHtml(u.unidad) + ' <span style="color:#888;">' + escapeHtml(u.codigo) + '</span></span>' + celda(u, 'form', true) + celda(u, 'diesel', u.diesel) + celda(u, 'avance', u.avance) + '</div>';
+  }).join('') || '<div style="color:#888;padding:6px 8px;font-size:12.5px;">No hay equipos con esa búsqueda.</div>';
   const r = function(m, t){ return t + ': ' + (OP_EM[m].length ? OP_EM[m].length + ' equipo(s)' : 'sin restricción'); };
   document.getElementById('op-em-resumen').textContent = [r('form', 'Reportar falla'), r('diesel', 'Cargar diésel'), r('avance', 'Avance huerta')].join(' · ');
 }

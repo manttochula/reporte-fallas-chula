@@ -5245,7 +5245,7 @@
           <button type="button" class="export-btn" id="op-apk-publicar">Publicar APK</button>
         </div>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>Operador</th><th>Huerta(s)</th><th>En la app</th><th>Tractores</th><th>Estado</th><th></th></tr></thead><tbody id="op-tbody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Operador</th><th>Huerta(s)</th><th>En la app</th><th>Equipos</th><th>Estado</th><th></th></tr></thead><tbody id="op-tbody"></tbody></table></div>
     </div>
 
     <div class="maq-modal-overlay" id="op-overlay">
@@ -11282,6 +11282,17 @@ function opPintarHuertas_(){
   }).join('') || '<div style="color:#888;font-size:12px;">No hay huertas.</div>';
 }
 function opNombreTractor_(c){ const t = OP_DATOS && OP_DATOS.tractores.find(function(x){ return x.codigo === c; }); return t ? t.unidad : c; }
+function opNombreEquipo_(c){ const u = OP_DATOS && (OP_DATOS.unidades || []).find(function(x){ return x.codigo === c; }); return u ? u.unidad : opNombreTractor_(c); }
+// Dic-2026: la columna muestra los equipos por parte (si tiene) y si no, los tractores asignados.
+function opEquiposCelda_(o){
+  const em = o.equiposModulo || {};
+  const partes = [['form', 'Reportar'], ['diesel', 'Diésel'], ['avance', 'Avance']].filter(function(p){ return (em[p[0]] || []).length; });
+  const gen = o.tractores.length ? escapeHtml(o.tractores.map(opNombreTractor_).join(', ')) : '<span class="mnt-subtext" style="display:inline;">Cualquiera</span>';
+  if(!partes.length) return gen;
+  const otras = [['form', 'Reportar'], ['diesel', 'Diésel'], ['avance', 'Avance']].filter(function(p){ return !(em[p[0]] || []).length; });
+  return '<div style="font-size:12px;line-height:1.5;">' + partes.map(function(p){ return '<b>' + p[1] + ':</b> ' + escapeHtml(em[p[0]].map(opNombreEquipo_).join(', ')); }).join('<br>')
+    + (otras.length ? '<br><b>' + otras.map(function(p){ return p[1]; }).join(', ') + ':</b> ' + gen : '') + '</div>';
+}
 function opPintar_(){
   if(!OP_DATOS) return;
   const q = document.getElementById('op-buscar').value.trim().toLowerCase();
@@ -11295,7 +11306,7 @@ function opPintar_(){
   });
   document.getElementById('op-tbody').innerHTML = lista.length ? lista.map(function(o){
     return '<tr' + (o.activo ? '' : ' style="opacity:.55;"') + '><td><b>' + escapeHtml(o.nombre) + '</b>' + (o.nombreCompleto ? '<div class="mnt-subtext">' + escapeHtml(o.nombreCompleto) + '</div>' : '') + '</td>'
-      + '<td>' + escapeHtml(opHuertasDe_(o).join(', ') || '—') + '</td><td style="font-size:12px;">' + escapeHtml(opPestanasDe_(o).map(opNombrePestana_).join(', ')) + '</td><td>' + (o.tractores.length ? escapeHtml(o.tractores.map(opNombreTractor_).join(', ')) : '<span class="mnt-subtext" style="display:inline;">Cualquiera</span>') + '</td>'
+      + '<td>' + escapeHtml(opHuertasDe_(o).join(', ') || '—') + '</td><td style="font-size:12px;">' + escapeHtml(opPestanasDe_(o).map(opNombrePestana_).join(', ')) + '</td><td>' + opEquiposCelda_(o) + '</td>'
       + '<td>' + (o.activo ? '<span class="seg-badge vigente">Activo</span>' : '<span class="seg-badge vencida">Desactivado</span>') + (o.tieneClave ? '' : ' <span class="mnt-subtext" style="display:inline;">sin contraseña</span>') + '</td>'
       + '<td>' + (puede ? '<button type="button" class="row-view op-editar" data-id="' + o.id + '">Editar</button> <button type="button" class="row-view op-activar" data-id="' + o.id + '">' + (o.activo ? 'Desactivar' : 'Activar') + '</button>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:20px;">' + (OP_DATOS.operadores.length ? 'Nada coincide con los filtros.' : 'Todavía no hay operadores. Da "+ Nuevo operador".') + '</td></tr>';

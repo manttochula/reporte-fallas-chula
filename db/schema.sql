@@ -4225,3 +4225,26 @@ SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN app_inacti
 PREPARE stmt_alter FROM @sql_alter;
 EXECUTE stmt_alter;
 DEALLOCATE PREPARE stmt_alter;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): "por qué el mismo implemento tiene AF-026 y el otro AF026".
+-- El celular guardaba el nombre de su lista vieja. Corrección ÚNICA: las órdenes,
+-- cargas de diésel y movimientos ya capturados toman el nombre actual de Maquinaria
+-- según su código (el código no cambia). Se marca en configuracion para que no se
+-- repita cada vez que se aplica el esquema.
+-- ------------------------------------------------------------
+SET @ya_nombres = (SELECT COUNT(*) FROM configuracion WHERE clave = 'migracion_nombres_unidad_2026_12');
+UPDATE reportes r JOIN maquinaria m ON m.codigo_unidad = r.codigo_unidad
+   SET r.unidad = TRIM(m.unidad)
+ WHERE @ya_nombres = 0 AND m.unidad IS NOT NULL AND TRIM(m.unidad) <> '' AND BINARY r.unidad <> BINARY TRIM(m.unidad);
+UPDATE diesel d JOIN maquinaria m ON m.codigo_unidad = d.codigo_unidad
+   SET d.unidad = TRIM(m.unidad)
+ WHERE @ya_nombres = 0 AND m.unidad IS NOT NULL AND TRIM(m.unidad) <> '' AND BINARY d.unidad <> BINARY TRIM(m.unidad);
+UPDATE diesel d JOIN maquinaria m ON m.codigo_unidad = d.codigo_implemento
+   SET d.implemento = TRIM(m.unidad)
+ WHERE @ya_nombres = 0 AND d.codigo_implemento IS NOT NULL AND d.codigo_implemento <> '' AND m.unidad IS NOT NULL AND TRIM(m.unidad) <> ''
+   AND (d.implemento IS NULL OR BINARY d.implemento <> BINARY TRIM(m.unidad));
+UPDATE movimientos_maquinaria mv JOIN maquinaria m ON m.codigo_unidad = mv.codigo_unidad
+   SET mv.unidad = TRIM(m.unidad)
+ WHERE @ya_nombres = 0 AND m.unidad IS NOT NULL AND TRIM(m.unidad) <> '' AND BINARY mv.unidad <> BINARY TRIM(m.unidad);
+INSERT IGNORE INTO configuracion (clave, valor) VALUES ('migracion_nombres_unidad_2026_12', DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i'));

@@ -333,7 +333,12 @@ function Guardar-Cursor { $p = New-Object Cmx+POINT; [void][Cmx]::GetCursorPos([
 function Revisar-Usuario([string]$paso) {
   if ($Probar) { return }
   $p = New-Object Cmx+POINT; [void][Cmx]::GetCursorPos([ref]$p)
-  if ($script:Cursor -and ($p.X -ne $script:Cursor.X -or $p.Y -ne $script:Cursor.Y)) { Falla $paso 'Alguien empezó a usar la computadora a media conversión; me detuve.' }
+  if ($script:Cursor -and ($p.X -ne $script:Cursor.X -or $p.Y -ne $script:Cursor.Y)) {
+    # Dic-2026 (OCG 1351): poner referencia/activo/elaboró se puede repetir sin problema, así que
+    # si alguien usa la PC a medio paso se reintenta solo cuando vuelva a estar libre (sin "Reintentar datos").
+    if ($script:EsDatosOc) { Espera $paso 'Alguien empezó a usar la computadora; lo vuelvo a intentar cuando esté libre.' }
+    Falla $paso 'Alguien empezó a usar la computadora a media conversión; me detuve.'
+  }
 }
 function Esperar-Ventana([int]$procId, [string]$clase, [string]$titulo, [int]$segundos) {
   $fin = (Get-Date).AddSeconds($segundos)
@@ -1185,6 +1190,7 @@ if ($Config -and (Test-Path -LiteralPath $Config)) { $script:CfgObj = Get-Conten
 foreach ($g in $gastos) {
   $clave = [string]$g.id + '|' + $g.ocSerie + '|' + $g.ocFolio
   $esDatos = ([string]$g.tipo) -eq 'datosOc'
+  $script:EsDatosOc = $esDatos
   if ($journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = $(if ($esDatos) { 'Ya se habían puesto los datos en una vuelta anterior.' } else { 'Ya se había convertido en una vuelta anterior.' }) }; continue }
   if ($motivoEspera) { $salida += @{ id = $g.id; esperar = $true; mensaje = $motivoEspera }; continue }
   if ($esDatos) {
@@ -1210,7 +1216,7 @@ foreach ($g in $gastos) {
         $salida += @{ id = $g.id; ok = $false; paso = 'inesperado'; mensaje = $e.Message }
         Write-L ('Error: ' + $e.Message)
       }
-      $motivoEspera = 'Se detuvo por un problema con otra OC; revisa Comercial.'
+      $motivoEspera = $(if ($e -is [PasoError] -and $e.Esperar) { $e.Message } else { 'Se detuvo por un problema con otra OC; revisa Comercial.' })
     }
     continue
   }

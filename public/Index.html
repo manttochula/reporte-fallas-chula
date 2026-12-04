@@ -1696,6 +1696,7 @@ function aplicarHuerta(datos){
   aplicarHuertasReportar(datos.huertasReportar, huerta);
   poblarSelectHuertaAvance();
   aplicarPestanasCelularOcultas_(datos.pestanasCelularOcultas);
+  ULTIMO_MENU_USUARIO_ = firmaMenuUsuario_(datos);
   // Dic-2026: apartado Ejecutivo, solo a quien se lo marcan en Panel → Operadores.
   tabEjecutivo.style.display = datos.ejecutivo ? '' : 'none';
   if(!datos.ejecutivo && tabEjecutivo.classList.contains('active')) inicioMostrar_();
@@ -1945,6 +1946,27 @@ function asegurarUsuario(){
     .getHuertaPorUsuario(nombre);
 }
 window.addEventListener('load', asegurarUsuario);
+// Dic-2026 (iPhone de un ejecutivo con el menú vacío): en el sitio web el Service
+// Worker puede abrir la copia guardada de la pantalla aunque ya haya una más nueva.
+// Si la del servidor es otra, se baja la nueva a la copia y se recarga (una vez).
+window.addEventListener('load', function(){
+  if(window.APP_SERVIDOR || !window.WEB_VERSION) return;
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.version || r.version === window.WEB_VERSION) return;
+    var marca = 'web_recarga_' + r.version;
+    try { if(sessionStorage.getItem(marca)) return; sessionStorage.setItem(marca, '1'); } catch(e){ return; }
+    var recargar = function(){ location.reload(); };
+    if(!window.caches || !caches.keys){ recargar(); return; }
+    fetch('/', { cache: 'no-store' }).then(function(resp){
+      if(!resp || !resp.ok) return recargar();
+      return caches.keys().then(function(nombres){
+        return Promise.all(nombres.filter(function(n){ return /^reportar-shell/.test(n); }).map(function(n){
+          return caches.open(n).then(function(c){ return c.put('/', resp.clone()); });
+        }));
+      }).then(recargar, recargar);
+    }).catch(function(){ /* sin señal: se queda con la que tiene */ });
+  }).withFailureHandler(function(){}).getVersionApp();
+});
 // Dic-2026: al volver a la app (sin cerrarla) se refrescan sus datos de usuario,
 // para que lo que se cambió en el Panel (equipos, huertas) le llegue sin reiniciar.
 var asegurarUsuarioUltimo_ = Date.now();
@@ -1956,9 +1978,13 @@ document.addEventListener('visibilitychange', function(){
 });
 // Actualiza solo lo que cambia desde el Panel (equipos por parte, tractores
 // asignados, huertas) sin tocar la pestaña abierta ni lo que ya llenó.
+var ULTIMO_MENU_USUARIO_ = '';
+function firmaMenuUsuario_(datos){ return JSON.stringify([datos.pestanasCelularOcultas || [], !!datos.ejecutivo, datos.modulos || []]); }
 function aplicarDatosUsuarioSuave_(datos){
   datos = datos || {};
   if(datos.inactivo){ aplicarHuerta(datos); return; }
+  // Si cambió lo que puede hacer en la app (p. ej. la copia vieja no traía "Ejecutivo"), se aplica completo.
+  if(firmaMenuUsuario_(datos) !== ULTIMO_MENU_USUARIO_){ aplicarHuerta(datos); return; }
   var huertasNuevas = Array.isArray(datos.huertas) ? datos.huertas : (datos.huerta ? [datos.huerta] : huertasUsuarioActual);
   var cambioHuertas = huertasNuevas.join('|').toUpperCase() !== (huertasUsuarioActual || []).join('|').toUpperCase();
   if(Array.isArray(datos.equiposAsignados)) equiposAsignadosUsuario = datos.equiposAsignados;

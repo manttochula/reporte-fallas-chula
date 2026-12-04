@@ -72,7 +72,20 @@ app.get('/app/apk', async (req, res) => {
     res.redirect(302, url);
   } catch (e) { res.status(500).send('No se pudo.'); }
 });
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Index.html')));
+// Dic-2026: la página lleva su versión (window.WEB_VERSION) para que, si el Service
+// Worker del celular (iPhone/web) abrió una copia vieja, se dé cuenta y se recargue.
+let indexConVersion_ = null;
+app.get('/', (req, res) => {
+  try {
+    if (!indexConVersion_) {
+      const fs = require('fs');
+      const v = require('./versionApp').versionActual();
+      indexConVersion_ = fs.readFileSync(path.join(__dirname, '..', 'public', 'Index.html'), 'utf8')
+        .replace(/<head([^>]*)>/i, (m) => m + '<script>window.WEB_VERSION=' + JSON.stringify(v) + ';</script>');
+    }
+    res.type('html').set('Cache-Control', 'no-cache').send(indexConVersion_);
+  } catch (e) { res.sendFile(path.join(__dirname, '..', 'public', 'Index.html')); }
+});
 app.get('/historial', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Historial.html')));
 app.get('/taller', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Taller.html')));
 app.get('/panel', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Panel.html')));

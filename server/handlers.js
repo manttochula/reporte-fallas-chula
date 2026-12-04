@@ -12640,8 +12640,23 @@ async function getOrdenesPorCotizar(code, nombreUsuario) {
               SELECT 1 FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items i ON i.solicitud_id = s.id
                WHERE s.orden = rp.orden AND s.estado <> 'cancelada' AND i.refaccion_id = rn.refaccion_id))
       ORDER BY rp.fecha, rp.orden`);
+  // Dic-2026 (Carlos, OF-00647): la pieza capturada como texto libre (sin ligar al
+  // catálogo) seguía saliendo "por cotizar" aunque ya se pidió en una solicitud con
+  // una refacción del catálogo. Cada refacción solicitada para la orden que no es de
+  // sus piezas ligadas cubre una pieza sin ligar.
+  const ordenesSinLigar = [...new Set(rows.filter((r) => !r.refaccion_id).map((r) => r.orden))];
+  const extrasPorOrden = new Map();
+  if (ordenesSinLigar.length) {
+    const [sol] = await pool.query(
+      `SELECT DISTINCT s.orden, i.refaccion_id FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items i ON i.solicitud_id = s.id
+        WHERE s.estado <> 'cancelada' AND s.orden IN (?)`, [ordenesSinLigar]);
+    const [lig] = await pool.query('SELECT DISTINCT orden, refaccion_id FROM reportes_refacciones_necesarias WHERE refaccion_id IS NOT NULL AND orden IN (?)', [ordenesSinLigar]);
+    const ligadas = new Set(lig.map((x) => x.orden + '|' + x.refaccion_id));
+    sol.forEach((x) => { if (!ligadas.has(x.orden + '|' + x.refaccion_id)) extrasPorOrden.set(x.orden, (extrasPorOrden.get(x.orden) || 0) + 1); });
+  }
   const porOrden = new Map();
   for (const r of rows) {
+    if (!r.refaccion_id && extrasPorOrden.get(r.orden) > 0) { extrasPorOrden.set(r.orden, extrasPorOrden.get(r.orden) - 1); continue; }
     let o = porOrden.get(r.orden);
     if (!o) {
       o = { orden: r.orden, unidad: r.unidad || r.codigo_unidad || '', automotriz: !!r.es_automotriz, fecha: isoOrNull(r.fecha), piezas: [], sinLigar: 0 };

@@ -943,6 +943,7 @@
       </div>
       <div class="ej-resumen" id="ej-resumen"></div>
       <div id="ej-lista"><div class="loading">Cargando órdenes...</div></div>
+      <div class="inicio-pie"><span class="change-user-link" id="ej-cambiar-usuario">Cambiar usuario</span></div>
     </div>
 
     <!-- Nov-2026 (Carlos): el encargado pide diesel para su huerta y la firma; en el Panel se autoriza -->
@@ -2357,6 +2358,8 @@ function ejCargar_(){
   }).getOrdenesEjecutivo(nombre, token, 30);
 }
 document.getElementById('ej-huerta').addEventListener('change', ejPintar_);
+// Dic-2026 (Rafa): si solo tiene este apartado no ve el menú; aquí puede cambiar de usuario.
+document.getElementById('ej-cambiar-usuario').addEventListener('click', function(){ document.getElementById('btn-change-user').click(); });
 document.getElementById('ej-ver').addEventListener('change', ejPintar_);
 tabAvance.addEventListener('click', function(){
   activarPestana(tabAvance, viewAvance);

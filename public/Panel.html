@@ -145,6 +145,10 @@
   .dzt-sub{ margin-top:6px; font-size:12px; }
   .dzt-ents{ margin-top:6px; font-size:11px; color: var(--text-dim); }
   .dzt-ent{ display:inline-block; margin:2px 10px 2px 0; }
+  /* Dic-2026: carga que pasa el rendimiento aceptable (litros por hora) de la unidad */
+  .dzt-tabla tr.dzt-excede td{ background: rgba(194,75,63,0.16); }
+  .dzt-tabla tr.dzt-excede .dzt-rend{ color: var(--danger); font-weight:700; }
+  .dzt-leyenda{ font-size:11.5px; color: var(--text-dim); margin-top:4px; }
   .usr-form input[type=text]{
     flex:1; min-width:220px; background: var(--panel); border:1px solid var(--line);
     color: var(--text); padding:10px 12px; border-radius:4px; font-size:14px; outline:none;
@@ -16667,11 +16671,20 @@ function tablerosRender_(){
     const totC = cS.reduce(function(a, r){ return a + (Number(r.Litros) || 0); }, 0);
     const totE = eS.reduce(function(a, r){ return a + (Number(r.Litros) || 0); }, 0);
     const porDia = {}; eS.forEach(function(r){ const d = dztDia_(r.Fecha); porDia[d] = (porDia[d] || 0) + (Number(r.Litros) || 0); });
+    // Dic-2026 (Carlos): horómetro inicial, horas de trabajo y rendimiento (L/h); se marcan
+    // las que pasan el rendimiento aceptable de la unidad (Catálogo); ya no sale el operador.
+    const hay_ = function(v){ return v !== null && v !== undefined && v !== ''; };
+    const num_ = function(v){ return hay_(v) ? escapeHtml(String(Math.round(Number(v) * 100) / 100)) : '—'; };
+    let excedidas = 0;
     const filas = cS.map(function(r, i){
-      return '<tr><td class="dzt-num">' + (i + 1) + '</td><td>' + escapeHtml(r.Implemento || '—') + '</td><td>' + escapeHtml(dztFechaCorta_(dztDia_(r.Fecha))) + '</td><td>' + escapeHtml(r.Unidad || r.CodigoUnidad || '') + '</td>' +
-        '<td class="dzt-num">' + (r.Lectura !== null && r.Lectura !== undefined && r.Lectura !== '' ? escapeHtml(String(Number(r.Lectura))) : '—') + '</td><td>' + escapeHtml(r.Operador || r.Nombre || '') + '</td><td class="dzt-num"><b>' + dztLitros_(r.Litros) + '</b></td>' +
+      const excede = hay_(r.Rendimiento) && hay_(r.RendimientoMax) && Number(r.Rendimiento) > Number(r.RendimientoMax);
+      if(excede) excedidas++;
+      return '<tr' + (excede ? ' class="dzt-excede" title="Pasa el rendimiento aceptable (' + escapeHtml(String(r.RendimientoMax)) + ' L/h)"' : '') + '><td class="dzt-num">' + (i + 1) + '</td><td>' + escapeHtml(r.Implemento || '—') + '</td><td>' + escapeHtml(dztFechaCorta_(dztDia_(r.Fecha))) + '</td><td>' + escapeHtml(r.Unidad || r.CodigoUnidad || '') + '</td>' +
+        '<td class="dzt-num">' + num_(r.LecturaAnterior) + '</td><td class="dzt-num">' + num_(r.Lectura) + '</td><td class="dzt-num">' + num_(r.HorasLabor) + '</td>' +
+        '<td class="dzt-num"><b>' + dztLitros_(r.Litros) + '</b></td>' +
+        '<td class="dzt-num dzt-rend">' + (hay_(r.Rendimiento) ? num_(r.Rendimiento) + (excede ? ' ⚠' : '') : '—') + (hay_(r.RendimientoMax) ? '<span class="mnt-subtext" style="display:block;">máx ' + num_(r.RendimientoMax) + '</span>' : '') + '</td>' +
         '<td class="dzt-no-print">' + (puede ? '<button type="button" class="export-btn dzt-ed-carga" data-id="' + r.Id + '" style="padding:3px 8px;font-size:11px;">Editar</button>' : '') + '</td></tr>';
-    }).join('') || '<tr><td colspan="8" class="maq-empty">Sin cargas en esta semana.</td></tr>';
+    }).join('') || '<tr><td colspan="10" class="maq-empty">Sin cargas en esta semana.</td></tr>';
     const salidas = dias.map(function(d){
       const dd = new Date(d + 'T12:00:00');
       return '<div class="dzt-dia"><span>' + DZT_NOMBRE_DIA_[dd.getDay()] + ' ' + dztFechaCorta_(d) + '</span><b>' + (porDia[d] ? dztLitros_(porDia[d]) + ' L' : '—') + '</b></div>';
@@ -16684,7 +16697,8 @@ function tablerosRender_(){
       '<div class="dzt-cab"><div><b class="dzt-titulo">' + escapeHtml(h) + '</b> <span class="mnt-subtext" style="display:inline;">· Control de diesel · ' + escapeHtml(sem.codigo) + ' (' + dztFechaCorta_(sem.inicio) + ' al ' + dztFechaCorta_(sem.fin) + ')</span></div>' +
       '<div class="dzt-no-print" style="display:flex;gap:6px;flex-wrap:wrap;">' + (puede ? '<button type="button" class="export-btn dzt-add-carga" data-h="' + escapeHtml(h) + '">+ Carga</button><button type="button" class="export-btn dzt-add-ent" data-h="' + escapeHtml(h) + '">+ Salida de bodega</button>' : '') +
       '<button type="button" class="export-btn dzt-imprimir">Imprimir</button></div></div>' +
-      '<div class="table-wrap"><table class="dzt-tabla"><thead><tr><th>#</th><th>Implemento agrícola</th><th>Fecha</th><th>Tractor</th><th>Horómetro final</th><th>Operador</th><th>Total litros</th><th class="dzt-no-print"></th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      '<div class="table-wrap"><table class="dzt-tabla"><thead><tr><th>#</th><th>Implemento agrícola</th><th>Fecha</th><th>Tractor</th><th>Horómetro inicial</th><th>Horómetro final</th><th>Horas de trabajo</th><th>Total litros</th><th>Rendimiento (L/h)</th><th class="dzt-no-print"></th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      (excedidas ? '<div class="dzt-leyenda">⚠ ' + excedidas + ' carga(s) en rojo pasan el rendimiento aceptable de la unidad (Catálogo → rendimiento máximo).</div>' : '') +
       '<div class="dzt-totales">' +
         '<div class="dzt-caja"><div class="dzt-et">Diesel saldo anterior</div><div class="dzt-val">' + dztLitros_(saldoAnt) + ' L</div></div>' +
         '<div class="dzt-caja dzt-ancha"><div class="dzt-et">Salidas de bodega (entregas a la huerta)</div><div class="dzt-dias">' + salidas + '</div><div class="dzt-sub">Total entregado: <b>' + dztLitros_(totE) + ' L</b></div>' + (listaEnt ? '<div class="dzt-ents">' + listaEnt + '</div>' : '') + '</div>' +
@@ -16705,7 +16719,7 @@ function imprimirTablero_(el){
   if(!w){ alert('El navegador bloqueó la ventana para imprimir.'); return; }
   w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Control de diesel</title><style>' +
     'body{font-family:Arial,sans-serif;color:#000;margin:18px;} .dzt-no-print{display:none!important;} .dzt-cab{margin-bottom:8px;font-size:15px;} .mnt-subtext{color:#444;}' +
-    'table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:4px 6px;text-align:left;} th{background:#e8e8e8;} .dzt-num{text-align:right;}' +
+    'table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:4px 6px;text-align:left;} th{background:#e8e8e8;} .dzt-num{text-align:right;} tr.dzt-excede td{background:#f8d7d3;} .dzt-leyenda{font-size:11px;margin-top:4px;}' +
     '.dzt-totales{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:12px;} .dzt-caja{border:1px solid #333;padding:6px 8px;min-width:140px;} .dzt-ancha{flex:1;} .dzt-val{font-size:16px;font-weight:700;} .dzt-dias{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 10px;} .dzt-dia{display:flex;justify-content:space-between;} .dzt-ent{display:block;}' +
     '</style></head><body>' + el.outerHTML + '<script>window.onload=function(){window.print();}<\/script></body></html>');
   w.document.close();

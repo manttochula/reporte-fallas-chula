@@ -1602,6 +1602,18 @@ function recomputarUnidadesFiltradas(){
   avancePoblarSelectEquipo_();
 }
 
+// Dic-2026: la lista de equipos que trae la pantalla adentro se queda vieja (nombres
+// cambiados en Maquinaria, equipos nuevos o dados de baja); se reemplaza con la del
+// servidor (sin señal se usa la última que se bajó).
+function cargarUnidadesApp_(){
+  google.script.run.withSuccessHandler(function(lista){
+    if(!Array.isArray(lista) || !lista.length) return;
+    UNIDADES_TODAS.splice.apply(UNIDADES_TODAS, [0, UNIDADES_TODAS.length].concat(lista));
+    recomputarUnidadesFiltradas();
+  }).withFailureHandler(function(){}).getUnidadesApp();
+}
+window.addEventListener('load', cargarUnidadesApp_);
+
 function cargarUbicacionesUnidades(){
   google.script.run
     .withSuccessHandler(function(filas){

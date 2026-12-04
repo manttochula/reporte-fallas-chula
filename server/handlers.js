@@ -621,9 +621,27 @@ async function fotosOrdenComoDataUrl_(orden, maximo) {
   return salida;
 }
 
+// Dic-2026 (Carlos: "el mismo equipo tiene AF-026 y el otro AF026"): el celular
+// traía su propia lista de nombres (vieja); el nombre se toma del Catálogo
+// (Maquinaria) por el código. Si el código no está, se queda el que mandó.
+async function nombreUnidadCatalogo_(codigo, nombreMandado) {
+  const c = (codigo || '').toString().trim();
+  if (c) {
+    const [[m]] = await pool.query('SELECT unidad FROM maquinaria WHERE codigo_unidad = ?', [c]);
+    if (m && m.unidad && String(m.unidad).trim()) return String(m.unidad).trim();
+  }
+  return (nombreMandado || '').toString();
+}
+// Lista de equipos para el celular (reemplaza la que trae guardada adentro).
+async function getUnidadesApp() {
+  const [rows] = await pool.query("SELECT codigo_unidad, unidad FROM maquinaria WHERE baja_fecha IS NULL AND unidad IS NOT NULL AND TRIM(unidad) <> '' ORDER BY unidad");
+  return rows.map((r) => ({ v: String(r.codigo_unidad), l: String(r.unidad).trim() }));
+}
+
 async function submitReporte(data) {
   data = data || {};
   try {
+    data.unidadLabel = await nombreUnidadCatalogo_(data.unidad, data.unidadLabel);
     let fotoUrl = '';
     if (data.foto) fotoUrl = await guardarArchivo_(data.foto);
     let descripcionAudioUrl = '';
@@ -2363,6 +2381,8 @@ async function restaurarOrdenEliminada(code, nombreUsuario, id) {
 async function submitDiesel(data) {
   data = data || {};
   try {
+    data.unidadLabel = await nombreUnidadCatalogo_(data.unidad, data.unidadLabel);
+    if (data.implemento) data.implementoLabel = await nombreUnidadCatalogo_(data.implemento, data.implementoLabel);
     const folio = await siguienteFolio_(pool, 'diesel', 'DSL', 5);
     await pool.query(
       `INSERT INTO diesel
@@ -14710,7 +14730,7 @@ module.exports = {
   marcarOrdenEnProceso,
   editarOrden,
   eliminarOrden,
-  getMisOrdenes, getOrdenesEjecutivo,
+  getMisOrdenes, getOrdenesEjecutivo, getUnidadesApp,
   guardarVistoBueno,
   submitDiesel,
   getCargasDiesel,

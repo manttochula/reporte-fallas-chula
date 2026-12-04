@@ -2875,6 +2875,14 @@ SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_s
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN password_cifrada TEXT DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
 
+-- Dic-2026 (Carlos): apartado "Ejecutivo" en la app: el personal ejecutivo ve las
+-- órdenes de sus huertas, estatus, cuándo se reparan y el costo. app_ejecutivo = 1
+-- lo habilita (Panel → Operadores); ejecutivo_token = llave que recibe la app al
+-- entrar con su contraseña (los costos no se piden solo con el nombre).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'usuarios' AND column_name = 'app_ejecutivo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN app_ejecutivo TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN ejecutivo_token VARCHAR(64) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
 -- Dic-2026 (Carlos): equipos que el operador puede elegir en cada parte de la app:
 -- JSON {"form":[codigos],"diesel":[...],"avance":[...]}. Lista vacía = se usan sus
 -- tractores asignados (maquinaria.usuario_asignado_app) o, si no tiene, todo.

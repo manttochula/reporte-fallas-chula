@@ -110,6 +110,22 @@
   }
   .mr-status.done{ background: rgba(95,163,106,0.15); color: var(--ok); }
   .mr-status.progress{ background: rgba(232,135,30,0.15); color: var(--amber); }
+  /* Dic-2026: apartado Ejecutivo */
+  .ej-resumen{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+  .ej-tarj{ background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:9px 10px; }
+  .ej-tarj b{ display:block; font-size:18px; font-family:'IBM Plex Mono',monospace; }
+  .ej-tarj span{ font-size:11px; color:var(--text-dim); }
+  .ej-filtros{ display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+  .ej-filtros select{ flex:1 1 140px; }
+  .ej-chip{ display:inline-block; font-size:11px; padding:2px 7px; border-radius:10px; background:var(--panel-2); color:var(--text-dim); margin:2px 4px 0 0; }
+  .mr-status.ej-reparando{ background: rgba(76,141,174,0.18); color: var(--steel); }
+  .mr-status.ej-alerta{ background: rgba(194,75,63,0.15); color: var(--danger); }
+  .ej-costo{ display:flex; justify-content:space-between; align-items:baseline; border-top:1px dashed var(--line); margin-top:8px; padding-top:8px; }
+  .ej-costo b{ font-family:'IBM Plex Mono',monospace; font-size:15px; }
+  .ej-piezas{ display:none; margin-top:8px; font-size:12.5px; }
+  .ej-piezas.open{ display:block; }
+  .ej-pieza{ display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid var(--line); }
+  .ej-mas{ background:none; border:none; color:var(--amber); font-size:12.5px; padding:6px 0 0; cursor:pointer; }
   .mr-desc{ font-size: 13.5px; color: var(--text-dim); margin-bottom: 10px; line-height:1.4; }
   .mr-row{ display:flex; justify-content:space-between; font-size:13px; margin-bottom:5px; }
   .mr-row .k{ color: var(--text-dim); }
@@ -728,6 +744,7 @@
       <div class="tab" id="tab-misreportes">Mis Reportes</div>
       <div class="tab" id="tab-avance">Avance Huerta</div>
       <div class="tab" id="tab-solicitud">Solicitar Diesel</div>
+      <div class="tab" id="tab-ejecutivo" style="display:none;">Ejecutivo</div>
       <div class="tab" id="tab-taller" style="display:none;">Taller</div>
     </div>
   </header>
@@ -912,6 +929,20 @@
 
     <div id="view-misreportes" style="display:none;">
       <div id="mr-list"><div class="loading">Cargando tus reportes...</div></div>
+    </div>
+
+    <!-- Dic-2026 (Carlos): personal ejecutivo: órdenes de sus huertas, estatus, cuándo y costo -->
+    <div id="view-ejecutivo" style="display:none;">
+      <div class="ej-filtros">
+        <select id="ej-huerta"><option value="">Todas mis huertas</option></select>
+        <select id="ej-ver">
+          <option value="abiertas">En trabajo</option>
+          <option value="cerradas">Reparadas (últimos 30 días)</option>
+          <option value="todas">Todas</option>
+        </select>
+      </div>
+      <div class="ej-resumen" id="ej-resumen"></div>
+      <div id="ej-lista"><div class="loading">Cargando órdenes...</div></div>
     </div>
 
     <!-- Nov-2026 (Carlos): el encargado pide diesel para su huerta y la firma; en el Panel se autoriza -->
@@ -1665,6 +1696,9 @@ function aplicarHuerta(datos){
   aplicarHuertasReportar(datos.huertasReportar, huerta);
   poblarSelectHuertaAvance();
   aplicarPestanasCelularOcultas_(datos.pestanasCelularOcultas);
+  // Dic-2026: apartado Ejecutivo, solo a quien se lo marcan en Panel → Operadores.
+  tabEjecutivo.style.display = datos.ejecutivo ? '' : 'none';
+  if(!datos.ejecutivo && tabEjecutivo.classList.contains('active')) inicioMostrar_();
   appAplicarModulos_(datos);
 }
 
@@ -1850,6 +1884,7 @@ function intentarLogin(){
       btn.disabled = false;
       btn.textContent = 'Entrar';
       if(res && res.success){
+        try { if(res.ejecutivoToken) localStorage.setItem('ejecutivo_token', res.ejecutivoToken); else localStorage.removeItem('ejecutivo_token'); } catch(e){}
         // Primero se guarda la huella para entrar sin señal y DESPUÉS se entra:
         // a quien solo tiene Taller la app lo manda en ese momento a Taller y,
         // si se iba antes, la huella no alcanzaba a guardarse (nov-2026: un
@@ -1946,6 +1981,8 @@ document.getElementById('login-pass').addEventListener('keydown', function(e){
 document.getElementById('btn-change-user').addEventListener('click', function(){
   localStorage.removeItem('reporte_usuario');
   localStorage.removeItem('taller_nombre');
+  try { localStorage.removeItem('ejecutivo_token'); } catch(e){}
+  EJ_DATOS = null;
   mostrarLogin();
 });
 
@@ -1968,6 +2005,7 @@ var INICIO_ICONOS_ = {
   avance: '<path d="M3 20h18"/><path d="M6 16V10"/><path d="M11 16V6"/><path d="M16 16v-4"/><path d="M20 4l-4 4-3-2-4 4"/>',
   misreportes: '<path d="M9 5h10"/><path d="M9 12h10"/><path d="M9 19h10"/><path d="M4 5h.01"/><path d="M4 12h.01"/><path d="M4 19h.01"/>',
   movimientos: '<path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/>',
+  ejecutivo: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   taller: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'
 };
 var INICIO_OPCIONES_ = [
@@ -1977,6 +2015,7 @@ var INICIO_OPCIONES_ = [
   { id: 'solicitud', t: 'Solicitar diésel', d: 'Pide diésel y fírmalo' },
   { id: 'misreportes', t: 'Mis reportes', d: 'Revisa cómo van tus reportes' },
   { id: 'movimientos', t: 'Movimientos', d: 'Mueve equipos entre huertas' },
+  { id: 'ejecutivo', t: 'Órdenes de mis huertas', d: 'Estatus, cuándo se reparan y cuánto cuestan' },
   { id: 'taller', t: 'Taller', d: 'Órdenes de trabajo del taller' }
 ];
 function inicioOpcion_(id){ return INICIO_OPCIONES_.filter(function(o){ return o.id === id; })[0]; }
@@ -2008,7 +2047,7 @@ function inicioRender_(soloPintar){
 }
 function inicioMostrar_(){
   INICIO_SECCION_ = null;
-  ['form', 'diesel', 'movimientos', 'misreportes', 'avance', 'solicitud'].forEach(function(id){
+  ['form', 'diesel', 'movimientos', 'misreportes', 'avance', 'solicitud', 'ejecutivo'].forEach(function(id){
     var v = document.getElementById('view-' + id); if(v) v.style.display = 'none';
   });
   if(typeof avanceDetenerIndicadorGps_ === 'function') avanceDetenerIndicadorGps_();
@@ -2059,10 +2098,12 @@ var viewDiesel = document.getElementById('view-diesel');
 var viewMovimientos = document.getElementById('view-movimientos');
 var viewMisReportes = document.getElementById('view-misreportes');
 var viewAvance = document.getElementById('view-avance');
+var tabEjecutivo = document.getElementById('tab-ejecutivo');
+var viewEjecutivo = document.getElementById('view-ejecutivo');
 
 function activarPestana(tabActivo, viewActivo){
-  [tabForm, tabDiesel, tabMovimientos, tabMisReportes, tabAvance, tabSolicitud].forEach(function(t){ t.classList.remove('active'); });
-  [viewForm, viewDiesel, viewMovimientos, viewMisReportes, viewAvance, viewSolicitud].forEach(function(v){ v.style.display = 'none'; });
+  [tabForm, tabDiesel, tabMovimientos, tabMisReportes, tabAvance, tabSolicitud, tabEjecutivo].forEach(function(t){ t.classList.remove('active'); });
+  [viewForm, viewDiesel, viewMovimientos, viewMisReportes, viewAvance, viewSolicitud, viewEjecutivo].forEach(function(v){ v.style.display = 'none'; });
   tabActivo.classList.add('active');
   viewActivo.style.display = 'block';
   if(typeof inicioEnSeccion_ === 'function') inicioEnSeccion_(tabActivo);
@@ -2195,6 +2236,102 @@ tabMisReportes.addEventListener('click', function(){
   activarPestana(tabMisReportes, viewMisReportes);
   cargarMisReportes();
 });
+tabEjecutivo.addEventListener('click', function(){
+  activarPestana(tabEjecutivo, viewEjecutivo);
+  ejCargar_();
+});
+
+// ---- Apartado Ejecutivo (dic-2026, Carlos): órdenes de sus huertas ----
+var EJ_DATOS = null;
+var EJ_CLASE_ = { cerrada: 'done', terminada: 'done', reparando: 'ej-reparando', cotizando: 'progress', refacciones: 'progress', pausa: 'progress', programada: '', sin_programar: 'ej-alerta' };
+function ejDinero_(n){ return '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function ejFecha_(iso){ if(!iso) return ''; var p = String(iso).slice(0, 10).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+function ejCuando_(o){
+  if(o.clave === 'cerrada') return 'Reparada el ' + ejFecha_(o.fechaSalida);
+  if(o.clave === 'terminada') return 'Ya se terminó; falta que el jefe de taller la confirme';
+  if(o.clave === 'reparando') return 'Se está reparando ahora' + (o.trabajando.length ? ' (' + o.trabajando.join(', ') + ')' : '');
+  var t = [];
+  if(o.programada) t.push((o.atrasada ? 'Estaba programada para el ' : 'Programada para el ') + ejFecha_(o.programada));
+  else if(o.semana) t.push('Programada la semana ' + o.semana.codigo + (o.semana.inicio ? ' (' + ejFecha_(o.semana.inicio) + ' al ' + ejFecha_(o.semana.fin) + ')' : ''));
+  if(o.llegadaRefacciones) t.push('refacciones llegan el ' + ejFecha_(o.llegadaRefacciones));
+  else if(o.clave === 'cotizando') t.push('falta cotizar/autorizar refacciones');
+  return t.length ? t.join(' · ') : 'Todavía sin fecha de reparación';
+}
+var EJ_PIEZA_TXT_ = { entregada: 'Entregada', autorizada: 'Autorizada', cotizando: 'En cotización', por_cotizar: 'Por cotizar' };
+function ejTarjeta_(o){
+  var d = document.createElement('div');
+  d.className = 'mr-ticket';
+  var est = document.createElement('div'); est.className = 'mr-top';
+  est.innerHTML = '<span class="mr-folio"></span><span class="mr-status"></span>';
+  est.firstChild.textContent = o.orden + ' · ' + o.huerta;
+  est.lastChild.textContent = o.atrasada && o.clave !== 'reparando' ? o.estatus + ' · atrasada' : o.estatus;
+  est.lastChild.className = 'mr-status ' + (o.atrasada ? 'ej-alerta' : (EJ_CLASE_[o.clave] || ''));
+  d.appendChild(est);
+  var u = document.createElement('div'); u.style.cssText = 'font-weight:600;margin-bottom:4px;'; u.textContent = o.unidad; d.appendChild(u);
+  var desc = document.createElement('div'); desc.className = 'mr-desc'; desc.textContent = o.descripcion; d.appendChild(desc);
+  var fila = function(k, v){ var r = document.createElement('div'); r.className = 'mr-row'; r.innerHTML = '<span class="k"></span><span style="text-align:right;max-width:65%;"></span>'; r.firstChild.textContent = k; r.lastChild.textContent = v; d.appendChild(r); };
+  fila('Reportada', ejFecha_(o.fecha) + ' · ' + o.tipo);
+  fila('Cuándo', ejCuando_(o));
+  if(o.regresada) fila('Regresada al mecánico', o.regresada);
+  if(o.clave === 'pausa' && o.nota) fila('Última pausa', o.nota);
+  if(o.trabajo) fila('Trabajo realizado', o.trabajo);
+  var c = document.createElement('div'); c.className = 'ej-costo';
+  c.innerHTML = '<span class="k" style="color:var(--text-dim);font-size:12.5px;"></span><b></b>';
+  var partes = [];
+  if(o.costo.refacciones) partes.push('Refacciones ' + ejDinero_(o.costo.refacciones));
+  if(o.costo.externo) partes.push('Taller externo ' + ejDinero_(o.costo.externo));
+  c.firstChild.textContent = partes.length ? partes.join(' + ') : 'Costo (sin refacciones autorizadas todavía)';
+  c.lastChild.textContent = ejDinero_(o.costo.total);
+  d.appendChild(c);
+  if(o.piezas.length){
+    var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ej-mas'; btn.textContent = 'Ver refacciones (' + o.piezas.length + ')';
+    var cont = document.createElement('div'); cont.className = 'ej-piezas';
+    o.piezas.forEach(function(p){
+      var r = document.createElement('div'); r.className = 'ej-pieza';
+      r.innerHTML = '<span></span><span style="text-align:right;white-space:nowrap;"></span>';
+      r.firstChild.textContent = (p.cantidad !== 1 ? p.cantidad + ' × ' : '') + p.pieza + (p.proveedor ? ' (' + p.proveedor + ')' : '');
+      r.lastChild.textContent = EJ_PIEZA_TXT_[p.estado] + (p.estado === 'autorizada' && p.llega ? ', llega ' + ejFecha_(p.llega) : '') + (p.monto !== null && p.monto !== undefined ? ' · ' + ejDinero_(p.monto) : '');
+      cont.appendChild(r);
+    });
+    btn.addEventListener('click', function(){ var ab = cont.classList.toggle('open'); btn.textContent = (ab ? 'Ocultar' : 'Ver') + ' refacciones (' + o.piezas.length + ')'; });
+    d.appendChild(btn); d.appendChild(cont);
+  }
+  return d;
+}
+function ejPintar_(){
+  var lista = document.getElementById('ej-lista'), res = document.getElementById('ej-resumen');
+  if(!EJ_DATOS) return;
+  var h = document.getElementById('ej-huerta').value, ver = document.getElementById('ej-ver').value;
+  var ords = EJ_DATOS.ordenes.filter(function(o){ return (!h || o.huerta === h) && (ver === 'todas' || (ver === 'abiertas') === (o.clave !== 'cerrada')); });
+  var abiertas = EJ_DATOS.ordenes.filter(function(o){ return (!h || o.huerta === h) && o.clave !== 'cerrada'; });
+  var cerradas = EJ_DATOS.ordenes.filter(function(o){ return (!h || o.huerta === h) && o.clave === 'cerrada'; });
+  var suma = function(l){ return l.reduce(function(t, o){ return t + o.costo.total; }, 0); };
+  res.innerHTML = '<div class="ej-tarj"><b></b><span>En trabajo</span></div><div class="ej-tarj"><b></b><span>Costo en trabajo</span></div><div class="ej-tarj"><b></b><span>Reparadas ' + EJ_DATOS.dias + ' días</span></div>';
+  res.children[0].firstChild.textContent = abiertas.length;
+  res.children[1].firstChild.textContent = ejDinero_(suma(abiertas));
+  res.children[2].firstChild.textContent = cerradas.length + ' · ' + ejDinero_(suma(cerradas));
+  lista.innerHTML = '';
+  if(!ords.length){ lista.innerHTML = '<div class="empty">' + (ver === 'cerradas' ? 'No hay órdenes reparadas en los últimos ' + EJ_DATOS.dias + ' días.' : 'No hay órdenes en trabajo en tus huertas.') + '</div>'; return; }
+  ords.forEach(function(o){ lista.appendChild(ejTarjeta_(o)); });
+}
+function ejCargar_(){
+  var lista = document.getElementById('ej-lista');
+  if(!EJ_DATOS) lista.innerHTML = '<div class="loading">Cargando órdenes...</div>';
+  var nombre = localStorage.getItem('reporte_usuario') || '';
+  var token = ''; try { token = localStorage.getItem('ejecutivo_token') || ''; } catch(e){}
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ EJ_DATOS = null; document.getElementById('ej-resumen').innerHTML = ''; lista.innerHTML = '<div class="empty">' + escapeHtmlAttr((r && r.error) || 'No se pudieron cargar las órdenes.') + '</div>'; return; }
+    EJ_DATOS = r;
+    var sel = document.getElementById('ej-huerta'), antes = sel.value;
+    sel.innerHTML = '<option value="">Todas mis huertas (' + r.huertas.length + ')</option>' + r.huertas.map(function(x){ return '<option value="' + escapeHtmlAttr(x) + '">' + escapeHtmlAttr(x) + '</option>'; }).join('');
+    sel.value = antes; sel.style.display = r.huertas.length > 1 ? '' : 'none';
+    ejPintar_();
+  }).withFailureHandler(function(){
+    if(!EJ_DATOS) lista.innerHTML = '<div class="empty">Sin señal: no se pudieron cargar las órdenes.</div>';
+  }).getOrdenesEjecutivo(nombre, token, 30);
+}
+document.getElementById('ej-huerta').addEventListener('change', ejPintar_);
+document.getElementById('ej-ver').addEventListener('change', ejPintar_);
 tabAvance.addEventListener('click', function(){
   activarPestana(tabAvance, viewAvance);
   avanceIniciarIndicadorGps_(); // el GPS se va "calentando" mientras el operador elige equipo y actividad

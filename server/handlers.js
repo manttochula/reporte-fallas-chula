@@ -1766,6 +1766,96 @@ async function getMisOrdenes(nombre) {
   return normalizaFilas(rows);
 }
 
+// ---- Apartado "Ejecutivo" de la app (dic-2026, Carlos) ----
+// "Para el personal ejecutivo: ver las órdenes que se están trabajando en las
+// huertas que tienen a su cargo, su estatus, cuándo las van a reparar y el costo".
+// Costo = refacciones/servicios autorizados en las cotizaciones (con descuento e IVA)
+// + taller externo (reportes.costo_reparacion). Abiertas + cerradas de los últimos N días.
+async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
+  const [[u]] = await pool.query('SELECT * FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(nombre || '')]);
+  if (!u || !Number(u.app_ejecutivo) || Number(u.app_inactivo)) return { success: false, error: 'Tu usuario no tiene el apartado Ejecutivo.' };
+  if (!token || !u.ejecutivo_token || String(token) !== u.ejecutivo_token) return { success: false, sinLlave: true, error: 'Vuelve a entrar con tu contraseña (Cambiar usuario) para ver las órdenes.' };
+  const huertas = huertasEfectivasDeFila_(u);
+  if (!huertas.length) return { success: true, huertas: [], ordenes: [] };
+  const dias = Math.min(Math.max(Number(diasCerradas) || 30, 1), 120);
+  const [ords] = await pool.query(
+    `SELECT r.orden, r.codigo_unidad, r.unidad, r.huerta, r.descripcion, r.nombre, r.fecha, r.fecha_atencion, r.fecha_salida, r.semana_en_proceso,
+            r.terminada_en, r.regresada_motivo, r.regresada_en, r.trabajo_realizado, r.costo_reparacion, r.atendio_por,
+            r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros, s.fecha_inicio AS sem_ini, s.fecha_fin AS sem_fin
+       FROM reportes r LEFT JOIN semanas s ON s.codigo = r.semana_en_proceso
+      WHERE UPPER(TRIM(r.huerta)) IN (?) AND (r.fecha_salida IS NULL OR r.fecha_salida >= DATE_SUB(CURDATE(), INTERVAL ? DAY))
+      ORDER BY r.fecha_salida IS NOT NULL, r.fecha DESC`, [huertas.map((h) => h.toUpperCase()), dias]);
+  if (!ords.length) return { success: true, huertas, dias, ordenes: [] };
+  const lista = ords.map((o) => o.orden);
+  const [nec] = await pool.query(
+    `SELECT rn.orden, rn.refaccion_id, COALESCE(ref.descripcion, rn.texto_libre) AS pieza, rn.cantidad, COALESCE(rn.entregado, 0) AS entregado
+       FROM reportes_refacciones_necesarias rn LEFT JOIN refacciones ref ON ref.id = rn.refaccion_id WHERE rn.orden IN (?) ORDER BY rn.id`, [lista]);
+  const [aut] = await pool.query(
+    `SELECT s.orden, sci.refaccion_id, ref.descripcion AS pieza, sci.cantidad, ri.precio_cotizado AS precio, ri.iva_pct, r.descuento_pct, ri.fecha_entrega, p.nombre AS proveedor
+       FROM solicitud_cotizacion_respuesta_items ri
+       JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+       JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
+       JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
+       LEFT JOIN refacciones ref ON ref.id = sci.refaccion_id
+       LEFT JOIN proveedores p ON p.id = s.proveedor_id
+      WHERE ri.autorizado = 1 AND s.estado <> 'cancelada' AND s.orden IN (?) ORDER BY ri.id`, [lista]);
+  const [enCot] = await pool.query(
+    `SELECT DISTINCT s.orden, sci.refaccion_id FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items sci ON sci.solicitud_id = s.id
+      WHERE s.estado <> 'cancelada' AND s.orden IN (?)`, [lista]);
+  const [tie] = await pool.query('SELECT orden, mecanico, fin, nota FROM ordenes_tiempos WHERE orden IN (?) ORDER BY inicio', [lista]);
+  const hoy = fechaSoloOrNull(new Date());
+  const ordenes = ords.map((o) => {
+    const autO = aut.filter((a) => a.orden === o.orden);
+    const montoDe = (a) => Math.round(Number(a.precio || 0) * Number(a.cantidad || 1) * (1 - Number(a.descuento_pct || 0) / 100) * (1 + Number(a.iva_pct || 0) / 100) * 100) / 100;
+    const costoRef = Math.round(autO.reduce((t, a) => t + montoDe(a), 0) * 100) / 100;
+    const costoExt = o.costo_reparacion === null || o.costo_reparacion === undefined ? 0 : Number(o.costo_reparacion);
+    const autPorRef = {};
+    autO.forEach((a) => { autPorRef[a.refaccion_id] = a; });
+    const cot = new Set(enCot.filter((x) => x.orden === o.orden).map((x) => String(x.refaccion_id)));
+    const piezas = nec.filter((n) => n.orden === o.orden).map((n) => {
+      const a = n.refaccion_id ? autPorRef[n.refaccion_id] : null;
+      const llega = a && a.fecha_entrega ? fechaSoloOrNull(a.fecha_entrega) : null;
+      let estado;
+      if (Number(n.entregado)) estado = 'entregada';
+      else if (a) estado = 'autorizada';
+      else if (n.refaccion_id && cot.has(String(n.refaccion_id))) estado = 'cotizando';
+      else estado = 'por_cotizar';
+      return { pieza: String(n.pieza || '').trim() || '(sin descripción)', cantidad: Number(n.cantidad) || 1, estado, llega, monto: a ? montoDe(a) : null, proveedor: a ? a.proveedor || '' : '' };
+    });
+    // Piezas autorizadas que no están en la lista de necesarias (p. ej. capturadas en texto libre).
+    autO.filter((a) => !nec.some((n) => n.orden === o.orden && n.refaccion_id === a.refaccion_id)).forEach((a) => {
+      piezas.push({ pieza: String(a.pieza || '').trim(), cantidad: Number(a.cantidad) || 1, estado: 'autorizada', llega: a.fecha_entrega ? fechaSoloOrNull(a.fecha_entrega) : null, monto: montoDe(a), proveedor: a.proveedor || '' });
+    });
+    const tO = tie.filter((t) => t.orden === o.orden);
+    const trabajando = tO.filter((t) => !t.fin).map((t) => t.mecanico);
+    const pendientes = piezas.filter((p) => p.estado !== 'entregada');
+    const llegadas = pendientes.filter((p) => p.llega).map((p) => p.llega).sort();
+    let estatus, clave;
+    if (o.fecha_salida) { estatus = 'Reparada'; clave = 'cerrada'; }
+    else if (o.terminada_en) { estatus = 'Terminada, por confirmar'; clave = 'terminada'; }
+    else if (trabajando.length) { estatus = 'En reparación'; clave = 'reparando'; }
+    else if (pendientes.some((p) => p.estado === 'por_cotizar' || p.estado === 'cotizando')) { estatus = 'Esperando cotización de refacciones'; clave = 'cotizando'; }
+    else if (pendientes.length) { estatus = 'Esperando refacciones'; clave = 'refacciones'; }
+    else if (tO.length) { estatus = 'En pausa'; clave = 'pausa'; }
+    else if (o.fecha_atencion || o.semana_en_proceso) { estatus = 'Programada'; clave = 'programada'; }
+    else { estatus = 'Sin programar'; clave = 'sin_programar'; }
+    const fa = o.fecha_atencion ? fechaSoloOrNull(o.fecha_atencion) : null;
+    const ultimaPausa = tO.filter((t) => t.fin && t.nota).slice(-1)[0];
+    const tipo = o.es_terceros ? 'Taller externo' : o.es_llantas ? 'Llantas' : o.es_soldadura ? 'Soldadura' : o.es_automotriz ? 'Automotriz' : 'Agrícola';
+    return {
+      orden: o.orden, unidad: o.unidad || o.codigo_unidad, codigoUnidad: o.codigo_unidad, huerta: o.huerta, descripcion: o.descripcion || '', reporto: o.nombre || '', tipo,
+      fecha: isoOrNull(o.fecha), fechaSalida: o.fecha_salida ? fechaSoloOrNull(o.fecha_salida) : null,
+      estatus, clave, trabajando, nota: ultimaPausa ? ultimaPausa.nota : '', regresada: o.regresada_motivo && !o.terminada_en ? o.regresada_motivo : '',
+      programada: fa, semana: o.semana_en_proceso ? { codigo: o.semana_en_proceso, inicio: o.sem_ini ? fechaSoloOrNull(o.sem_ini) : null, fin: o.sem_fin ? fechaSoloOrNull(o.sem_fin) : null } : null,
+      atrasada: !!(fa && !o.fecha_salida && fa < hoy),
+      llegadaRefacciones: llegadas.length ? llegadas[llegadas.length - 1] : null,
+      piezas, trabajo: o.fecha_salida || o.terminada_en ? (o.trabajo_realizado || '') : '', atendio: o.atendio_por || '',
+      costo: { refacciones: costoRef, externo: costoExt, total: Math.round((costoRef + costoExt) * 100) / 100 },
+    };
+  });
+  return { success: true, huertas, dias, ordenes };
+}
+
 async function guardarVistoBueno(nombre, orden, vistoBueno, comentario) {
   try {
     const [rows] = await pool.query('SELECT nombre FROM reportes WHERE orden = ?', [orden]);
@@ -2042,6 +2132,8 @@ const OPERADOR_PESTANAS_VISIBLES_ = ['form', 'avance'];   // las de siempre si n
 const PESTANAS_OPERADOR_APP_ = [
   { id: 'form', label: 'Reportar falla' }, { id: 'avance', label: 'Avance huerta' }, { id: 'diesel', label: 'Cargar diésel' },
   { id: 'solicitud', label: 'Solicitar diésel' }, { id: 'misreportes', label: 'Mis reportes' }, { id: 'movimientos', label: 'Movimientos' },
+  // Dic-2026: no es de PESTANAS_CELULAR_TODAS_ (va en usuarios.app_ejecutivo; nadie la ve si no se le marca).
+  { id: 'ejecutivo', label: 'Ejecutivo (órdenes de sus huertas)' },
 ];
 const PESTANAS_CELULAR_TODAS_ = ['form', 'diesel', 'movimientos', 'misreportes', 'avance', 'solicitud'];
 const MODULOS_EQUIPOS_APP_ = ['form', 'diesel', 'avance'];
@@ -2097,13 +2189,13 @@ async function verPasswordOperadorApp(code, nombreUsuario, id) {
 
 async function getOperadoresApp(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'operadores', 'visualizar');
-  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, equipos_app, modulos, app_inactivo, password_hash, password_cifrada, creado_en FROM usuarios ORDER BY nombre');
+  const [us] = await pool.query('SELECT id, nombre, nombre_completo, huerta, huertas_adicionales, pestanas_celular_ocultas, equipos_app, modulos, app_inactivo, app_ejecutivo, password_hash, password_cifrada, creado_en FROM usuarios ORDER BY nombre');
   const [asig] = await pool.query('SELECT codigo_unidad, unidad, usuario_asignado_app FROM maquinaria WHERE usuario_asignado_app IS NOT NULL AND usuario_asignado_app <> \'\'');
   const [huertas] = await pool.query('SELECT nombre FROM huertas ORDER BY nombre');
   const eq = await equiposAvanceHuerta_();
   const operadores = us.filter((u) => u.nombre && esSoloOperador_(u.modulos)).map((u) => ({
     id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', huerta: u.huerta || '', huertas: huertasEfectivasDeFila_(u), activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash, claveVisible: !!u.password_cifrada,
-    pestanas: PESTANAS_CELULAR_TODAS_.filter((p) => !parseHuertasJson_(u.pestanas_celular_ocultas).includes(p)),
+    pestanas: PESTANAS_CELULAR_TODAS_.filter((p) => !parseHuertasJson_(u.pestanas_celular_ocultas).includes(p)).concat(Number(u.app_ejecutivo) ? ['ejecutivo'] : []),
     tractores: asig.filter((a) => String(a.usuario_asignado_app).trim().toLowerCase() === String(u.nombre).trim().toLowerCase()).map((a) => a.codigo_unidad),
     equiposModulo: parseEquiposApp_(u.equipos_app),
   }));
@@ -2132,7 +2224,8 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
   const huerta = listaHuertas[0] || '';
   const adicionalesStr = listaHuertas.length > 1 ? JSON.stringify(listaHuertas.slice(1)) : null;
   const visibles = Array.isArray(data.pestanas) ? data.pestanas.filter((p) => PESTANAS_CELULAR_TODAS_.includes(p)) : OPERADOR_PESTANAS_VISIBLES_;
-  if (!visibles.length) return { success: false, error: 'Elige al menos una cosa que pueda hacer en la app (Reportar falla, Avance huerta, Cargar diésel…).' };
+  const ejecutivo = Array.isArray(data.pestanas) ? (data.pestanas.includes('ejecutivo') ? 1 : 0) : null;   // null = no se toca
+  if (!visibles.length && !ejecutivo) return { success: false, error: 'Elige al menos una cosa que pueda hacer en la app (Reportar falla, Avance huerta, Cargar diésel…).' };
   const [mismo] = await pool.query('SELECT id, modulos FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [nombre]);
   if (mismo.length && mismo[0].id !== id) {
     return { success: false, error: esSoloOperador_(mismo[0].modulos) ? 'Ya hay un operador con ese nombre.' : 'Ese nombre ya es un usuario del Panel o del Taller; usa otro nombre (o edítalo en Usuarios).' };
@@ -2188,13 +2281,14 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
     }
     await conn.query('UPDATE maquinaria SET usuario_asignado_app = NULL WHERE LOWER(TRIM(usuario_asignado_app)) = LOWER(TRIM(?))' + (tractores.length ? ' AND codigo_unidad NOT IN (?)' : ''), [nombre].concat(tractores.length ? [tractores] : []));
     if (tractores.length) await conn.query('UPDATE maquinaria SET usuario_asignado_app = ? WHERE codigo_unidad IN (?)', [nombre, tractores]);
+    if (ejecutivo !== null) await conn.query('UPDATE usuarios SET app_ejecutivo = ? WHERE id = ?', [ejecutivo, nuevoId]);
     await conn.commit();
   } catch (err) {
     await conn.rollback();
     throw err;
   } finally { conn.release(); }
   await registrarAuditoria_('usuarios', nombre, id ? 'editar_operador' : 'crear_operador', nombreUsuario,
-    (listaHuertas.join(', ') || 'sin huerta') + ' · app: ' + visibles.join(', ') + ' · tractores: ' + (tractores.join(', ') || 'todos') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
+    (listaHuertas.join(', ') || 'sin huerta') + ' · app: ' + visibles.concat(ejecutivo ? ['ejecutivo'] : []).join(', ') + ' · tractores: ' + (tractores.join(', ') || 'todos') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
   return { success: true, id: nuevoId };
 }
 
@@ -3220,6 +3314,7 @@ async function datosReportarUsuario_(usuario) {
     equiposAsignados: await equiposAsignadosUsuario_(usuario.nombre),
     // Dic-2026: equipos por parte de la app ({form, diesel, avance}); lista vacía = se usa equiposAsignados.
     equiposModulo: parseEquiposApp_(usuario.equipos_app),
+    ejecutivo: !!Number(usuario.app_ejecutivo),
     // Módulos (nov-2026): la app del celular decide si muestra Reportar,
     // Taller o los dos. Sin módulos capturados = Reportar (como siempre).
     modulos: usuario.nombre
@@ -3232,7 +3327,7 @@ async function datosReportarUsuario_(usuario) {
 async function getHuertaPorUsuario(nombre) {
   if (!nombre) return datosReportarUsuario_({});
   const [rows] = await pool.query(
-    'SELECT nombre, modulos, huerta, huertas_adicionales, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, pestanas_celular_ocultas, equipos_app, app_inactivo FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
+    'SELECT nombre, modulos, huerta, huertas_adicionales, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, pestanas_celular_ocultas, equipos_app, app_inactivo, app_ejecutivo FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
     [nombre]
   );
   const datos = await datosReportarUsuario_(rows.length ? rows[0] : {});
@@ -3262,6 +3357,12 @@ async function validarUsuario(nombre, password, modulo) {
   }
   if (Number(usuario.app_inactivo)) return { success: false, error: 'Tu usuario está desactivado. Pide al encargado que lo active.' };
   const resultado = { success: true, ...(await datosReportarUsuario_(usuario)) };
+  // Dic-2026: el ejecutivo recibe una llave para pedir sus órdenes con costos.
+  if (Number(usuario.app_ejecutivo)) {
+    let tk = usuario.ejecutivo_token;
+    if (!tk) { tk = crypto.randomBytes(24).toString('hex'); await pool.query('UPDATE usuarios SET ejecutivo_token = ? WHERE id = ?', [tk, usuario.id]); }
+    resultado.ejecutivoToken = tk;
+  }
   // Para el Panel, además del ok/error del login, ya regresamos de una vez
   // los permisos por pestaña de esta persona — así el frontend sabe qué
   // pestañas mostrarle y en cuáles solo puede ver (sin tener que pedirlos
@@ -14609,7 +14710,7 @@ module.exports = {
   marcarOrdenEnProceso,
   editarOrden,
   eliminarOrden,
-  getMisOrdenes,
+  getMisOrdenes, getOrdenesEjecutivo,
   guardarVistoBueno,
   submitDiesel,
   getCargasDiesel,

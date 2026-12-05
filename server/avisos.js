@@ -234,11 +234,14 @@ const enCurso_ = new Set();
 // Para las pruebas: espera a que terminen los avisos que van en camino.
 function esperarAvisos_() { return Promise.all(Array.from(enCurso_)); }
 
-async function enviarATodos_(aviso) {
+async function enviarATodos_(aviso, opciones) {
   const resultado = { telegram: null, push: [] };
   const token = await leerConfig_('telegram_token');
   const chat = await leerConfig_('telegram_chat_id');
-  if (token && chat) {
+  // Dic-2026 (Carlos): los avisos de inicio/fin de recorrido se pueden pausar por
+  // Telegram sin quitar el bot (los demás avisos —facturas, OC, seguros— siguen).
+  if (opciones && opciones.sinTelegram) resultado.telegram = 'pausado';
+  else if (token && chat) {
     try {
       await telegram_(token, 'sendMessage', { chat_id: chat, text: aviso.telegram, parse_mode: 'HTML', disable_web_page_preview: true });
       resultado.telegram = 'ok';
@@ -273,7 +276,8 @@ function avisarRecorrido_(tipo, avanceId) {
         const momento = t === 'fin' ? d.fin : d.inicio;
         d.tipo = t;
         d.tarde = momento ? (Date.now() - new Date(momento).getTime() > AVISO_TARDE_MS) : false;
-        resultados.push(await enviarATodos_(armarAviso_(d)));
+        const pausado = (await leerConfig_('telegram_recorridos_pausado')) === '1';
+        resultados.push(await enviarATodos_(armarAviso_(d), { sinTelegram: pausado }));
       } catch (err) {
         console.error('[avisos] No se pudo avisar ' + t + ' del recorrido ' + avanceId + ':', err.message);
       }
@@ -317,6 +321,7 @@ async function getConfigAvisos_(nombreUsuario) {
       bot: await leerConfig_('telegram_bot'),
       chatId: await leerConfig_('telegram_chat_id'),
       chatNombre: await leerConfig_('telegram_chat_nombre'),
+      recorridos: (await leerConfig_('telegram_recorridos_pausado')) !== '1',
     },
   };
 }
@@ -456,6 +461,7 @@ module.exports = {
   firmarVapid_,
   generarVapid_,
   getConfigAvisos_,
+  guardarConfig_, leerConfig_,
   guardarSuscripcionPush_,
   quitarSuscripcionPush_,
   probarAvisoPush_,

@@ -1709,6 +1709,8 @@
             <button type="button" class="maq-save-btn avisos-btn" id="avisos-tg-buscar">Buscar chats</button>
             <div id="avisos-tg-chats"></div>
           </div>
+          <label id="avisos-tg-rec-wrap" style="display:none;align-items:center;gap:8px;margin:6px 0 4px;font-size:13px;"><input type="checkbox" id="avisos-tg-recorridos" style="width:auto;"> Mandar por Telegram los avisos de inicio y fin de recorrido</label>
+          <div class="mnt-subtext" id="avisos-tg-rec-nota" style="display:none;margin-bottom:6px;">Si lo apagas, el bot se queda configurado: siguen llegando los demás avisos (facturas, OC, seguros) y lo puedes volver a prender aquí.</div>
           <div class="avisos-acciones" id="avisos-tg-acciones" style="display:none;">
             <button type="button" class="avisos-btn-sec" id="avisos-tg-probar">Enviar prueba</button>
             <button type="button" class="avisos-btn-sec" id="avisos-tg-cambiar">Cambiar chat</button>
@@ -5474,7 +5476,7 @@ var PANEL_SOLO_EN_LINEA = {
   crearSolicitudesCotizacion: true, reactivarSolicitudCotizacion: true, cancelarSolicitudCotizacion: true,
   importarServiciosAutomotrices: true, guardarImagenMapaHuerta: true, validarUsuario: true,
   guardarSuscripcionAvisos: true, quitarSuscripcionAvisos: true, probarAvisoEquipo: true, guardarTelegramToken: true,
-  buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true,
+  buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true, guardarAvisosRecorridosTelegram: true,
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
   guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
@@ -27838,10 +27840,15 @@ function avisosPintarTelegram_(cfg){
   const pasoChat = document.getElementById('avisos-tg-paso-chat');
   const acciones = document.getElementById('avisos-tg-acciones');
   document.getElementById('avisos-tg-chats').innerHTML = '';
+  document.getElementById('avisos-tg-rec-wrap').style.display = 'none';
+  document.getElementById('avisos-tg-rec-nota').style.display = 'none';
   if(tg.tieneToken && tg.chatId){
-    estado.textContent = '✓ Avisando a: ' + (tg.chatNombre || tg.chatId) + (tg.bot ? ' (bot @' + tg.bot + ')' : '');
+    estado.textContent = '✓ Avisando a: ' + (tg.chatNombre || tg.chatId) + (tg.bot ? ' (bot @' + tg.bot + ')' : '') + (tg.recorridos === false ? ' · recorridos en pausa' : '');
     estado.className = 'avisos-estado ok';
     pasoToken.style.display = 'none'; pasoChat.style.display = 'none'; acciones.style.display = '';
+    document.getElementById('avisos-tg-rec-wrap').style.display = 'flex';
+    document.getElementById('avisos-tg-rec-nota').style.display = '';
+    document.getElementById('avisos-tg-recorridos').checked = tg.recorridos !== false;
   } else if(tg.tieneToken){
     estado.textContent = 'Bot guardado' + (tg.bot ? ': @' + tg.bot : '') + '. Falta elegir a qué chat avisar.';
     estado.className = 'avisos-estado';
@@ -27853,6 +27860,15 @@ function avisosPintarTelegram_(cfg){
     pasoToken.style.display = ''; pasoChat.style.display = 'none'; acciones.style.display = 'none';
   }
 }
+document.getElementById('avisos-tg-recorridos').addEventListener('change', function(){
+  const cb = this, activo = cb.checked;
+  cb.disabled = true;
+  avisosLlamar_('guardarAvisosRecorridosTelegram', ACCESS_CODE, PANEL_USUARIO, activo).then(function(){
+    cb.disabled = false;
+    avisosStatus_(activo ? 'Listo: te vuelven a llegar por Telegram los avisos de recorridos.' : 'Listo: ya no te llegan por Telegram los avisos de recorridos (el bot sigue configurado).', 'ok');
+    avisosCargar_();
+  }, function(e){ cb.disabled = false; cb.checked = !activo; avisosStatus_(e.message, 'err'); });
+});
 function avisosCargar_(){
   avisosStatus_('');
   avisosPintarPush_();

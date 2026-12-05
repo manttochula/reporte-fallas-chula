@@ -13612,6 +13612,13 @@ async function guardarTelegramChat(code, nombreUsuario, chatId, nombre) {
   if (r.success) await registrarAuditoria_('configuracion', 'telegram', 'editar', nombreUsuario, 'Avisos de recorridos a: ' + (nombre || chatId));
   return r;
 }
+// Dic-2026: prender/apagar por Telegram los avisos de inicio/fin de recorrido (sin quitar el bot).
+async function guardarAvisosRecorridosTelegram(code, nombreUsuario, activo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  await avisos.guardarConfig_('telegram_recorridos_pausado', activo ? null : '1');
+  await registrarAuditoria_('configuracion', 'telegram', 'editar', nombreUsuario, activo ? 'Prendió los avisos de recorridos por Telegram' : 'Pausó los avisos de recorridos por Telegram');
+  return { success: true, recorridos: !!activo };
+}
 async function probarAvisoTelegram(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
   return avisos.probarAvisoTelegram_();
@@ -14705,7 +14712,7 @@ module.exports = {
   guardarTelegramToken,
   buscarChatsTelegram,
   guardarTelegramChat,
-  probarAvisoTelegram,
+  probarAvisoTelegram, guardarAvisosRecorridosTelegram,
   quitarTelegram,
   getVersionApp, getPaqueteApp, getApkApp, subirApkApp, urlApkApp_,
   getSemanas,

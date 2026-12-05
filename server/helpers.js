@@ -38,6 +38,8 @@ function tieneAccesoModulo_(modulosStr, modulo) {
   // 'app' (nov-2026): la app del celular, que ahora trae Reportar Y Taller --
   // entra quien tenga cualquiera de los dos.
   if (mod === 'app') return tieneAccesoModulo_(raw, 'reportar') || tieneAccesoModulo_(raw, 'taller');
+  // Dic-2026: el soldador entra a Taller (solo con las órdenes de soldadura, en grande).
+  if (mod === 'taller' && tieneAccesoModulo_(raw, 'soldadura')) return true;
   if (!raw) return mod === 'reportar';
   const lista = raw
     .split(',')

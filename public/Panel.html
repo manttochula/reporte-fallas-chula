@@ -5323,6 +5323,7 @@
         <div class="usr-modulos">
           <label><input type="checkbox" id="usr-mod-reportar"> Reportar</label>
           <label><input type="checkbox" id="usr-mod-taller"> Taller</label>
+          <label title="Entra a Taller solo con las órdenes de soldadura, en letra grande, y puede pedir el material"><input type="checkbox" id="usr-mod-soldadura"> Soldador</label>
           <label><input type="checkbox" id="usr-mod-movimientos"> Movimientos</label>
           <label><input type="checkbox" id="usr-mod-panel"> Panel</label>
         </div>
@@ -15473,6 +15474,7 @@ function renderUsuarios(usuarios){
       const mods = u.Modulos || [];
       document.getElementById('usr-mod-reportar').checked = mods.indexOf('Reportar') !== -1;
       document.getElementById('usr-mod-taller').checked = mods.indexOf('Taller') !== -1;
+      document.getElementById('usr-mod-soldadura').checked = mods.indexOf('Soldadura') !== -1;
       document.getElementById('usr-mod-movimientos').checked = mods.indexOf('Movimientos') !== -1;
       document.getElementById('usr-mod-panel').checked = mods.indexOf('Panel') !== -1;
       const permisos = u.PanelPermisos || {};
@@ -15522,7 +15524,7 @@ const USR_CATEGORIAS = [
 function usrCategoria_(u){
   const mods = (u.Modulos || []).map(function(m){ return String(m).toLowerCase(); });
   if(mods.indexOf('panel') !== -1) return 'gestion';
-  if(mods.indexOf('taller') !== -1) return 'taller';
+  if(mods.indexOf('taller') !== -1 || mods.indexOf('soldadura') !== -1) return 'taller';
   const reportar = mods.length === 0 || mods.indexOf('reportar') !== -1; // sin módulos = Reportar (igual que el servidor)
   const ocultas = u.PestanasCelularOcultas || [];
   // Operador (nov-2026, Carlos): tiene Avance Huerta y sus pestañas del
@@ -15542,6 +15544,7 @@ document.getElementById('usr-save').addEventListener('click', function(){
   const modulos = [];
   if(document.getElementById('usr-mod-reportar').checked) modulos.push('Reportar');
   if(document.getElementById('usr-mod-taller').checked) modulos.push('Taller');
+  if(document.getElementById('usr-mod-soldadura').checked) modulos.push('Soldadura');
   if(document.getElementById('usr-mod-movimientos').checked) modulos.push('Movimientos');
   if(document.getElementById('usr-mod-panel').checked) modulos.push('Panel');
   const panelPermisos = {};
@@ -15590,6 +15593,7 @@ document.getElementById('usr-save').addEventListener('click', function(){
       document.getElementById('usr-password').value = '';
       document.getElementById('usr-mod-reportar').checked = false;
       document.getElementById('usr-mod-taller').checked = false;
+      document.getElementById('usr-mod-soldadura').checked = false;
       document.getElementById('usr-mod-movimientos').checked = false;
       document.getElementById('usr-mod-panel').checked = false;
       PESTANAS_PANEL_UI.forEach(function(p){

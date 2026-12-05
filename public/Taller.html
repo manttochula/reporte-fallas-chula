@@ -287,6 +287,34 @@
   }
   .rn-guardar-btn:disabled{ opacity:0.5; }
 
+  /* Dic-2026 (Carlos): modo SOLDADOR — solo órdenes de soldadura y todo en grande
+     (más visibilidad que la de los mecánicos). Se activa con el módulo "Soldador". */
+  body.modo-soldadura .app{ max-width: 760px; }
+  body.modo-soldadura h1{ font-size: 34px; }
+  body.modo-soldadura .order-card{ border-width:2px; margin-bottom:18px; }
+  body.modo-soldadura .order-top{ padding: 18px 16px; }
+  body.modo-soldadura .folio{ font-size: 21px; line-height:1.3; }
+  body.modo-soldadura .order-meta{ font-size: 16px; margin-top:4px; }
+  body.modo-soldadura .status-pill{ font-size: 14px; padding: 6px 10px; }
+  body.modo-soldadura .order-body{ padding: 16px; }
+  body.modo-soldadura .order-desc{ font-size: 21px; line-height:1.5; color: var(--text); font-weight:500; }
+  body.modo-soldadura .media-orig{ max-height: 420px; object-fit: contain; background:#000; }
+  body.modo-soldadura .foto-extra-mini{ width:140px; height:105px; }
+  body.modo-soldadura .field label{ font-size: 14px; }
+  body.modo-soldadura .readonly-field, body.modo-soldadura .field input, body.modo-soldadura .field textarea{ font-size: 18px; padding: 14px; }
+  body.modo-soldadura .rep-titulo{ font-size: 14px; }
+  body.modo-soldadura .rep-estado{ font-size: 24px; }
+  body.modo-soldadura .rep-sub{ font-size: 15px; }
+  body.modo-soldadura .rep-btn{ font-size: 19px; padding: 18px 8px; }
+  body.modo-soldadura .rn-accion-btn{ font-size: 16px; padding: 12px 14px; }
+  body.modo-soldadura .rn-item{ font-size: 17px; padding: 11px 12px; }
+  body.modo-soldadura .rn-item-cantidad, body.modo-soldadura .rn-item-cantidad-input{ font-size: 16px; }
+  body.modo-soldadura .rn-item-cantidad-input{ width:64px; }
+  body.modo-soldadura .rn-item-badge{ font-size: 12px; }
+  body.modo-soldadura .rn-item-quitar{ font-size: 14px; padding: 6px 10px; }
+  body.modo-soldadura .rn-guardar-btn, body.modo-soldadura .save-btn{ font-size: 18px; padding: 16px 0; }
+  body.modo-soldadura #filter-summary, body.modo-soldadura #f-search{ font-size: 16px; }
+
   /* Sin señal (nov-2026): cambios guardados en el celular que faltan de enviar. */
   .tl-offline-banner{ display:none; align-items:center; justify-content:space-between; gap:10px; background: rgba(232,135,30,0.12);
     border:1px solid var(--amber-dim); color: var(--amber); border-radius:4px; padding:10px 12px; margin-bottom:12px; font-size:13px; }
@@ -731,8 +759,18 @@ function mostrarLogin(){
     .getNombresUsuarios('Taller');
 }
 
+// Dic-2026: el soldador (módulo Soldadura) ve solo las órdenes de soldadura, en grande.
+function tlEsSoldador_(){ return tlTieneModulo_(tlModulosApp_(), 'soldadura'); }
+function tlAplicarModo_(){
+  var sold = tlEsSoldador_();
+  document.body.classList.toggle('modo-soldadura', sold);
+  var h1 = document.querySelector('#view-main h1');
+  if(h1) h1.textContent = sold ? 'Soldadura' : 'Taller';
+  document.title = sold ? 'Soldadura' : 'Taller';
+}
 function iniciarApp(nombre){
   localStorage.setItem('taller_nombre', nombre);
+  tlAplicarModo_();
   document.getElementById('login-overlay').hidden = true;
   document.getElementById('view-main').style.display = 'block';
   // Regresar a la app (Reportar / Avance Huerta) si esta persona también la tiene.
@@ -766,6 +804,7 @@ function intentarLogin(){
       if(res && res.success){
         loginOfflineGuardar_(nombre, pass, res);
         if(Array.isArray(res.modulos)){ try { localStorage.setItem('app_modulos', JSON.stringify(res.modulos)); } catch(e){} }
+        tlAplicarModo_();
         iniciarApp(nombre);
       } else {
         loginStatus.textContent = (res && res.error) || 'No se pudo iniciar sesión.';
@@ -778,7 +817,7 @@ function intentarLogin(){
       (esDeConexion ? loginOfflineVerificar_(nombre, pass) : Promise.resolve(null)).then(function(datos){
         btn.disabled = false;
         btn.textContent = 'Entrar';
-        if(datos && (!Array.isArray(datos.modulos) || tlTieneModulo_(datos.modulos, 'taller'))){ iniciarApp(nombre); return; }
+        if(datos && (!Array.isArray(datos.modulos) || tlTieneModulo_(datos.modulos, 'taller') || tlTieneModulo_(datos.modulos, 'soldadura'))){ iniciarApp(nombre); return; }
         var conocido = !!loginOfflineLeer_()[nombre];
         loginStatus.textContent = !esDeConexion ? ((err && err.message) || 'No se pudo iniciar sesión.')
           : (datos ? 'Tu usuario no tiene acceso a Taller.'
@@ -862,7 +901,9 @@ function estadoDe(r){
 
 function getFiltered(){
   var q = document.getElementById('f-search').value.trim().toUpperCase();
+  var soloSoldadura = tlEsSoldador_();
   return ALL_RECORDS.filter(function(r){
+    if(soloSoldadura && !Number(r.EsSoldadura)) return false;
     var est = estadoDe(r).label;
     // Nov-2026 (Carlos): también las Pendientes (todavía sin iniciar); las Completadas no.
     if(est !== 'En proceso' && est !== 'Por confirmar' && est !== 'Pendiente') return false;
@@ -1237,12 +1278,12 @@ function buildRefaccionesNecesariasNode(r){
   wrap.className = 'field';
 
   var lbl = document.createElement('label');
-  lbl.textContent = 'Refacciones necesarias';
+  lbl.textContent = tlEsSoldador_() ? 'Material necesario para el trabajo' : 'Refacciones necesarias';
   wrap.appendChild(lbl);
 
   var textarea = document.createElement('textarea');
   textarea.id = 'rn-texto-' + orden;
-  textarea.placeholder = 'Ej. necesito un filtro de aceite y una banda de ventilador';
+  textarea.placeholder = tlEsSoldador_() ? 'Ej. 1 kg de soldadura 6013, una placa de 1/4" y 2 discos de corte' : 'Ej. necesito un filtro de aceite y una banda de ventilador';
   textarea.rows = 2;
   wrap.appendChild(textarea);
 
@@ -1322,7 +1363,7 @@ function buildRefaccionesNecesariasNode(r){
   btnGuardar.type = 'button';
   btnGuardar.className = 'rn-guardar-btn';
   btnGuardar.id = 'rn-guardar-' + orden;
-  btnGuardar.textContent = 'Guardar refacciones';
+  btnGuardar.textContent = tlEsSoldador_() ? 'Guardar material' : 'Guardar refacciones';
   btnGuardar.addEventListener('click', function(){ rnGuardar(orden); });
   wrap.appendChild(btnGuardar);
 
@@ -1628,7 +1669,7 @@ function rnGuardar(orden){
   google.script.run
     .withSuccessHandler(function(result){
       btn.disabled = false;
-      btn.textContent = 'Guardar refacciones';
+      btn.textContent = tlEsSoldador_() ? 'Guardar material' : 'Guardar refacciones';
       if(!result || !result.success){
         statusEl.textContent = (result && result.error) || 'No se pudo guardar.';
         statusEl.className = 'rn-status show err';
@@ -1639,7 +1680,7 @@ function rnGuardar(orden){
     })
     .withFailureHandler(function(){
       btn.disabled = false;
-      btn.textContent = 'Guardar refacciones';
+      btn.textContent = tlEsSoldador_() ? 'Guardar material' : 'Guardar refacciones';
       statusEl.textContent = 'No se pudo guardar. Intenta de nuevo.';
       statusEl.className = 'rn-status show err';
     })

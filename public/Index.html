@@ -1739,7 +1739,7 @@ function appAplicarModulos_(datos){
   var modulos = Array.isArray(datos.modulos) && datos.modulos.length ? datos.modulos
     : (Array.isArray(guardados) && guardados.length ? guardados : ['Reportar']);
   try { localStorage.setItem('app_modulos', JSON.stringify(modulos)); } catch(e){}
-  var tieneTaller = appTieneModulo_(modulos, 'taller');
+  var tieneTaller = appTieneModulo_(modulos, 'taller') || appTieneModulo_(modulos, 'soldadura');
   var tieneReportar = appTieneModulo_(modulos, 'reportar');
   try {
     if(tieneTaller && nombre) localStorage.setItem('taller_nombre', nombre);
@@ -1747,6 +1747,11 @@ function appAplicarModulos_(datos){
   } catch(e){}
   var tabTaller = document.getElementById('tab-taller');
   if(tabTaller) tabTaller.style.display = tieneTaller ? '' : 'none';
+  // Dic-2026: para el soldador la sección se llama "Soldadura".
+  var esSold = appTieneModulo_(modulos, 'soldadura');
+  if(tabTaller) tabTaller.textContent = esSold ? 'Soldadura' : 'Taller';
+  var opT = inicioOpcion_('taller');
+  if(opT){ opT.t = esSold ? 'Soldadura' : 'Taller'; opT.d = esSold ? 'Órdenes de soldadura y material' : 'Órdenes de trabajo del taller'; }
   if(tieneTaller && !tieneReportar){ window.location.href = appUrlTaller_(); return; }
   var ocultas = Array.isArray(datos.pestanasCelularOcultas) ? datos.pestanasCelularOcultas : [];
   var soloAvance = ocultas.indexOf('form') !== -1 && ocultas.indexOf('avance') === -1;

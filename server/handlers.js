@@ -762,9 +762,13 @@ async function getReportesTaller(code, nombreUsuario) {
   let veCosto = false;
   if (nombre) {
     const [filaUsuario] = await pool.query(
-      'SELECT panel_permisos FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
+      'SELECT panel_permisos, modulos FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))',
       [nombre]
     );
+    // Dic-2026 (Carlos): el soldador (módulo Soldadura, sin Panel) solo ve las órdenes de soldadura.
+    if (filaUsuario.length > 0 && !filaUsuario[0].panel_permisos && tieneAccesoModulo_(filaUsuario[0].modulos, 'soldadura')) {
+      seccionesPermitidas = ['soldadura'];
+    }
     if (filaUsuario.length > 0 && filaUsuario[0].panel_permisos) {
       veCosto = tienePermisoPanel_(filaUsuario[0].panel_permisos, 'costo_refacciones', 'visualizar');
       seccionesPermitidas = ['principal', 'soldadura', 'automotriz', 'llantas', 'terceros'].filter((seccion) =>

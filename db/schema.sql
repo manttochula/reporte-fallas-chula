@@ -4248,3 +4248,7 @@ UPDATE movimientos_maquinaria mv JOIN maquinaria m ON m.codigo_unidad = mv.codig
    SET mv.unidad = TRIM(m.unidad)
  WHERE @ya_nombres = 0 AND m.unidad IS NOT NULL AND TRIM(m.unidad) <> '' AND BINARY mv.unidad <> BINARY TRIM(m.unidad);
 INSERT IGNORE INTO configuracion (clave, valor) VALUES ('migracion_nombres_unidad_2026_12', DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i'));
+
+-- Dic-2026: el departamento del equipo puede ser cualquiera del Catálogo → Departamentos
+-- (nombres de hasta 50 caracteres); antes la columna era de 20.
+ALTER TABLE maquinaria MODIFY departamento VARCHAR(50) DEFAULT NULL;

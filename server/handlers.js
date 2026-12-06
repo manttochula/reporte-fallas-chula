@@ -3996,11 +3996,17 @@ async function guardarMaquinaria(code, nombreUsuario, codigoUnidad, data) {
   data = data || {};
   const unidad = (data.unidad || '').toString().trim();
   if (!unidad) return { success: false, error: 'Falta el nombre/etiqueta de la unidad.' };
-  const departamentosValidos = ['CAMPO', 'COSECHA', 'PREPARACION'];
-  const departamento =
-    data.departamento && departamentosValidos.indexOf(String(data.departamento).toUpperCase()) !== -1
-      ? String(data.departamento).toUpperCase()
-      : null;
+  // Dic-2026 (Carlos: "le doy guardar pero no se guarda"): antes solo aceptaba
+  // CAMPO/COSECHA/PREPARACION y cualquier otro (LIMONES, TALLER, EMPAQUE...) se
+  // guardaba vacío. Ahora vale cualquiera del Catálogo → Departamentos.
+  let departamento = null;
+  const depPedido = (data.departamento || '').toString().trim();
+  if (depPedido) {
+    const [[dep]] = await pool.query('SELECT nombre FROM departamentos WHERE UPPER(TRIM(nombre)) = UPPER(?)', [depPedido]);
+    if (dep) departamento = String(dep.nombre).trim().toUpperCase();
+    else if (['CAMPO', 'COSECHA', 'PREPARACION'].indexOf(depPedido.toUpperCase()) !== -1) departamento = depPedido.toUpperCase();
+    else return { success: false, error: 'El departamento "' + depPedido + '" no está en Catálogo → Departamentos.' };
+  }
 
   const usaDiesel = data.usaDiesel ? 1 : 0;
   const usaGasolina = data.usaGasolina ? 1 : 0;

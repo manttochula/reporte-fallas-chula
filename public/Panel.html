@@ -3241,6 +3241,10 @@
           <div class="cat-catalogo-card-head"><span>Operadores</span><button type="button" class="export-btn cat-catalogo-add" data-catalogo="operadores">+ Agregar</button></div>
           <ul class="cat-catalogo-lista" id="cat-catalogo-lista-operadores"><li class="cat-catalogo-vacio">Cargando...</li></ul>
         </div>
+        <div class="cat-catalogo-card" data-catalogo="rangos">
+          <div class="cat-catalogo-card-head"><span title="Jerarquía de los operadores: se usa en Operadores y en los filtros de GPS">Rangos (jerarquía)</span><button type="button" class="export-btn cat-catalogo-add" data-catalogo="rangos">+ Agregar</button></div>
+          <ul class="cat-catalogo-lista" id="cat-catalogo-lista-rangos"><li class="cat-catalogo-vacio">Cargando...</li></ul>
+        </div>
         <div class="cat-catalogo-card" data-catalogo="tipospreventivo">
           <div class="cat-catalogo-card-head"><span>Tipos de preventivo</span><button type="button" class="export-btn cat-catalogo-add" data-catalogo="tipospreventivo">+ Agregar</button></div>
           <ul class="cat-catalogo-lista" id="cat-catalogo-lista-tipospreventivo"><li class="cat-catalogo-vacio">Cargando...</li></ul>
@@ -3341,10 +3345,6 @@
             <label>Rango</label>
             <select id="catsimple-f-rango">
               <option value="">Sin rango</option>
-              <option value="GERENTE">Gerente</option>
-              <option value="JEFE">Jefe</option>
-              <option value="SUPERVISOR">Supervisor</option>
-              <option value="OPERADOR">Operador</option>
             </select>
             <small style="display:block;color:var(--text-dim);margin-top:4px;">Las unidades se le asignan en Maquinaria ("Operador asignado"). En GPS se filtran por rango y empresa.</small>
             <div id="catsimple-f-op-unidades" style="font-size:12px;margin-top:4px;"></div>
@@ -3359,6 +3359,11 @@
             <select id="catsimple-f-op-jefe"><option value="">Sin jefe directo</option></select>
             <small style="display:block;color:var(--text-dim);margin-top:4px;">Los avisos de GPS de sus unidades (uso fuera de horario, resumen diario y de fin de semana) le llegan a él y a su jefe directo, con la leyenda de GPS → Avisos.</small>
           </div>
+        </div>
+        <div class="maq-field" id="catsimple-f-orden-wrap" style="display:none;">
+          <label>Nivel en la jerarquía</label>
+          <input type="number" id="catsimple-f-orden" min="1" step="1" placeholder="1 = el más alto">
+          <small style="display:block;color:var(--text-dim);margin-top:4px;">1 es el rango más alto; los demás se recorren solos. Si cambias el nombre, los operadores que lo tienen se quedan con el nombre nuevo.</small>
         </div>
         <div class="maq-field" id="catsimple-f-categoria-wrap" style="display:none;">
           <label>Categoría</label>
@@ -4830,7 +4835,7 @@
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;" title="Desde qué hora se cuenta como uso de noche">De noche desde <input type="time" id="gps-finde-hora" value="22:00" step="900" style="width:auto;"></label>
           <input type="text" id="gps-finde-buscar" placeholder="Buscar unidad...">
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;"><input type="checkbox" id="gps-finde-solo" checked> Solo las que se movieron</label>
-          <button class="export-btn" id="gps-finde-excel">Exportar a Excel</button>
+          <button class="export-btn" id="gps-finde-excel">Exportar a Excel</button> <button class="export-btn" id="gps-finde-pdf">PDF</button>
         </div>
         <div class="seg-status" id="gps-finde-status"></div>
         <div class="table-wrap"><table id="gps-finde-tabla"><thead>
@@ -4844,7 +4849,7 @@
           <select id="gps-rec-equipo"><option value="">Todas las unidades</option></select>
           <input type="text" id="gps-rec-buscar" placeholder="Buscar unidad o lugar...">
           <button class="export-btn" id="gps-rec-ver">Ver</button>
-          <button class="export-btn" id="gps-rec-excel">Exportar a Excel</button>
+          <button class="export-btn" id="gps-rec-excel">Exportar a Excel</button> <button class="export-btn" id="gps-rec-pdf">PDF</button>
         </div>
         <div class="seg-status" id="gps-rec-status"></div>
         <div id="gps-mapa"></div>
@@ -4858,7 +4863,7 @@
           <select id="gps-sal-zona"><option value="">Todas las huertas</option></select>
           <input type="text" id="gps-sal-buscar" placeholder="Buscar unidad o lugar...">
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;"><input type="checkbox" id="gps-sal-fuera"> Solo fuera de horario</label>
-          <button class="export-btn" id="gps-sal-excel">Exportar a Excel</button>
+          <button class="export-btn" id="gps-sal-excel">Exportar a Excel</button> <button class="export-btn" id="gps-sal-pdf">PDF</button>
           <button class="export-btn" id="gps-sal-limites">✏ Límites de huertas</button>
         </div>
         <div class="seg-status" id="gps-sal-status"></div>
@@ -4911,7 +4916,7 @@
           <label style="font-size:12px;">al <input type="date" id="gps-uso-hasta"></label>
           <select id="gps-uso-equipo"><option value="">Todas las unidades</option></select>
           <input type="text" id="gps-uso-buscar" placeholder="Buscar unidad o lugar...">
-          <button class="export-btn" id="gps-uso-excel">Exportar a Excel</button>
+          <button class="export-btn" id="gps-uso-excel">Exportar a Excel</button> <button class="export-btn" id="gps-uso-pdf">PDF</button>
         </div>
         <div class="seg-status" id="gps-uso-status"></div>
         <div class="table-wrap"><table><thead><tr><th>Unidad (PosiTrace)</th><th>Noche</th><th>Viajes</th><th>Km</th><th>Primer / último movimiento</th><th>A dónde fue</th><th></th></tr></thead><tbody id="gps-uso-tbody"></tbody></table></div>
@@ -4960,7 +4965,7 @@
         </div>
         <div class="seg-status" id="gps-eq-status">Cada unidad de PosiTrace se liga sola con Maquinaria por su número AF. Si no coincide o falta, elígela aquí.</div>
         <datalist id="gps-eq-codigos"></datalist>
-        <div class="table-wrap"><table><thead><tr><th>Unidad en PosiTrace</th><th>Unidad en sistema</th><th>Liga</th><th>Último viaje</th></tr></thead><tbody id="gps-eq-tbody"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Unidad en PosiTrace</th><th>Unidad en sistema</th><th>Empresa</th><th>Operador · rango</th><th>Liga</th><th>Último viaje</th></tr></thead><tbody id="gps-eq-tbody"></tbody></table></div>
       </div>
     </div>
 
@@ -6107,6 +6112,7 @@ function iniciarPanel(nombre){
   cargarTiposUnidadCatalogo();
   cargarCatalogoSimple('cuentascontables');
   cargarOperadoresCatalogo();
+  cargarCatalogoSimple('rangos');
   cargarUsuariosOperadoresApp();
   cargarEmpresasCatalogo();
   cargarProveedoresCombustibleCatalogo();
@@ -23836,6 +23842,7 @@ const CATALOGOS_SIMPLES = [
   { key: 'tiposunidad', singular: 'el tipo de unidad', getFn: 'getTiposUnidad', guardarFn: 'guardarTipoUnidad', eliminarFn: 'eliminarTipoUnidad', tieneCategoriaExtra: true, tieneCuentaTipo: true },
   { key: 'cuentascontables', singular: 'la cuenta contable', getFn: 'getCuentasContables', guardarFn: 'guardarCuentaContable', eliminarFn: 'eliminarCuentaContable', tieneCuentaExtra: true },
   { key: 'operadores', singular: 'el operador', getFn: 'getOperadoresCatalogo', guardarFn: 'guardarOperador', eliminarFn: 'eliminarOperador', tieneOperadorExtra: true },
+  { key: 'rangos', singular: 'el rango', getFn: 'getRangosOperador', guardarFn: 'guardarRangoOperador', eliminarFn: 'eliminarRangoOperador', tieneOrden: true },
   { key: 'tipospreventivo', singular: 'el tipo de preventivo', getFn: 'getTiposPreventivo', guardarFn: 'guardarTipoPreventivo', eliminarFn: 'eliminarTipoPreventivo', compartida: true },
   { key: 'marcas', singular: 'la marca', getFn: 'getMarcas', guardarFn: 'guardarMarca', eliminarFn: 'eliminarMarca', compartida: true },
   { key: 'modelos', singular: 'el modelo', getFn: 'getModelos', guardarFn: 'guardarModelo', eliminarFn: 'eliminarModelo', compartida: true, tieneMarca: true, tieneCatalogoPor: true },
@@ -23863,6 +23870,7 @@ function cargarCatalogoSimple(key){
     .withSuccessHandler(function(rows){
       CATALOGO_SIMPLE_DATOS[key] = rows || [];
       renderCatalogoSimple(key);
+      if(key === 'rangos') poblarSelectRangosOperador_();
     })
     .withFailureHandler(function(){
       const ul = document.getElementById('cat-catalogo-lista-' + key);
@@ -23871,6 +23879,16 @@ function cargarCatalogoSimple(key){
     [cfg.getFn](ACCESS_CODE, PANEL_USUARIO);
 }
 
+// Dic-2026: el desplegable "Rango" de Operadores sale del catálogo de rangos
+// (si el operador trae uno que ya no existe, se conserva como opción).
+function poblarSelectRangosOperador_(actual){
+  const sel = document.getElementById('catsimple-f-rango'); if(!sel) return;
+  const antes = actual !== undefined ? (actual || '') : sel.value;
+  const lista = (CATALOGO_SIMPLE_DATOS.rangos || []).slice().sort(function(a, b){ return (a.Orden || 0) - (b.Orden || 0); }).map(function(r){ return r.Nombre; });
+  if(antes && lista.indexOf(antes) === -1) lista.push(antes);
+  sel.innerHTML = '<option value="">Sin rango</option>' + lista.map(function(n){ return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n.charAt(0) + n.slice(1).toLowerCase()) + '</option>'; }).join('');
+  sel.value = antes;
+}
 function datosCatalogoSimple(key){
   if(key === 'marcas') return ALL_MARCAS || [];
   if(key === 'modelos') return ALL_MODELOS || [];
@@ -23883,6 +23901,7 @@ function renderCatalogoSimple(key){
   const ul = document.getElementById('cat-catalogo-lista-' + key);
   if(!cfg || !ul) return;
   const rows = datosCatalogoSimple(key).slice().sort(function(a,b){
+    if(cfg.tieneOrden) return (a.Orden || 0) - (b.Orden || 0) || (a.Nombre || '').localeCompare(b.Nombre || '', 'es');
     return (a.Nombre || '').localeCompare(b.Nombre || '', 'es');
   });
   if(rows.length === 0){
@@ -23926,6 +23945,7 @@ function renderCatalogoSimple(key){
       const cs = (r.Correos || '').split(/[,;\s]+/).filter(Boolean);
       extra = ' <span class="cat-catalogo-extra">(' + escapeHtml(cs.length ? cs[0] + (cs.length > 1 ? ' + ' + (cs.length - 1) + ' en copia' : '') : 'sin correo') + ')</span>';
     }
+    if(cfg.tieneOrden) extra = ' <span class="cat-catalogo-extra">(nivel ' + escapeHtml(String(r.Orden || '—')) + (r.Operadores ? ' · ' + r.Operadores + ' operador(es)' : '') + ')</span>';
     if(cfg.tieneFiscal){
       const partes = [r.Siglas, r.Rfc].filter(Boolean);
       extra = ' <span class="cat-catalogo-extra">(' + escapeHtml(partes.length ? partes.join(' · ') : 'faltan datos fiscales') + ')</span>';
@@ -23963,6 +23983,8 @@ function abrirModalCatalogoSimple(key, registro){
     marcaWrap.style.display = 'none';
   }
   document.getElementById('catsimple-f-catalogopor-wrap').style.display = cfg.tieneCatalogoPor ? '' : 'none';
+  document.getElementById('catsimple-f-orden-wrap').style.display = cfg.tieneOrden ? '' : 'none';
+  if(cfg.tieneOrden) document.getElementById('catsimple-f-orden').value = registro && registro.Orden ? registro.Orden : '';
   if(cfg.tieneCatalogoPor) document.getElementById('catsimple-f-catalogopor').value = registro && registro.CatalogoPor === 'serie' ? 'serie' : 'modelo';
   const empresaWrap = document.getElementById('catsimple-f-empresa-wrap');
   const proveedorWrap = document.getElementById('catsimple-f-proveedor-wrap');
@@ -24000,6 +24022,7 @@ function abrirModalCatalogoSimple(key, registro){
     document.getElementById('catsimple-f-direccion').value = (registro && registro.Direccion) || '';
     document.getElementById('catsimple-f-telefono').value = (registro && registro.Telefono) || '';
     document.getElementById('catsimple-f-flotilla').value = (registro && registro.Flotilla) || '';
+    poblarSelectRangosOperador_(registro && registro.Rango);
     document.getElementById('catsimple-f-rango').value = (registro && registro.Rango) || '';
     document.getElementById('catsimple-f-op-unidades').textContent = registro && registro.Unidades && registro.Unidades.length ? 'Unidades asignadas: ' + registro.Unidades.join(', ') : (registro ? 'Sin unidades asignadas en Maquinaria.' : '');
     const selChat = document.getElementById('catsimple-f-op-chat');
@@ -24126,6 +24149,7 @@ document.getElementById('catsimple-btn-save').addEventListener('click', function
     }
   }
   if(cfg.tieneCatalogoPor) data.catalogoPor = document.getElementById('catsimple-f-catalogopor').value;
+  if(cfg.tieneOrden) data.orden = Number(document.getElementById('catsimple-f-orden').value) || 0;
   if(cfg.tieneEmpresaProveedor){
     data.empresaId = document.getElementById('catsimple-f-empresa').value;
     data.proveedorId = document.getElementById('catsimple-f-proveedor').value;
@@ -24283,6 +24307,8 @@ function recargarCatalogoSimpleYDependientes(key){
   if(key === 'tiposunidad'){ cargarTiposUnidadCatalogo(); cargarCatalogoSimple('cuentascontables'); return; }
   if(key === 'cuentascontables'){ cargarCatalogoSimple('cuentascontables'); cargarTiposUnidadCatalogo(); return; }
   if(key === 'operadores'){ cargarOperadoresCatalogo(); return; }
+  // Rangos: al renombrar cambia el rango de los operadores; también los filtros de GPS.
+  if(key === 'rangos'){ cargarCatalogoSimple('rangos'); cargarOperadoresCatalogo(); if(typeof gpsCargarEquipos_ === 'function' && typeof GPS_EQUIPOS !== 'undefined' && GPS_EQUIPOS) gpsCargarEquipos_(); return; }
   // Empresas/Proveedores: además de su propia tarjeta, alimentan los
   // selects de captura de Combustible Automotriz y el nombre que se
   // muestra junto a cada Huerta — hay que repoblar ambos.
@@ -28282,7 +28308,7 @@ function gpsMostrarVista_(){
   if(GPS_VISTA === 'finde'){ if(!GPS_FINDE || GPS_FINDE.sabado !== document.getElementById('gps-sabado').value) gpsCargarFinde_(); else gpsPintarFinde_(); }
   if(GPS_VISTA === 'rec'){ if(!GPS_REC) gpsCargarRec_(); else gpsPintarRec_(); }
   if(GPS_VISTA === 'equipos') gpsPintarEquipos_();
-  if(GPS_VISTA === 'jefes') gpsCargarJefes_();
+  if(GPS_VISTA === 'jefes'){ if(GPS_JEFES){ gpsPintarJefes_(); gpsPintarOperadoresAviso_(); gpsPintarUnidadesJefe_(); } gpsCargarJefes_(); }
   if(GPS_VISTA === 'uso'){ if(!GPS_USO) gpsCargarUso_(); else gpsPintarUso_(); }
   if(GPS_VISTA === 'salidas'){ if(!GPS_ZONAS) gpsCargarZonas_(); if(!GPS_SAL) gpsCargarSalidas_(); else gpsPintarSalidas_(); }
 }
@@ -28358,6 +28384,16 @@ function gpsNotaGen_(){
   });
 });
 document.addEventListener('click', function(){ document.querySelectorAll('.gps-ms.abierto').forEach(function(x){ x.classList.remove('abierto'); }); });
+function gpsEmpresaTxt_(equipoGps){ var a = GPS_ASIG[equipoGps]; return a && a.empresa ? a.empresa.split(',')[0] : ''; }
+function gpsHayFiltroGen_(){ return GPS_F_SEL['gps-f-empresa'].length > 0 || GPS_F_SEL['gps-f-rango'].length > 0; }
+// Dic-2026: en "Avisos a jefes" un operador sin unidades con GPS se filtra por su propio rango
+// (no tiene empresa: con filtro de empresa no aparece).
+function gpsPasaOperador_(o){
+  if(!gpsHayFiltroGen_()) return true;
+  if(o.unidades.length) return o.unidades.some(gpsPasaGen_);
+  if(GPS_F_SEL['gps-f-empresa'].length) return false;
+  return GPS_F_SEL['gps-f-rango'].indexOf(o.rango || '__sin__') !== -1;
+}
 function gpsOperadorTxt_(equipoGps){ var a = GPS_ASIG[equipoGps]; return a && a.operador ? a.operador + (a.rango ? ' · ' + a.rango.charAt(0) + a.rango.slice(1).toLowerCase() : '') : ''; }
 function gpsFiltrarFinde_(){
   if(!GPS_FINDE) return [];
@@ -28423,23 +28459,57 @@ function gpsPintarFinde_(){
     });
   });
 }
-function gpsExcelFinde_(){
+function gpsExcelFinde_(formato){
   if(!GPS_FINDE || !GPS_FINDE.hayDatos){ alert('No hay datos de ese fin de semana.'); return; }
   var dom = gpsDomingoDe_(GPS_FINDE.sabado);
   var filas = gpsFiltrarFinde_().map(function(x){
     var a = GPS_ASIG[x.equipoGps] || {};
-    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', empresa: (a.empresa || '').split(',')[0], operador: a.operador || '', rango: a.rango || '', sab: x.kmSab, tardeSab: gpsTardeTxt_(x.tardeSab, GPS_FINDE.sabado), kmTardeSab: x.tardeSab ? x.kmTardeSab : '', durSab: x.segSab ? gpsHoras_(x.segSab) : '',
+    return { equipo: x.equipoGps, unidad: x.codigoUnidad || '', empresa: (a.empresa || '').split(',')[0], operador: a.operador || '', rango: a.rango ? a.rango.charAt(0) + a.rango.slice(1).toLowerCase() : '', sab: x.kmSab, tardeSab: gpsTardeTxt_(x.tardeSab, GPS_FINDE.sabado), kmTardeSab: x.tardeSab ? x.kmTardeSab : '', durSab: x.segSab ? gpsHoras_(x.segSab) : '',
       dom: x.kmDom, tardeDom: gpsTardeTxt_(x.tardeDom, dom), kmTardeDom: x.tardeDom ? x.kmTardeDom : '', durDom: x.segDom ? gpsHoras_(x.segDom) : '', total: x.kmTotal, viajes: x.viajes,
       primero: x.primero || '', ultimo: x.ultimo || '', lugares: x.lugares.join(' · ') };
   });
   // Mismo orden que el reporte "USO FIN DE SEMANA" (dic-2026).
   var hTxt = gpsHoraTxt_(GPS_FINDE.hora);
   var cols = [{header:'Equipos (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16},
-    {header:'Empresa', key:'empresa', width:24}, {header:'Operador asignado', key:'operador', width:24}, {header:'Rango', key:'rango', width:12},
-    {header:'Km recorridos sábado', key:'sab', width:12}, {header:'Activo después de las ' + hTxt + ' (sábado)', key:'tardeSab', width:20}, {header:'Km después de las ' + hTxt + ' (sábado)', key:'kmTardeSab', width:14}, {header:'Duración del viaje (sábado)', key:'durSab', width:14},
-    {header:'Km recorridos domingo', key:'dom', width:12}, {header:'Activo después de las ' + hTxt + ' (domingo)', key:'tardeDom', width:20}, {header:'Km después de las ' + hTxt + ' (domingo)', key:'kmTardeDom', width:14}, {header:'Duración del viaje (domingo)', key:'durDom', width:14},
-    {header:'Total km', key:'total', width:10}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19}, {header:'Último movimiento', key:'ultimo', width:19}, {header:'Lugares', key:'lugares', width:60}];
-  descargarComoExcel_('Uso fin de semana ' + GPS_FINDE.sabado, 'USO DE FIN DE SEMANA (sábado y domingo, PosiTrace)', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_' + GPS_FINDE.sabado);
+    {header:'Empresa', key:'empresa', width:24}, {header:'Operador asignado', key:'operador', width:24}, {header:'Rango', key:'rango', width:12, pdfWidth:24},
+    {header:'Km recorridos sábado', key:'sab', width:12, pdfHeader:'Km sáb.'}, {header:'Activo después de las ' + hTxt + ' (sábado)', key:'tardeSab', width:20, pdfHeader:'Activo desp. ' + hTxt + ' (sáb.)'}, {header:'Km después de las ' + hTxt + ' (sábado)', key:'kmTardeSab', width:14, pdfHeader:'Km desp. ' + hTxt + ' (sáb.)'}, {header:'Duración del viaje (sábado)', key:'durSab', width:14, pdfHeader:'Duración (sáb.)', pdfWidth:18},
+    {header:'Km recorridos domingo', key:'dom', width:12, pdfHeader:'Km dom.'}, {header:'Activo después de las ' + hTxt + ' (domingo)', key:'tardeDom', width:20, pdfHeader:'Activo desp. ' + hTxt + ' (dom.)'}, {header:'Km después de las ' + hTxt + ' (domingo)', key:'kmTardeDom', width:14, pdfHeader:'Km desp. ' + hTxt + ' (dom.)'}, {header:'Duración del viaje (domingo)', key:'durDom', width:14, pdfHeader:'Duración (dom.)', pdfWidth:18},
+    {header:'Total km', key:'total', width:10}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19, pdfHeader:'Primer mov.'}, {header:'Último movimiento', key:'ultimo', width:19, pdfHeader:'Último mov.'}, {header:'Lugares', key:'lugares', width:60}];
+  gpsDescargar_(formato, 'Uso fin de semana ' + GPS_FINDE.sabado, 'USO DE FIN DE SEMANA (sábado y domingo, PosiTrace)', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_' + GPS_FINDE.sabado);
+}
+
+// Dic-2026: los reportes de GPS salen en Excel o en PDF (hoja acostada), con los filtros
+// de empresa y rango anotados en el subtítulo.
+function gpsTextoFiltros_(){
+  var txt = [];
+  [['gps-f-empresa', 'Empresa'], ['gps-f-rango', 'Rango']].forEach(function(p){
+    var sel = GPS_F_SEL[p[0]]; if(!sel.length) return;
+    var opc = document.getElementById(p[0])._opc || [];
+    txt.push(p[1] + ': ' + sel.map(function(v){ var o = opc.find(function(x){ return x.v === v; }); return o ? o.t : v; }).join(', '));
+  });
+  return txt.join(' · ');
+}
+function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo){
+  var fil = gpsTextoFiltros_();
+  subtitulo = subtitulo + (fil ? ' · ' + fil : '');
+  if(formato !== 'pdf'){ descargarComoExcel_(titulo, subtitulo, secciones, archivo); return; }
+  var secs = secciones.map(function(sec){
+    var n = sec.columnas.length;
+    // En PDF: encabezados cortos y anchos mínimos para que no se partan las palabras.
+    var cols = sec.columnas.map(function(c){ return { header: c.pdfHeader || c.header, key: c.key, width: c.pdfWidth || Math.min(28, Math.max(14, c.width || 10)) }; });
+    return { titulo: sec.titulo, columnas: cols, filas: sec.filas, etiqueta: ['registro', 'registros'], fuente: n > 12 ? 6 : n > 8 ? 7 : 8, mensajeVacio: 'Sin registros.' };
+  });
+  gpsPdfSimple_(titulo, subtitulo + ' · Generado el ' + new Date().toLocaleString('es-MX'), secs, archivo);
+}
+async function gpsPdfSimple_(titulo, subtitulo, secciones, archivo){
+  try{
+    const resp = await fetch('/export/pdf-simple', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: ACCESS_CODE, titulo: titulo, subtitulo: subtitulo, secciones: secciones, horizontal: true }) });
+    if(!resp.ok){ let m = 'No se pudo generar el PDF.'; try{ const e = await resp.json(); if(e && e.error) m = e.error; }catch(x){} alert(m); return; }
+    const url = URL.createObjectURL(await resp.blob());
+    const a = document.createElement('a'); a.href = url; a.download = (archivo || 'reporte') + '.pdf';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  } catch(e){ alert('No se pudo generar el PDF: ' + (e && e.message ? e.message : e)); }
 }
 
 // ---------- Recorridos ----------
@@ -28507,14 +28577,14 @@ function gpsPintarMapa_(viajes, inicial){
     if(ruta.length === 1){ GPS_MAPA.setCenter(ruta[0]); GPS_MAPA.setZoom(15); } else GPS_MAPA.fitBounds(bounds);
   });
 }
-function gpsExcelRec_(){
+function gpsExcelRec_(formato){
   var lista = gpsFiltrarRec_();
   if(!lista.length){ alert('No hay viajes para exportar.'); return; }
   var filas = lista.map(function(v){ return { equipo: v.equipoGps, unidad: v.codigoUnidad, salida: v.inicio, llegadaH: v.fin || '', dur: gpsHoras_(v.duracionSeg), km: v.km, lugar: v.llegada.replace(/^[,\s]+/, ''), parada: v.paradaSeg ? gpsHoras_(v.paradaSeg) : '', odo: v.odometro, coords: v.lat !== null ? v.lat + ', ' + v.lng : '', nota: v.sospechoso ? 'Sin señal / no se suma' : '' }; });
   var cols = [{header:'Unidad (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16}, {header:'Salida', key:'salida', width:19}, {header:'Llegada', key:'llegadaH', width:19}, {header:'Duración', key:'dur', width:12},
     {header:'Km', key:'km', width:8}, {header:'Llegó a', key:'lugar', width:50}, {header:'Se quedó', key:'parada', width:12}, {header:'Odómetro', key:'odo', width:12}, {header:'Coordenadas', key:'coords', width:24}, {header:'Nota', key:'nota', width:20}];
   var f = GPS_REC.filtro;
-  descargarComoExcel_('GPS - Recorridos ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), f.equipo || 'Todas las unidades', [{ titulo: 'Recorridos', columnas: cols, filas: filas, autoFiltro: true }], 'gps_recorridos_' + f.desde);
+  gpsDescargar_(formato, 'GPS - Recorridos ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), f.equipo || 'Todas las unidades', [{ titulo: 'Recorridos', columnas: cols, filas: filas, autoFiltro: true }], 'gps_recorridos_' + f.desde);
 }
 
 
@@ -28593,14 +28663,14 @@ function gpsPintarUso_(){
     b.addEventListener('click', function(){ var g = lista[Number(b.getAttribute('data-i'))]; gpsIrARecorrido_(g.equipoGps, g.primero.slice(0, 10), g.ultimo.slice(0, 10)); });
   });
 }
-function gpsExcelUso_(){
+function gpsExcelUso_(formato){
   var lista = gpsFiltrarUso_();
   if(!lista.length){ alert('No hay registros para exportar.'); return; }
   var filas = [];
   lista.forEach(function(g){ g.viajes.forEach(function(v){ filas.push({ equipo: g.equipoGps, unidad: g.codigoUnidad, noche: g.noche, salida: v.inicio, llegada: v.fin || '', km: v.km, lugar: v.llegada }); }); });
   var cols = [{header:'Unidad (PosiTrace)', key:'equipo', width:30}, {header:'Unidad en sistema', key:'unidad', width:16}, {header:'Noche', key:'noche', width:12}, {header:'Salida', key:'salida', width:19}, {header:'Llegada', key:'llegada', width:19}, {header:'Km', key:'km', width:8}, {header:'Llegó a', key:'lugar', width:60}];
   var f = GPS_USO.filtro;
-  descargarComoExcel_('GPS - Uso fuera de horario ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), 'Horario normal ' + GPS_USO.horario.inicio + ' a ' + GPS_USO.horario.fin, [{ titulo: 'Uso fuera de horario', columnas: cols, filas: filas, autoFiltro: true }], 'gps_uso_fuera_' + f.desde);
+  gpsDescargar_(formato, 'GPS - Uso fuera de horario ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), 'Horario normal ' + GPS_USO.horario.inicio + ' a ' + GPS_USO.horario.fin, [{ titulo: 'Uso fuera de horario', columnas: cols, filas: filas, autoFiltro: true }], 'gps_uso_fuera_' + f.desde);
 }
 function gpsPintarSalidas_(){
   var r = GPS_SAL; if(!r) return;
@@ -28632,7 +28702,7 @@ function gpsPintarSalidas_(){
     });
   });
 }
-function gpsExcelSalidas_(){
+function gpsExcelSalidas_(formato){
   var lista = gpsFiltrarSalidas_();
   if(!lista.length){ alert('No hay salidas para exportar.'); return; }
   var filas = lista.map(function(s){ return { equipo: s.equipoGps, unidad: s.codigoUnidad, zona: s.zona, salida: s.salida, regreso: s.regreso || 'No ha regresado', llego: s.regreso ? s.llegoA : '', tiempo: gpsMinutosTexto_(s.minutosFuera), km: s.km, lugares: s.lugares.join(' · '), fuera: s.fueraDeHorario ? 'Sí' : '' }; });
@@ -28640,7 +28710,7 @@ function gpsExcelSalidas_(){
     {header:'Llegó a', key:'llego', width:20}, {header:'Tiempo fuera', key:'tiempo', width:13}, {header:'Km', key:'km', width:8}, {header:'A dónde fue', key:'lugares', width:60}, {header:'Fuera de horario', key:'fuera', width:12}];
   var f = GPS_SAL.filtro;
   var secciones = [{ titulo: 'Salidas', columnas: cols, filas: filas, autoFiltro: true }];
-  descargarComoExcel_('GPS - Salidas de huerta ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), 'Horario normal ' + GPS_SAL.horario.inicio + ' a ' + GPS_SAL.horario.fin, secciones, 'gps_salidas_' + f.desde);
+  gpsDescargar_(formato, 'GPS - Salidas de huerta ' + f.desde + (f.hasta !== f.desde ? ' a ' + f.hasta : ''), 'Horario normal ' + GPS_SAL.horario.inicio + ' a ' + GPS_SAL.horario.fin, secciones, 'gps_salidas_' + f.desde);
 }
 
 // ----- Editor de límites -----
@@ -28784,13 +28854,15 @@ function gpsPintarJefes_(){
   var r = GPS_JEFES; if(!r) return;
   var puede = gpsPuede_();
   document.getElementById('gps-jefe-nuevo').style.display = puede ? '' : 'none';
-  document.getElementById('gps-jefes-tbody').innerHTML = r.jefes.map(function(j){
+  var filtro = gpsHayFiltroGen_();
+  document.getElementById('gps-jefes-tbody').innerHTML = r.jefes.filter(function(j){ return !filtro || j.unidades.some(gpsPasaGen_); }).map(function(j){
+    var uni = filtro ? j.unidades.filter(gpsPasaGen_) : j.unidades;
     var av = [j.avisoFuera ? '🌙 Fuera de horario' : '', j.avisoDiario ? '📋 Diario' : '', j.avisoFinde ? '🗓 Fin de semana' : ''].filter(Boolean).join('<br>');
     return '<tr' + (j.activo ? '' : ' class="gps-cero"') + '><td>' + escapeHtml(j.nombre) + (j.activo ? '' : ' <span class="gps-sosp">(pausado)</span>') + '</td>'
       + '<td>' + (j.chatId ? escapeHtml(j.chatNombre || j.chatId) : '<span style="color:var(--danger);">Sin Telegram</span>') + '</td><td style="font-size:12px;">' + (av || '—') + '</td>'
-      + '<td style="font-size:12px;">' + j.unidades.length + ' unidad(es)<br><span style="color:var(--text-dim);">' + escapeHtml(j.unidades.slice(0, 4).join(', ') + (j.unidades.length > 4 ? '…' : '')) + '</span></td>'
+      + '<td style="font-size:12px;">' + (filtro ? uni.length + ' de ' + j.unidades.length : j.unidades.length) + ' unidad(es)<br><span style="color:var(--text-dim);">' + escapeHtml(uni.slice(0, 4).join(', ') + (uni.length > 4 ? '…' : '')) + '</span></td>'
       + '<td style="white-space:nowrap;">' + (puede ? '<button class="export-btn gps-j-edit" data-id="' + j.id + '">Editar</button> <button class="export-btn gps-j-probar" data-id="' + j.id + '">Probar</button> <button class="export-btn gps-j-del" data-id="' + j.id + '">✕</button>' : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);">Todavía no hay jefes dados de alta.</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);">' + (filtro && r.jefes.length ? 'Ningún jefe tiene unidades de esa empresa o rango.' : 'Todavía no hay jefes dados de alta.') + '</td></tr>';
   var porId = function(id){ return r.jefes.filter(function(j){ return j.id === Number(id); })[0]; };
   document.querySelectorAll('.gps-j-edit').forEach(function(b){ b.addEventListener('click', function(){ gpsEditarJefe_(porId(b.getAttribute('data-id'))); }); });
   document.querySelectorAll('.gps-j-probar').forEach(function(b){ b.addEventListener('click', function(){
@@ -28822,10 +28894,10 @@ function gpsEditarJefe_(j){
 function gpsPintarUnidadesJefe_(){
   if(!GPS_JEFE_EDIT) return;
   var q = document.getElementById('gps-jefe-uni-buscar').value.trim().toLowerCase();
-  var lista = (GPS_EQUIPOS || []).filter(function(e){ return !q || (e.equipoGps + ' ' + (e.codigoUnidad || '') + ' ' + e.unidad).toLowerCase().indexOf(q) !== -1; });
+  var lista = (GPS_EQUIPOS || []).filter(function(e){ return (GPS_JEFE_EDIT.unidades.has(e.equipoGps) || gpsPasaGen_(e.equipoGps)) && (!q || (e.equipoGps + ' ' + (e.codigoUnidad || '') + ' ' + e.unidad).toLowerCase().indexOf(q) !== -1); });
   lista.sort(function(a, b){ return (GPS_JEFE_EDIT.unidades.has(b.equipoGps) ? 1 : 0) - (GPS_JEFE_EDIT.unidades.has(a.equipoGps) ? 1 : 0) || a.equipoGps.localeCompare(b.equipoGps, 'es'); });
   document.getElementById('gps-jefe-unidades').innerHTML = lista.map(function(e){
-    return '<label><input type="checkbox" class="gps-jefe-uni" value="' + escapeHtml(e.equipoGps) + '"' + (GPS_JEFE_EDIT.unidades.has(e.equipoGps) ? ' checked' : '') + '> ' + escapeHtml(e.equipoGps) + (e.codigoUnidad ? ' <span style="color:var(--text-dim);">(' + escapeHtml(e.codigoUnidad) + ')</span>' : '') + '</label>';
+    return '<label><input type="checkbox" class="gps-jefe-uni" value="' + escapeHtml(e.equipoGps) + '"' + (GPS_JEFE_EDIT.unidades.has(e.equipoGps) ? ' checked' : '') + '> ' + escapeHtml(e.equipoGps) + (e.codigoUnidad ? ' <span style="color:var(--text-dim);">(' + escapeHtml(e.codigoUnidad) + ')</span>' : '') + (gpsEmpresaTxt_(e.equipoGps) ? ' <span style="color:var(--text-dim);font-size:11px;">· ' + escapeHtml(gpsEmpresaTxt_(e.equipoGps)) + '</span>' : '') + '</label>';
   }).join('') || '<div style="color:var(--text-dim);font-size:12px;padding:6px 0;">' + (GPS_EQUIPOS && GPS_EQUIPOS.length ? 'Ninguna con esa búsqueda.' : 'Todavía no llegan unidades de PosiTrace.') + '</div>';
   document.getElementById('gps-jefe-cuenta').textContent = '(' + GPS_JEFE_EDIT.unidades.size + ' elegida(s))';
   document.querySelectorAll('.gps-jefe-uni').forEach(function(c){ c.addEventListener('change', function(){
@@ -28866,7 +28938,7 @@ function gpsCargarEquipos_(){
 }
 function gpsPintarEquipos_(){
   var tb = document.getElementById('gps-eq-tbody');
-  if(!GPS_EQUIPOS){ tb.innerHTML = '<tr><td colspan="4">Cargando...</td></tr>'; return; }
+  if(!GPS_EQUIPOS){ tb.innerHTML = '<tr><td colspan="6">Cargando...</td></tr>'; return; }
   var q = document.getElementById('gps-eq-buscar').value.trim().toLowerCase();
   var sin = document.getElementById('gps-eq-sin').checked;
   var puede = gpsPuede_();
@@ -28876,8 +28948,8 @@ function gpsPintarEquipos_(){
     return '<tr><td>' + escapeHtml(e.equipoGps) + '</td><td>'
       + (puede ? '<input type="text" list="gps-eq-codigos" class="gps-eq-input" data-eq="' + escapeHtml(e.equipoGps) + '" value="' + escapeHtml(e.codigoUnidad || '') + '" placeholder="Código de la unidad" style="width:150px;"> <span style="font-size:12px;color:var(--text-dim);">' + escapeHtml(e.unidad) + '</span>'
                : escapeHtml((e.codigoUnidad || '—') + (e.unidad ? ' · ' + e.unidad : '')))
-      + '</td><td' + (e.codigoUnidad ? '' : ' style="color:var(--danger);"') + '>' + liga + '</td><td>' + escapeHtml(gpsFechaHora_(e.ultimoViaje)) + '</td></tr>';
-  }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-dim);">' + (GPS_EQUIPOS.length ? 'Ninguna con ese filtro.' : 'Todavía no llegan informes de PosiTrace.') + '</td></tr>';
+      + '</td><td style="font-size:12px;">' + escapeHtml(gpsEmpresaTxt_(e.equipoGps) || '—') + '</td><td style="font-size:12px;">' + escapeHtml(gpsOperadorTxt_(e.equipoGps) || '—') + '</td><td' + (e.codigoUnidad ? '' : ' style="color:var(--danger);"') + '>' + liga + '</td><td>' + escapeHtml(gpsFechaHora_(e.ultimoViaje)) + '</td></tr>';
+  }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);">' + (GPS_EQUIPOS.length ? 'Ninguna con ese filtro.' : 'Todavía no llegan informes de PosiTrace.') + '</td></tr>';
   tb.querySelectorAll('.gps-eq-input').forEach(function(inp){
     inp.addEventListener('change', function(){
       var eq = inp.getAttribute('data-eq');
@@ -28900,16 +28972,19 @@ document.getElementById('gps-finde-hora').addEventListener('change', function(){
 document.getElementById('gps-finde-buscar').addEventListener('input', gpsPintarFinde_);
 document.getElementById('gps-finde-solo').addEventListener('change', gpsPintarFinde_);
 document.getElementById('gps-finde-excel').addEventListener('click', gpsExcelFinde_);
+document.getElementById('gps-finde-pdf').addEventListener('click', function(){ gpsExcelFinde_('pdf'); });
 document.getElementById('gps-rec-ver').addEventListener('click', gpsCargarRec_);
 ['gps-rec-desde', 'gps-rec-hasta', 'gps-rec-equipo'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsCargarRec_); });
 document.getElementById('gps-rec-buscar').addEventListener('input', gpsPintarRec_);
 document.getElementById('gps-rec-excel').addEventListener('click', gpsExcelRec_);
+document.getElementById('gps-rec-pdf').addEventListener('click', function(){ gpsExcelRec_('pdf'); });
 document.getElementById('gps-eq-buscar').addEventListener('input', gpsPintarEquipos_);
 document.getElementById('gps-eq-sin').addEventListener('change', gpsPintarEquipos_);
 ['gps-sal-desde', 'gps-sal-hasta'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsCargarSalidas_); });
 ['gps-sal-zona', 'gps-sal-fuera'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsPintarSalidas_); });
 document.getElementById('gps-sal-buscar').addEventListener('input', gpsPintarSalidas_);
 document.getElementById('gps-sal-excel').addEventListener('click', gpsExcelSalidas_);
+document.getElementById('gps-sal-pdf').addEventListener('click', function(){ gpsExcelSalidas_('pdf'); });
 document.getElementById('gps-sal-tarjetas').addEventListener('click', function(e){
   var t = e.target.closest('.seg-tarjeta'); if(!t) return;
   document.getElementById('gps-sal-fuera').checked = t.getAttribute('data-acc') === 'fuera';
@@ -28919,6 +28994,7 @@ document.getElementById('gps-sal-limites').addEventListener('click', gpsAbrirEdi
 ['gps-uso-desde', 'gps-uso-hasta', 'gps-uso-equipo'].forEach(function(id){ document.getElementById(id).addEventListener('change', gpsCargarUso_); });
 document.getElementById('gps-uso-buscar').addEventListener('input', gpsPintarUso_);
 document.getElementById('gps-uso-excel').addEventListener('click', gpsExcelUso_);
+document.getElementById('gps-uso-pdf').addEventListener('click', function(){ gpsExcelUso_('pdf'); });
 document.getElementById('gps-uso-hor-guardar').addEventListener('click', function(){
   gpsLlamar_('guardarHorarioGps', [{ inicio: document.getElementById('gps-uso-hor-inicio').value, fin: document.getElementById('gps-uso-hor-fin').value, domingo: document.getElementById('gps-uso-hor-domingo').checked }, 'uso'], function(r){
     if(!r || !r.success){ alert((r && r.error) || 'No se pudo guardar.'); return; }
@@ -28952,13 +29028,15 @@ function gpsPintarOperadoresAviso_(){
   ['gps-ley-operador', 'gps-ley-jefe'].forEach(function(id){ document.getElementById(id).disabled = !puede; });
   document.getElementById('gps-ley-guardar').style.display = puede ? '' : 'none';
   var ops = r.operadores || [];
-  document.getElementById('gps-ops-tbody').innerHTML = ops.map(function(o){
+  var filtroOp = gpsHayFiltroGen_();
+  document.getElementById('gps-ops-tbody').innerHTML = ops.filter(gpsPasaOperador_).map(function(o){
+    var uniO = filtroOp && o.unidades.length ? o.unidades.filter(gpsPasaGen_) : o.unidades;
     var gente = ops.filter(function(x){ return x.jefeId === o.id; });
-    return '<tr><td>' + escapeHtml(o.nombre) + '</td><td>' + (o.chatId ? escapeHtml(o.chatNombre || o.chatId) : '<span style="color:var(--danger);">Sin Telegram</span>') + '</td>'
+    return '<tr><td>' + escapeHtml(o.nombre) + (o.rango ? '<br><span style="font-size:11px;color:var(--text-dim);">' + escapeHtml(o.rango.charAt(0) + o.rango.slice(1).toLowerCase()) + '</span>' : '') + '</td><td>' + (o.chatId ? escapeHtml(o.chatNombre || o.chatId) : '<span style="color:var(--danger);">Sin Telegram</span>') + '</td>'
       + '<td>' + (o.jefeNombre ? escapeHtml(o.jefeNombre) + (o.jefeChat ? '' : ' <span style="color:var(--danger);font-size:11px;">(sin Telegram)</span>') : '—') + '</td>'
-      + '<td style="font-size:12px;">' + (o.unidades.length ? escapeHtml(o.unidades.join(', ')) : '<span style="color:var(--text-dim);">Sin unidades con GPS</span>') + '</td>'
+      + '<td style="font-size:12px;">' + (uniO.length ? escapeHtml(uniO.join(', ')) : '<span style="color:var(--text-dim);">Sin unidades con GPS</span>') + '</td>'
       + '<td style="white-space:nowrap;">' + (puede && o.chatId ? '<button class="export-btn gps-op-probar" data-id="' + o.id + '" data-rol="operador">Probar</button>' + (gente.length ? ' <button class="export-btn gps-op-probar" data-id="' + o.id + '" data-rol="jefe">Probar como jefe</button>' : '') : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);">Ningún operador tiene Telegram, jefe directo o unidades asignadas todavía (Catálogo → Operadores y Maquinaria → Operador asignado).</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);">' + (filtroOp && ops.length ? 'Ningún operador con esa empresa o rango.' : 'Ningún operador tiene Telegram, jefe directo o unidades asignadas todavía (Catálogo → Operadores y Maquinaria → Operador asignado).') + '</td></tr>';
   document.querySelectorAll('.gps-op-probar').forEach(function(b){ b.addEventListener('click', function(){
     b.disabled = true;
     gpsLlamar_('probarAvisoOperadorGps', [Number(b.getAttribute('data-id')), b.getAttribute('data-rol')], function(x){ b.disabled = false; alert(x && x.success ? 'Listo: le llegó el mensaje de prueba con la leyenda.' : ((x && x.error) || 'No se pudo enviar.')); }, function(m){ b.disabled = false; alert(m); });

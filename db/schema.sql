@@ -2861,6 +2861,17 @@ DEALLOCATE PREPARE stmt_alter;
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'operadores' AND column_name = 'rango');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE operadores ADD COLUMN rango VARCHAR(30) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+-- Dic-2026 (Carlos): catálogo editable de rangos (jerarquía) en Catálogo → Rangos.
+-- orden: 1 = el más alto. Se siembra con los 4 de antes solo si está vacío.
+CREATE TABLE IF NOT EXISTS rangos_operador (
+  id     INT AUTO_INCREMENT PRIMARY KEY,
+  nombre VARCHAR(30) NOT NULL,
+  orden  INT NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_rango_nombre (nombre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT INTO rangos_operador (nombre, orden)
+  SELECT x.nombre, x.orden FROM (SELECT 'GERENTE' AS nombre, 1 AS orden UNION ALL SELECT 'JEFE', 2 UNION ALL SELECT 'SUPERVISOR', 3 UNION ALL SELECT 'OPERADOR', 4) x
+  WHERE NOT EXISTS (SELECT 1 FROM rangos_operador);
 
 -- Dic-2026 (Carlos): avisos de GPS por Telegram al operador de la unidad y a su
 -- jefe directo (otro operador del catálogo), con la leyenda que pongan en GPS → Avisos.

@@ -10106,7 +10106,59 @@ async function eliminarTipoUnidad(code, nombreUsuario, id) { return catalogoTipo
 // tienen su propia implementación en vez de usar fabricaCatalogoSimple_
 // (mismo patrón que Huertas con empresa/proveedor; eliminar sí la sigue
 // usando, no cambia).
-const RANGOS_OPERADOR_ = ['GERENTE', 'JEFE', 'SUPERVISOR', 'OPERADOR'];
+// Dic-2026: los rangos (jerarquía) ya no son fijos: catálogo rangos_operador
+// (Catálogo → Rangos), ordenados del más alto (orden 1) al más bajo.
+async function leerRangosOperador_() {
+  const [r] = await pool.query('SELECT id, nombre, orden FROM rangos_operador ORDER BY orden, nombre');
+  return r;
+}
+// Deja los niveles 1..n sin huecos; el que se acaba de guardar gana el empate
+// (ponerle "nivel 1" lo deja arriba y recorre a los demás).
+async function renumerarRangos_(idPrimero) {
+  const [r] = await pool.query('SELECT id FROM rangos_operador ORDER BY orden, (id = ?) DESC, nombre', [Number(idPrimero) || 0]);
+  for (let i = 0; i < r.length; i++) await pool.query('UPDATE rangos_operador SET orden = ? WHERE id = ?', [i + 1, r[i].id]);
+}
+async function getRangosOperador(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
+  const [uso] = await pool.query("SELECT rango, COUNT(*) n FROM operadores WHERE rango IS NOT NULL AND rango <> '' GROUP BY rango");
+  return (await leerRangosOperador_()).map((r) => ({ Id: r.id, Nombre: r.nombre, Orden: r.orden, Operadores: Number((uso.find((u) => u.rango === r.nombre) || {}).n || 0) }));
+}
+async function guardarRangoOperador(code, nombreUsuario, id, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'capturar');
+  data = data || {};
+  const nombre = String(data.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 30);
+  if (!nombre) return { success: false, error: 'Escribe el nombre del rango.' };
+  let orden = Math.round(Number(data.orden));
+  id = Number(id) || 0;
+  const [[dup]] = await pool.query('SELECT id FROM rangos_operador WHERE nombre = ? AND id <> ?', [nombre, id]);
+  if (dup) return { success: false, error: 'Ya existe un rango con ese nombre.' };
+  if (!(orden > 0)) { const [[m]] = await pool.query('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM rangos_operador'); orden = id ? 0 : m.o; }
+  if (id) {
+    const [[ant]] = await pool.query('SELECT nombre, orden FROM rangos_operador WHERE id = ?', [id]);
+    if (!ant) return { success: false, error: 'No existe ese rango.' };
+    await pool.query('UPDATE rangos_operador SET nombre = ?, orden = ? WHERE id = ?', [nombre, orden || ant.orden, id]);
+    // Renombrar: los operadores que lo tenían se quedan con el nombre nuevo.
+    if (ant.nombre !== nombre) await pool.query('UPDATE operadores SET rango = ? WHERE rango = ?', [nombre, ant.nombre]);
+    await renumerarRangos_(id);
+    await registrarAuditoria_('rangos_operador', id, 'editar', nombreUsuario, ant.nombre + (ant.nombre !== nombre ? ' → ' + nombre : '') + ' (nivel ' + (orden || ant.orden) + ')');
+    return { success: true, id };
+  }
+  const [r] = await pool.query('INSERT INTO rangos_operador (nombre, orden) VALUES (?, ?)', [nombre, orden]);
+  await renumerarRangos_(r.insertId);
+  await registrarAuditoria_('rangos_operador', r.insertId, 'crear', nombreUsuario, nombre + ' (nivel ' + orden + ')');
+  return { success: true, id: r.insertId };
+}
+async function eliminarRangoOperador(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'capturar');
+  const [[r]] = await pool.query('SELECT nombre FROM rangos_operador WHERE id = ?', [Number(id)]);
+  if (!r) return { success: false, error: 'No existe ese rango.' };
+  const [[u]] = await pool.query('SELECT COUNT(*) n FROM operadores WHERE rango = ?', [r.nombre]);
+  if (u.n) return { success: false, error: 'Lo tienen ' + u.n + ' operador(es). Cámbiales el rango primero (Catálogo → Operadores).' };
+  await pool.query('DELETE FROM rangos_operador WHERE id = ?', [Number(id)]);
+  await renumerarRangos_(0);
+  await registrarAuditoria_('rangos_operador', id, 'eliminar', nombreUsuario, r.nombre);
+  return { success: true };
+}
 async function getOperadoresCatalogo(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
   const [rows] = await pool.query(
@@ -10133,7 +10185,8 @@ async function guardarOperador(code, nombreUsuario, id, data) {
       data.flotilla && flotillasValidas.indexOf(String(data.flotilla).toUpperCase()) !== -1
         ? String(data.flotilla).toUpperCase()
         : null;
-    const rango = RANGOS_OPERADOR_.indexOf(String(data.rango || '').toUpperCase()) !== -1 ? String(data.rango).toUpperCase() : null;
+    const rangoPedido = String(data.rango || '').trim().toUpperCase();
+    const rango = rangoPedido && (await leerRangosOperador_()).some((r) => r.nombre === rangoPedido) ? rangoPedido : null;
     // Dic-2026: Telegram y jefe directo (avisos de GPS). Solo si vienen en data.
     const conAvisos = Object.prototype.hasOwnProperty.call(data, 'telegramChatId') || Object.prototype.hasOwnProperty.call(data, 'jefeDirectoId');
     const chatId = String(data.telegramChatId || '').trim();
@@ -14900,6 +14953,7 @@ module.exports = {
   getRecursosParaAvanceHuerta,
   asignarActividadCatalogoACuadros,
   getDepartamentosCatalogo,
+  getRangosOperador, guardarRangoOperador, eliminarRangoOperador,
   guardarDepartamento,
   eliminarDepartamento,
   getOperadoresCatalogo,
@@ -15059,7 +15113,7 @@ async function getGpsEquipos(code, nombreUsuario) {
     success: true,
     // Dic-2026: filtros de GPS por empresa y por rango del operador asignado.
     empresas: empresas.map((e) => ({ id: e.id, nombre: e.nombre })),
-    rangos: RANGOS_OPERADOR_,
+    rangos: (await leerRangosOperador_()).map((r) => r.nombre),
     asignacion: rows.map((r) => ({ equipoGps: r.equipo_gps, empresaId: r.empresa_id || null, empresa: r.empresa || '', operador: r.operador_asignado || '', rango: r.rango || '' })),
     unidades: unidades.map((u) => ({ codigo: u.codigo_unidad, unidad: u.unidad || '' })),
     equipos: rows.map((r) => ({ equipoGps: r.equipo_gps, codigoUnidad: r.codigo_unidad, ligado: r.ligado, ultimoViaje: r.ultimo_viaje, unidad: r.unidad || '', tipo: r.tipo_unidad || '', numeroAf: positrace.numeroAf_(r.equipo_gps) })),
@@ -15406,13 +15460,13 @@ async function leerJefesGps_(soloActivos) {
 // con una leyenda que pongamos nosotros". Operador de la unidad = Maquinaria →
 // "Operador asignado"; su jefe directo, Telegram = Catálogo → Operadores.
 async function leerOperadoresAvisoGps_() {
-  const [ops] = await pool.query('SELECT id, nombre, telegram_chat_id, telegram_chat_nombre, jefe_directo_id FROM operadores ORDER BY nombre');
+  const [ops] = await pool.query('SELECT id, nombre, rango, telegram_chat_id, telegram_chat_nombre, jefe_directo_id FROM operadores ORDER BY nombre');
   const [uni] = await pool.query(`SELECT e.equipo_gps, m.operador_asignado FROM gps_equipos e JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad
      WHERE m.operador_asignado IS NOT NULL AND m.operador_asignado <> ''`);
   const norm = (t) => String(t || '').trim().toUpperCase();
   const porId = {};
   const lista = ops.map((o) => {
-    const x = { id: o.id, nombre: o.nombre, chatId: o.telegram_chat_id || '', chatNombre: o.telegram_chat_nombre || '', jefeId: o.jefe_directo_id || null,
+    const x = { id: o.id, nombre: o.nombre, rango: o.rango || '', chatId: o.telegram_chat_id || '', chatNombre: o.telegram_chat_nombre || '', jefeId: o.jefe_directo_id || null,
       unidades: uni.filter((u) => norm(u.operador_asignado) === norm(o.nombre)).map((u) => u.equipo_gps).sort() };
     porId[o.id] = x; return x;
   });

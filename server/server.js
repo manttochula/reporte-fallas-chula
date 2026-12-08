@@ -237,14 +237,14 @@ app.post('/export/pdf', async (req, res) => {
 // foto y piezas).
 app.post('/export/pdf-simple', async (req, res) => {
   try {
-    const { code, titulo, subtitulo, secciones } = req.body || {};
+    const { code, titulo, subtitulo, secciones, horizontal } = req.body || {};
     if (code !== TALLER_ACCESS_CODE) {
       return res.status(401).json({ error: 'Clave de acceso incorrecta.' });
     }
     if (!Array.isArray(secciones) || secciones.length === 0) {
       return res.status(400).json({ error: 'No hay datos para exportar.' });
     }
-    const buffer = await construirPdfReporteSimple({ titulo, subtitulo, secciones });
+    const buffer = await construirPdfReporteSimple({ titulo, subtitulo, secciones, horizontal: !!horizontal });
     const nombreArchivo = (titulo || 'reporte')
       .toString()
       .normalize('NFD').replace(/[̀-ͯ]/g, '')

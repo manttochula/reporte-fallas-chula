@@ -272,30 +272,38 @@ function anchosColumnas_(columnas, anchoUtil) {
   return columnas.map((c) => ((Number(c.width) || 10) / pesoTotal) * anchoUtil);
 }
 
-function dibujarEncabezadoTabla_(doc, columnas, anchos, xInicio) {
-  asegurarEspacio_(doc, ALTO_FILA_MIN + 4);
+// Dic-2026: el encabezado puede ocupar varias líneas (reportes con muchas
+// columnas, p. ej. GPS) en lugar de cortarse.
+function dibujarEncabezadoTabla_(doc, columnas, anchos, xInicio, fuente) {
+  const fz = Math.min(7.5, fuente || 8);
+  const alto = Math.max(ALTO_FILA_MIN, Math.max.apply(null, columnas.map((col, i) => doc.font('Helvetica-Bold').fontSize(fz).heightOfString(col.header || '', { width: anchos[i] - PAD_CELDA * 2 }))) + PAD_CELDA + 1);
+  asegurarEspacio_(doc, alto + ALTO_FILA_MIN + 4);
   const y = doc.y;
   let x = xInicio;
   columnas.forEach((col, i) => {
     doc
-      .font('Helvetica-Bold').fontSize(7.5).fillColor(COLOR_TEXTO_SUAVE)
-      .text(col.header || '', x + PAD_CELDA, y + 2, { width: anchos[i] - PAD_CELDA * 2, lineBreak: false });
+      .font('Helvetica-Bold').fontSize(fz).fillColor(COLOR_TEXTO_SUAVE)
+      .text(col.header || '', x + PAD_CELDA, y + 2, { width: anchos[i] - PAD_CELDA * 2 });
     x += anchos[i];
   });
-  doc.y = y + ALTO_FILA_MIN;
+  doc.y = y + alto;
   doc.x = xInicio;
   doc.moveTo(xInicio, doc.y).lineTo(xInicio + anchos.reduce((s, a) => s + a, 0), doc.y).strokeColor(COLOR_BORDE).lineWidth(0.75).stroke();
   doc.moveDown(0.1);
 }
 
-function dibujarFilaTabla_(doc, columnas, anchos, xInicio, fila, esPar) {
+function dibujarFilaTabla_(doc, columnas, anchos, xInicio, fila, esPar, fuente) {
+  fuente = fuente || 8;
   // Alto real de la fila: el máximo que necesite cualquier columna al
   // envolver su texto con el ancho que le toca (normalmente la columna de
   // descripción es la que manda).
-  const alturas = columnas.map((col, i) => doc.font('Helvetica').fontSize(8).heightOfString(formatearValor_(fila[col.key]), { width: anchos[i] - PAD_CELDA * 2 }));
+  const alturas = columnas.map((col, i) => doc.font('Helvetica').fontSize(fuente).heightOfString(formatearValor_(fila[col.key]), { width: anchos[i] - PAD_CELDA * 2 }));
   const altoFila = Math.max(ALTO_FILA_MIN, Math.max.apply(null, alturas) + PAD_CELDA);
 
+  const pagAntes = doc.bufferedPageRange().count;
   asegurarEspacio_(doc, altoFila + 2);
+  // En una página nueva se repite el encabezado de la tabla.
+  if (doc.bufferedPageRange().count !== pagAntes) dibujarEncabezadoTabla_(doc, columnas, anchos, xInicio, fuente);
   const y = doc.y;
   const anchoTotal = anchos.reduce((s, a) => s + a, 0);
   if (esPar) {
@@ -304,7 +312,7 @@ function dibujarFilaTabla_(doc, columnas, anchos, xInicio, fila, esPar) {
   let x = xInicio;
   columnas.forEach((col, i) => {
     doc
-      .font('Helvetica').fontSize(8).fillColor(COLOR_TEXTO)
+      .font('Helvetica').fontSize(fuente).fillColor(COLOR_TEXTO)
       .text(formatearValor_(fila[col.key]), x + PAD_CELDA, y + 2, { width: anchos[i] - PAD_CELDA * 2 });
     x += anchos[i];
   });
@@ -326,7 +334,7 @@ function dibujarSeccion_(doc, seccion) {
     .text(seccion.titulo || '', MARGEN + 8, yBarra + 3, { width: anchoUtil - 90, lineBreak: false });
   doc
     .fillColor('#FFFFFF').font('Helvetica').fontSize(8)
-    .text(totalFilas + (totalFilas === 1 ? ' pendiente' : ' pendientes'), MARGEN, yBarra + 3.5, { width: anchoUtil - 8, align: 'right', lineBreak: false });
+    .text(totalFilas + ' ' + ((seccion.etiqueta || ['pendiente', 'pendientes'])[totalFilas === 1 ? 0 : 1]), MARGEN, yBarra + 3.5, { width: anchoUtil - 8, align: 'right', lineBreak: false });
   doc.x = MARGEN;
   doc.y = yBarra + ALTO_BARRA_SECCION + 5;
   doc.fillColor(COLOR_TEXTO);
@@ -341,17 +349,18 @@ function dibujarSeccion_(doc, seccion) {
     return;
   }
 
-  dibujarEncabezadoTabla_(doc, columnas, anchos, MARGEN);
+  dibujarEncabezadoTabla_(doc, columnas, anchos, MARGEN, seccion.fuente);
   seccion.filas.forEach((fila, idx) => {
-    dibujarFilaTabla_(doc, columnas, anchos, MARGEN, fila, idx % 2 === 1);
+    dibujarFilaTabla_(doc, columnas, anchos, MARGEN, fila, idx % 2 === 1, seccion.fuente);
   });
   doc.moveDown(0.3);
 }
 
-async function construirPdfReporteSimple({ titulo, subtitulo, secciones }) {
+// horizontal: hoja acostada (dic-2026, reportes de GPS con muchas columnas).
+async function construirPdfReporteSimple({ titulo, subtitulo, secciones, horizontal }) {
   return new Promise((resolve, reject) => {
     try {
-      const doc = new PDFDocument({ size: 'letter', margin: MARGEN, bufferPages: true });
+      const doc = new PDFDocument({ size: 'letter', layout: horizontal ? 'landscape' : 'portrait', margin: MARGEN, bufferPages: true });
       const chunks = [];
       doc.on('data', (chunk) => chunks.push(chunk));
       doc.on('end', () => resolve(Buffer.concat(chunks)));

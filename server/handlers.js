@@ -10141,6 +10141,68 @@ async function guardarRangoOperador(code, nombreUsuario, id, data) {
   await registrarAuditoria_('rangos_operador', r.insertId, 'crear', nombreUsuario, nombre + ' (nivel ' + orden + ')');
   return { success: true, id: r.insertId };
 }
+// Dic-2026 (Carlos): "Exportame el listado de operadores para agregarles el rango".
+// Excel con un desplegable de rangos (hoja "Rangos"); se llena y se vuelve a subir
+// con importarRangosOperadores. Rango vacío = no se cambia.
+async function exportarOperadoresRangos(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
+  const [ops] = await pool.query('SELECT o.id, o.nombre, o.rango, j.nombre AS jefe FROM operadores o LEFT JOIN operadores j ON j.id = o.jefe_directo_id ORDER BY o.nombre');
+  const [uni] = await pool.query("SELECT UPPER(TRIM(operador_asignado)) op, GROUP_CONCAT(codigo_unidad ORDER BY codigo_unidad SEPARATOR ', ') u FROM maquinaria WHERE operador_asignado IS NOT NULL AND operador_asignado <> '' AND baja_fecha IS NULL GROUP BY UPPER(TRIM(operador_asignado))");
+  const rangos = await leerRangosOperador_();
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Operadores', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [{ header: 'Id', key: 'id', width: 7 }, { header: 'Operador', key: 'nombre', width: 38 }, { header: 'Rango', key: 'rango', width: 18 },
+    { header: 'Jefe directo', key: 'jefe', width: 30 }, { header: 'Unidades asignadas', key: 'unidades', width: 40 }];
+  ops.forEach((o) => ws.addRow({ id: o.id, nombre: o.nombre, rango: o.rango || '', jefe: o.jefe || '', unidades: (uni.find((u) => u.op === String(o.nombre).trim().toUpperCase()) || {}).u || '' }));
+  ws.getRow(1).eachCell((c) => { c.font = { bold: true, color: { argb: 'FF1C1E1F' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8871E' } }; });
+  const wr = wb.addWorksheet('Rangos');
+  wr.columns = [{ header: 'Rango', key: 'n', width: 20 }, { header: 'Nivel', key: 'o', width: 8 }];
+  rangos.forEach((r) => wr.addRow({ n: r.nombre, o: r.orden }));
+  wr.getRow(1).font = { bold: true };
+  if (rangos.length) for (let i = 2; i <= ops.length + 1; i++) {
+    ws.getCell(i, 3).dataValidation = { type: 'list', allowBlank: true, formulae: ['Rangos!$A$2:$A$' + (rangos.length + 1)], showErrorMessage: true, errorTitle: 'Rango', error: 'Elige un rango de la lista (Catálogo → Rangos).' };
+  }
+  ws.getCell('G1').value = 'Llena la columna Rango con la lista y sube este archivo en Catálogo → Operadores → "Importar rangos". Vacío = no se cambia.';
+  ws.getCell('G1').font = { italic: true, color: { argb: 'FF6B6B6B' } };
+  return { success: true, archivoBase64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64'), operadores: ops.length };
+}
+async function importarRangosOperadores(code, nombreUsuario, archivoDataUrl) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'capturar');
+  const m = /^data:[^;]*;base64,(.+)$/.exec(String(archivoDataUrl || ''));
+  if (!m) return { success: false, error: 'Sube el Excel (.xlsx) que exportaste.' };
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(Buffer.from(m[1], 'base64')); } catch (e) { return { success: false, error: 'No se pudo leer el archivo: debe ser Excel (.xlsx).' }; }
+  const ws = wb.getWorksheet('Operadores') || wb.worksheets[0];
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  let filaEnc = 0, cId = 0, cNom = 0, cRan = 0;
+  for (let f = 1; f <= Math.min(5, ws.rowCount) && !filaEnc; f++) {
+    ws.getRow(f).eachCell((c, i) => { const t = norm(c.text); if (t === 'ID') cId = i; if (t === 'OPERADOR' || t === 'NOMBRE') cNom = i; if (t === 'RANGO') cRan = i; });
+    if (cNom && cRan) filaEnc = f; else { cId = cNom = cRan = 0; }
+  }
+  if (!filaEnc) return { success: false, error: 'No encontré las columnas "Operador" y "Rango" en el archivo.' };
+  const [ops] = await pool.query('SELECT id, nombre, rango FROM operadores');
+  const rangos = await leerRangosOperador_();
+  const porRango = {}; rangos.forEach((r) => { porRango[norm(r.nombre)] = r.nombre; });
+  let actualizados = 0, sinCambio = 0; const errores = [];
+  for (let f = filaEnc + 1; f <= ws.rowCount; f++) {
+    const row = ws.getRow(f);
+    const nombre = String(row.getCell(cNom).text || '').trim();
+    const rangoTxt = norm(row.getCell(cRan).text);
+    if (!nombre || !rangoTxt) continue;
+    const id = cId ? Number(row.getCell(cId).text) : 0;
+    const op = (id && ops.find((o) => o.id === id)) || ops.find((o) => norm(o.nombre) === norm(nombre));
+    if (!op) { errores.push('Fila ' + f + ': no existe el operador "' + nombre + '".'); continue; }
+    const rango = rangoTxt === 'SIN RANGO' ? null : porRango[rangoTxt];
+    if (rango === undefined) { errores.push('Fila ' + f + ' (' + op.nombre + '): el rango "' + row.getCell(cRan).text + '" no está en Catálogo → Rangos.'); continue; }
+    if ((op.rango || null) === rango) { sinCambio++; continue; }
+    await pool.query('UPDATE operadores SET rango = ? WHERE id = ?', [rango, op.id]);
+    op.rango = rango; actualizados++;
+  }
+  if (actualizados) await registrarAuditoria_('operadores', 0, 'importar_rangos', nombreUsuario, actualizados + ' operador(es) con rango desde Excel');
+  return { success: true, actualizados, sinCambio, errores };
+}
 async function eliminarRangoOperador(code, nombreUsuario, id) {
   await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'capturar');
   const [[r]] = await pool.query('SELECT nombre FROM rangos_operador WHERE id = ?', [Number(id)]);
@@ -14945,7 +15007,7 @@ module.exports = {
   getRecursosParaAvanceHuerta,
   asignarActividadCatalogoACuadros,
   getDepartamentosCatalogo,
-  getRangosOperador, guardarRangoOperador, eliminarRangoOperador,
+  getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,
   getOperadoresCatalogo,

@@ -3238,7 +3238,7 @@
           <ul class="cat-catalogo-lista" id="cat-catalogo-lista-cuentascontables"><li class="cat-catalogo-vacio">Cargando...</li></ul>
         </div>
         <div class="cat-catalogo-card" data-catalogo="operadores">
-          <div class="cat-catalogo-card-head"><span>Operadores</span><button type="button" class="export-btn cat-catalogo-add" data-catalogo="operadores">+ Agregar</button></div>
+          <div class="cat-catalogo-card-head"><span>Operadores</span><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;"><button type="button" class="export-btn cat-catalogo-add" id="op-rangos-exportar" title="Excel con todos los operadores para llenarles el rango">⬇ Excel</button><button type="button" class="export-btn cat-catalogo-add" id="op-rangos-importar" title="Sube el Excel con la columna Rango llena">⬆ Importar rangos</button><input type="file" id="op-rangos-archivo" accept=".xlsx" style="display:none;"><button type="button" class="export-btn cat-catalogo-add" data-catalogo="operadores">+ Agregar</button></span></div>
           <ul class="cat-catalogo-lista" id="cat-catalogo-lista-operadores"><li class="cat-catalogo-vacio">Cargando...</li></ul>
         </div>
         <div class="cat-catalogo-card" data-catalogo="rangos">
@@ -23889,6 +23889,36 @@ function poblarSelectRangosOperador_(actual){
   sel.innerHTML = '<option value="">Sin rango</option>' + lista.map(function(n){ return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n.charAt(0) + n.slice(1).toLowerCase()) + '</option>'; }).join('');
   sel.value = antes;
 }
+// Dic-2026: exportar operadores a Excel para llenarles el rango e importarlo de vuelta.
+document.getElementById('op-rangos-exportar').addEventListener('click', function(){
+  const b = this; b.disabled = true;
+  google.script.run.withSuccessHandler(function(r){
+    b.disabled = false;
+    if(!r || !r.success){ alert((r && r.error) || 'No se pudo exportar.'); return; }
+    const bin = atob(r.archivoBase64), arr = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([arr], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'operadores_rangos.xlsx';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  }).withFailureHandler(function(e){ b.disabled = false; alert((e && e.message) || 'No se pudo exportar.'); })
+    .exportarOperadoresRangos(ACCESS_CODE, PANEL_USUARIO);
+});
+document.getElementById('op-rangos-importar').addEventListener('click', function(){ document.getElementById('op-rangos-archivo').click(); });
+document.getElementById('op-rangos-archivo').addEventListener('change', function(){
+  const inp = this, f = inp.files && inp.files[0]; if(!f) return;
+  const b = document.getElementById('op-rangos-importar'); b.disabled = true; b.textContent = 'Importando...';
+  const rd = new FileReader();
+  rd.onload = function(){
+    google.script.run.withSuccessHandler(function(r){
+      b.disabled = false; b.textContent = '⬆ Importar rangos'; inp.value = '';
+      if(!r || !r.success){ alert((r && r.error) || 'No se pudo importar.'); return; }
+      alert('Listo: ' + r.actualizados + ' operador(es) con rango actualizado' + (r.sinCambio ? ', ' + r.sinCambio + ' ya lo tenían' : '') + '.' + (r.errores.length ? '\n\nNo se aplicaron:\n' + r.errores.slice(0, 15).join('\n') + (r.errores.length > 15 ? '\n… y ' + (r.errores.length - 15) + ' más' : '') : ''));
+      cargarOperadoresCatalogo(); cargarCatalogoSimple('rangos');
+    }).withFailureHandler(function(e){ b.disabled = false; b.textContent = '⬆ Importar rangos'; inp.value = ''; alert((e && e.message) || 'No se pudo importar.'); })
+      .importarRangosOperadores(ACCESS_CODE, PANEL_USUARIO, rd.result);
+  };
+  rd.readAsDataURL(f);
+});
 function datosCatalogoSimple(key){
   if(key === 'marcas') return ALL_MARCAS || [];
   if(key === 'modelos') return ALL_MODELOS || [];

@@ -10107,16 +10107,11 @@ async function eliminarTipoUnidad(code, nombreUsuario, id) { return catalogoTipo
 // (mismo patrón que Huertas con empresa/proveedor; eliminar sí la sigue
 // usando, no cambia).
 // Dic-2026: los rangos (jerarquía) ya no son fijos: catálogo rangos_operador
-// (Catálogo → Rangos), ordenados del más alto (orden 1) al más bajo.
+// (Catálogo → Rangos), ordenados del más alto (orden 1) al más bajo. Varios
+// puestos pueden tener el mismo nivel (p. ej. Supervisor e Ingeniero).
 async function leerRangosOperador_() {
   const [r] = await pool.query('SELECT id, nombre, orden FROM rangos_operador ORDER BY orden, nombre');
   return r;
-}
-// Deja los niveles 1..n sin huecos; el que se acaba de guardar gana el empate
-// (ponerle "nivel 1" lo deja arriba y recorre a los demás).
-async function renumerarRangos_(idPrimero) {
-  const [r] = await pool.query('SELECT id FROM rangos_operador ORDER BY orden, (id = ?) DESC, nombre', [Number(idPrimero) || 0]);
-  for (let i = 0; i < r.length; i++) await pool.query('UPDATE rangos_operador SET orden = ? WHERE id = ?', [i + 1, r[i].id]);
 }
 async function getRangosOperador(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_OPERATIVO_, 'visualizar');
@@ -10139,12 +10134,10 @@ async function guardarRangoOperador(code, nombreUsuario, id, data) {
     await pool.query('UPDATE rangos_operador SET nombre = ?, orden = ? WHERE id = ?', [nombre, orden || ant.orden, id]);
     // Renombrar: los operadores que lo tenían se quedan con el nombre nuevo.
     if (ant.nombre !== nombre) await pool.query('UPDATE operadores SET rango = ? WHERE rango = ?', [nombre, ant.nombre]);
-    await renumerarRangos_(id);
     await registrarAuditoria_('rangos_operador', id, 'editar', nombreUsuario, ant.nombre + (ant.nombre !== nombre ? ' → ' + nombre : '') + ' (nivel ' + (orden || ant.orden) + ')');
     return { success: true, id };
   }
   const [r] = await pool.query('INSERT INTO rangos_operador (nombre, orden) VALUES (?, ?)', [nombre, orden]);
-  await renumerarRangos_(r.insertId);
   await registrarAuditoria_('rangos_operador', r.insertId, 'crear', nombreUsuario, nombre + ' (nivel ' + orden + ')');
   return { success: true, id: r.insertId };
 }
@@ -10155,7 +10148,6 @@ async function eliminarRangoOperador(code, nombreUsuario, id) {
   const [[u]] = await pool.query('SELECT COUNT(*) n FROM operadores WHERE rango = ?', [r.nombre]);
   if (u.n) return { success: false, error: 'Lo tienen ' + u.n + ' operador(es). Cámbiales el rango primero (Catálogo → Operadores).' };
   await pool.query('DELETE FROM rangos_operador WHERE id = ?', [Number(id)]);
-  await renumerarRangos_(0);
   await registrarAuditoria_('rangos_operador', id, 'eliminar', nombreUsuario, r.nombre);
   return { success: true };
 }

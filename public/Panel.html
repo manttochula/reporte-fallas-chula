@@ -28489,7 +28489,15 @@ function gpsTextoFiltros_(){
   });
   return txt.join(' · ');
 }
+// Dic-2026 (Carlos): columnas que NO van en los reportes de GPS (Excel y PDF).
+// En el fin de semana tampoco van los lugares; en Recorridos/Salidas/Uso el
+// lugar al que llegó sí se queda (es lo principal de esos reportes).
+var GPS_COLS_OCULTAS = ['unidad', 'empresa', 'rango', 'viajes', 'primero', 'ultimo'];
 function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo){
+  secciones = secciones.map(function(sec){
+    var ocultas = GPS_COLS_OCULTAS.concat(sec.titulo === 'Fin de semana' ? ['lugares'] : []);
+    return Object.assign({}, sec, { columnas: sec.columnas.filter(function(c){ return ocultas.indexOf(c.key) === -1; }) });
+  });
   var fil = gpsTextoFiltros_();
   subtitulo = subtitulo + (fil ? ' · ' + fil : '');
   if(formato !== 'pdf'){ descargarComoExcel_(titulo, subtitulo, secciones, archivo); return; }

@@ -478,7 +478,7 @@
      encabezado no se queda pegado. Por eso aquí SÍ se les da una altura
      máxima con scroll vertical propio — el resto de las tablas del Panel
      (Diesel, Movimientos, Maquinaria, etc.) siguen sin este límite. */
-  .ord-tabla-sticky-scope .table-wrap, #ord-soldadura-wrap .table-wrap, #ord-automotriz-wrap .table-wrap, #ord-llantas-wrap .table-wrap, #ord-terceros-wrap .table-wrap{
+  .ord-tabla-sticky-scope .table-wrap, #ord-soldadura-wrap .table-wrap, #ord-automotriz-wrap .table-wrap, #ord-llantas-wrap .table-wrap, #ord-terceros-wrap .table-wrap, #ord-agencia-wrap .table-wrap{
     max-height: 62vh; overflow-y: auto;
   }
   .table-scroll-hint{
@@ -804,10 +804,10 @@
      y el título+resumen de Soldadura (.ord-soldadura-sticky-head) son fijos
      aparte, pegados a la PÁGINA (ver esas clases), ya que viven fuera de
      .table-wrap. */
-  #ord-table thead th, #ord-table-soldadura thead th, #ord-table-automotriz thead th, #ord-table-llantas thead th, #ord-table-terceros thead th{
+  #ord-table thead th, #ord-table-soldadura thead th, #ord-table-automotriz thead th, #ord-table-llantas thead th, #ord-table-terceros thead th, #ord-table-agencia thead th{
     position: sticky; top: 0; z-index: 20 !important; background: var(--panel);
   }
-  .ord-soldadura-sticky-head, .ord-automotriz-sticky-head, .ord-llantas-sticky-head, .ord-terceros-sticky-head{
+  .ord-soldadura-sticky-head, .ord-automotriz-sticky-head, .ord-llantas-sticky-head, .ord-terceros-sticky-head, .ord-agencia-sticky-head{
     position: sticky; top: 0; z-index: 30; background: var(--panel);
     padding-top: 2px;
   }
@@ -2231,6 +2231,102 @@
           </table>
         </div>
       </div>
+
+      <div class="dz-resumen" id="ord-agencia-wrap">
+        <div class="ord-agencia-sticky-head ord-sticky-head-flex">
+          <div>
+            <div class="dz-resumen-header" title="Preventivos de equipos nuevos que hace la agencia: refacciones, mano de obra y kilometraje van directo al gasto">Preventivos agencia</div>
+            <div class="summary" id="ord-agencia-summary"></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <div class="ord-multisel" id="ord-columnas-agencia-multisel" style="min-width:150px;">
+              <button type="button" class="ord-multisel-btn" id="ord-columnas-agencia-btn">Columnas</button>
+              <div class="ord-multisel-panel ord-columnas-panel" id="ord-columnas-agencia-panel">
+                <div class="ord-columnas-panel-head"><span>Mostrar</span><span>Fijar</span></div>
+                <div id="ord-columnas-agencia-lista"></div>
+                <div class="ord-columnas-panel-foot"><button type="button" id="ord-columnas-agencia-restablecer">Restablecer</button></div>
+              </div>
+            </div>
+            <div class="ord-multisel" id="ord-ordenar-agencia-multisel" style="min-width:150px;">
+              <button type="button" class="ord-multisel-btn" id="ord-ordenar-agencia-btn">Ordenar</button>
+              <div class="ord-multisel-panel ord-columnas-panel ord-ordenar-panel" id="ord-ordenar-agencia-panel">
+                <div class="ord-columnas-panel-head"><span>Orden personalizado</span></div>
+                <div id="ord-ordenar-agencia-niveles"></div>
+                <div class="ord-ordenar-agregar-wrap"><button type="button" id="ord-ordenar-agencia-agregar">+ Agregar nivel</button></div>
+                <div class="ord-columnas-panel-foot"><button type="button" id="ord-ordenar-agencia-restablecer">Restablecer</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ord-summary-row" style="margin-bottom:8px;">
+          <div class="ord-accion-toolbar" id="ord-accion-toolbar-agencia">
+            <span class="ord-accion-label" id="ord-accion-label-agencia">Selecciona una orden (clic en la fila) para habilitar acciones</span>
+            <button type="button" class="row-save" id="ord-accion-guardar-agencia" disabled>Guardar</button>
+            <button type="button" class="row-view" id="ord-accion-ver-agencia" disabled>Ver</button>
+            <button type="button" class="row-view ord-btn-editar" id="ord-accion-editar-agencia" disabled>Editar</button>
+            <button type="button" class="row-view ord-btn-eliminar" id="ord-accion-eliminar-agencia" disabled>Eliminar</button>
+            <span class="ord-accion-status" id="ord-accion-status-agencia"></span>
+          </div>
+        </div>
+        <div class="toolbar" style="margin-top:8px;">
+          <button type="button" class="btn-amber orn-btn-nueva-orden" id="orn-btn-abrir-agencia">+ Nueva orden</button>
+          <input type="text" id="f-search-agencia" placeholder="Buscar por orden, unidad, huerta o descripción...">
+          <select id="f-huerta-agencia"><option value="">Todas las huertas</option></select>
+          <select id="f-departamento-agencia"><option value="">Todos los departamentos</option></select>
+          <div class="ord-multisel" id="f-estado-agencia-multisel">
+            <button type="button" class="ord-multisel-btn" id="f-estado-agencia-btn">Todos los estatus</button>
+            <div class="ord-multisel-panel" id="f-estado-agencia-panel">
+              <label class="ord-multisel-opcion"><input type="checkbox" value="Pendiente"> Pendiente</label>
+              <label class="ord-multisel-opcion"><input type="checkbox" value="En proceso"> En proceso</label>
+              <label class="ord-multisel-opcion"><input type="checkbox" value="Completado"> Completado</label>
+            </div>
+          </div>
+          <span class="toolbar-date-group">
+            <label class="toolbar-date-label" for="f-fecha-desde-agencia">Reportadas desde</label>
+            <input type="date" id="f-fecha-desde-agencia">
+            <label class="toolbar-date-label" for="f-fecha-hasta-agencia">hasta</label>
+            <input type="date" id="f-fecha-hasta-agencia">
+            <button type="button" class="export-btn" id="btn-limpiar-fechas-agencia" title="Quitar el filtro de fechas">✕</button>
+          </span>
+          <span class="toolbar-date-group">
+            <label class="toolbar-date-label" for="f-fecha-atencion-desde-agencia">Atendidas desde</label>
+            <input type="date" id="f-fecha-atencion-desde-agencia">
+            <label class="toolbar-date-label" for="f-fecha-atencion-hasta-agencia">hasta</label>
+            <input type="date" id="f-fecha-atencion-hasta-agencia">
+            <button type="button" class="export-btn" id="btn-limpiar-fechas-atencion-agencia" title="Quitar el filtro de fecha de atención">✕</button>
+          </span>
+          <button class="export-btn" id="btn-export-agencia">Exportar a Excel</button>
+          <button class="export-btn" id="btn-export-pdf-agencia">Reporte en PDF</button>
+          <button class="export-btn" id="btn-export-encargados-excel-agencia" title="Órdenes 'En proceso' agrupadas por huerta, para mandar a un grupo con los encargados">Reporte para encargados (Excel)</button>
+          <button class="export-btn" id="btn-export-encargados-pdf-agencia" title="Órdenes 'En proceso' agrupadas por huerta, para mandar a un grupo con los encargados">Reporte para encargados (PDF)</button>
+        </div>
+        <div class="table-scroll-hint">↔ Desliza hacia la derecha (o Shift + rueda del mouse) para ver el resto de las columnas.</div>
+        <div class="table-wrap">
+          <table id="ord-table-agencia">
+            <thead>
+              <tr>
+                <th data-key="Orden" data-col="orden">Orden <span class="arrow"></span></th>
+                <th data-key="Unidad" data-col="unidad">Unidad <span class="arrow"></span></th>
+                <th data-key="Huerta" data-col="huerta">Huerta <span class="arrow"></span></th>
+                <th data-key="Descripcion" data-col="descripcion">Descripción <span class="arrow"></span></th>
+                <th data-key="Nombre" data-col="reporto">Reportó <span class="arrow"></span></th>
+                <th data-key="Fecha" data-col="fecha_reporte">Fecha reporte <span class="arrow"></span></th>
+                <th data-key="_estado" data-col="estatus">Estatus <span class="arrow"></span></th>
+                <th data-key="DiasAtencion" data-col="dias_atencion">Días atención <span class="arrow"></span></th>
+                <th data-key="FechaAtencion" data-col="fecha_atencion">Fecha atención <span class="arrow"></span></th>
+                <th data-key="FechaSalida" data-col="fecha_salida">Fecha salida <span class="arrow"></span></th>
+                <th data-key="AtendioPor" data-col="atendio">Atendió <span class="arrow"></span></th>
+                <th data-col="refaccionamiento">Refaccionamiento</th>
+                <th data-col="evidencia">Evidencia</th>
+                <th data-col="visto_bueno">Visto bueno</th>
+                <th data-col="reporte_claro" title="¿El reporte se entendía para que el área mecánica fuera preparada?">Reporte claro</th>
+                <th data-key="CostoRefacciones" data-col="costo_refacciones" title="Facturas de refacciones de esta orden ya registradas como gasto en Comercial">Costo refacciones <span class="arrow"></span></th>
+              </tr>
+            </thead>
+            <tbody id="table-body-agencia"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <div id="pview-diesel" style="display:none;">
@@ -2930,6 +3026,10 @@
           <span class="mnt-subtext">Solo se puede marcar si el equipo está habilitado en el Catálogo ("Admite reparación con terceros"). Aparecerá en ese apartado, debajo de la tabla de Órdenes, y dejará de listarse en la tabla principal (salvo que también esté marcada como Soldadura, Automotriz o Llantas y Ponches).</span>
           <span class="mnt-subtext" id="oed-f-terceros-hint" style="display:none;color:var(--danger);">Este equipo no está habilitado en el Catálogo para "Reparaciones con terceros" — edítalo ahí primero si hace falta.</span>
         </div>
+        <div class="maq-field">
+          <label><input type="checkbox" id="oed-f-agencia"> Es preventivo de agencia (va al gasto)</label>
+          <span class="mnt-subtext">Lo hace la agencia: refacciones, mano de obra y kilometraje van directo al gasto (OC de gastos). Aparece en el apartado "Preventivos agencia". Al marcarla se agregan las piezas "Mano de obra" y "Kilometraje" para cotizarlas.</span>
+        </div>
         <div class="maq-field" id="oed-f-atendio-texto-wrap"><label>Atendió</label><input type="text" id="oed-f-atendio"></div>
         <div class="maq-field" id="oed-f-atendio-proveedor-wrap" style="display:none;">
           <label>Atendió (proveedor)</label>
@@ -2985,6 +3085,9 @@
         <div class="maq-field" id="orn-f-terceros-wrap">
           <label><input type="checkbox" id="orn-f-terceros"> Es Reparación con terceros</label>
           <span class="mnt-subtext" id="orn-f-terceros-hint" style="display:none;">Esta unidad no está habilitada en el Catálogo para "Reparaciones con terceros".</span>
+        </div>
+        <div class="maq-field">
+          <label><input type="checkbox" id="orn-f-agencia"> Es preventivo de agencia (va al gasto)</label>
         </div>
         <div class="maq-modal-actions">
           <button class="maq-save-btn" id="orn-btn-save">Guardar</button>
@@ -3161,6 +3264,11 @@
         <div class="maq-field"><label><input type="checkbox" id="maq-f-usa-diesel"> Funciona con diesel (tractores y retros: aparece para capturar diesel en el Panel y en campo)</label></div>
         <div class="maq-field"><label><input type="checkbox" id="maq-f-usa-gasolina"> Aparece en Combustible Automotriz (autos y camionetas: aparece para capturar su combustible en el Panel)</label></div>
         <div class="maq-field"><label><input type="checkbox" id="maq-f-admite-terceros"> Admite reparación con terceros (permite marcar esta unidad en la categoría "Reparaciones con terceros" de Órdenes)</label></div>
+        <div class="maq-field">
+          <label><input type="checkbox" id="maq-f-preventivo-agencia"> Sus preventivos los hace la agencia (equipo nuevo / en garantía)</label>
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:4px;">hasta <input type="date" id="maq-f-preventivo-agencia-hasta" style="width:auto;"> <span class="mnt-subtext">(vacío = sin fecha)</span></span>
+          <span class="mnt-subtext" style="display:block;">Los preventivos que se generen para este equipo salen en "Preventivos agencia" con Mano de obra y Kilometraje para cotizar, y todo va directo al gasto.</span>
+        </div>
         <div class="maq-field"><label>Tipo de combustible (solo si aparece en Combustible Automotriz)</label>
           <select id="maq-f-combustible-tipo">
             <option value="gasolina">Gasolina</option>
@@ -5109,6 +5217,7 @@
             <option value="automotriz">Automotriz</option>
             <option value="llantas">Llantas y Ponches</option>
             <option value="terceros">Reparaciones con terceros</option>
+            <option value="agencia">Preventivos agencia</option>
           </select>
         </div>
         <button class="export-btn" id="ind-btn-actualizar">Actualizar</button>
@@ -5342,6 +5451,7 @@
             <div class="usr-permiso-row"><label>Órdenes — Automotriz</label><select id="usr-perm-ordenes_automotriz" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Órdenes — Llantas y Ponches</label><select id="usr-perm-ordenes_llantas" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Órdenes — Reparaciones con terceros</label><select id="usr-perm-ordenes_terceros" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
+            <div class="usr-permiso-row"><label>Órdenes — Preventivos agencia</label><select id="usr-perm-ordenes_agencia" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Diesel</label><select id="usr-perm-diesel" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Combustible Automotriz</label><select id="usr-perm-combustible_automotriz" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Movimientos</label><select id="usr-perm-movimientos" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
@@ -5713,7 +5823,7 @@ let sortLevels = [{ key: 'Fecha', dir: -1 }];
 // su propio guardado en localStorage. Se inicializan de verdad más abajo
 // (configurarFiltroEstadoDropdown_), esto solo declara el objeto para que
 // filtrarOrdenes_ lo pueda usar sin importar el orden de carga del script.
-let FILTRO_ESTADO_POR_SECCION = { '': new Set(['Pendiente', 'En proceso']), '-soldadura': new Set(['Pendiente', 'En proceso']), '-automotriz': new Set(['Pendiente', 'En proceso']), '-llantas': new Set(['Pendiente', 'En proceso']), '-terceros': new Set(['Pendiente', 'En proceso']) };
+let FILTRO_ESTADO_POR_SECCION = { '': new Set(['Pendiente', 'En proceso']), '-soldadura': new Set(['Pendiente', 'En proceso']), '-automotriz': new Set(['Pendiente', 'En proceso']), '-llantas': new Set(['Pendiente', 'En proceso']), '-terceros': new Set(['Pendiente', 'En proceso']), '-agencia': new Set(['Pendiente', 'En proceso']) };
 let modalOrden = null;
 let modalEvidenciaData = null;
 let modalFotoOriginalData = null;
@@ -5730,7 +5840,7 @@ let HUERTAS_Y_UBICACIONES = HUERTAS.concat(['TALLER', 'INVERNADERO']);
 // lista de respaldo; aplicarRestriccionHuertasOrdenesUI_() los vuelve a
 // poblar de verdad (y recorta según el usuario) en cuanto se conoce quién
 // inició sesión.
-const ORD_HUERTA_SELECT_IDS = ['f-huerta', 'f-huerta-soldadura', 'f-huerta-automotriz', 'f-huerta-llantas', 'f-huerta-terceros'];
+const ORD_HUERTA_SELECT_IDS = ['f-huerta', 'f-huerta-soldadura', 'f-huerta-automotriz', 'f-huerta-llantas', 'f-huerta-terceros', 'f-huerta-agencia'];
 const huertaSelect = document.getElementById('f-huerta');
 ORD_HUERTA_SELECT_IDS.forEach(function(id){
   const sel = document.getElementById(id);
@@ -5763,7 +5873,7 @@ let PANEL_HUERTAS_ORDENES = [];
 // — default true para no ocultarle nada a nadie que no se haya configurado
 // explícitamente desde Usuarios. ---
 let PANEL_VE_LETRERO_ORD_PEND = true;
-const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'indicadores', 'operadores', 'usuarios', 'costo_refacciones'];
+const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'indicadores', 'operadores', 'usuarios', 'costo_refacciones'];
 
 // --- Cuadros de la pestaña Diesel (Combustible Agrícola) que cada persona
 // ve: Diesel por huerta/departamento, restante, entregado, la tabla
@@ -5856,7 +5966,7 @@ function aplicarPermisosPanelUI(){
     // La pestaña se muestra si el usuario puede ver CUALQUIERA de las tres
     // secciones -- cuál(es) de las tres tablas se muestran ya dentro de la
     // pestaña se resuelve aparte, en aplicarVisibilidadSeccionesOrdenes_.
-    [['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros'], ptabOrdenes, pviewOrdenes],
+    [['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'], ptabOrdenes, pviewOrdenes],
     ['diesel', ptabDiesel, pviewDiesel],
     ['combustible_automotriz', ptabCombustibleAutomotriz, pviewCombustibleAutomotriz],
     // "Combustible General" (diesel + gasolina juntos) no es una pestaña con
@@ -5910,7 +6020,7 @@ function aplicarPermisosPanelUI(){
   if(aviso) aviso.remove();
   if(tabsWrap) tabsWrap.style.display = '';
 
-  if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros'])){
+  if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'])){
     // La pestaña por defecto (Órdenes) no está permitida para este usuario:
     // activamos la primera pestaña a la que sí tenga acceso.
     primeraVisible[1].click();
@@ -5935,6 +6045,7 @@ function aplicarVisibilidadSeccionesOrdenes_(){
     ['automotriz', ordAutomotrizWrap],
     ['llantas', ordLlantasWrap],
     ['terceros', ordTercerosWrap],
+    ['agencia', ordAgenciaWrap],
   ];
   SECCIONES_ORDENES_WRAP.forEach(function(item){
     const seccion = item[0], wrap = item[1];
@@ -5990,7 +6101,7 @@ function ocultarControlesSoloLectura(){
   // modales de "Ver"/"Editar orden" se habilitan o no SEGÚN LA ORDEN
   // seleccionada/abierta en ese momento -- ver aplicarSeleccionOrden_,
   // abrirModal y abrirModalEditarOrdenConDatosFrescos_ más abajo.
-  if(!puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros'])){
+  if(!puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'])){
     ocultar([
       '#pview-ordenes .row-save',
       '#pview-ordenes [onclick^="abrirModalEditarOrden"]',
@@ -6279,6 +6390,7 @@ function formatFechaAudit(v){
 // o 'principal' (ninguna de las dos). Las tres listas son mutuamente
 // excluyentes, una orden nunca aparece en más de una.
 function seccionDeOrden_(r){
+  if(!!r.EsAgencia) return 'agencia'; // Dic-2026: Preventivos agencia gana sobre las demás (igual que en el servidor)
   if(!!r.EsSoldadura) return 'soldadura';
   if(!!r.EsAutomotriz) return 'automotriz';
   if(!!r.EsLlantas) return 'llantas';
@@ -6295,6 +6407,7 @@ function permisoDeSeccionOrden_(seccion){
   if(seccion === 'automotriz') return 'ordenes_automotriz';
   if(seccion === 'llantas') return 'ordenes_llantas';
   if(seccion === 'terceros') return 'ordenes_terceros';
+  if(seccion === 'agencia') return 'ordenes_agencia';
   return 'ordenes';
 }
 
@@ -6305,14 +6418,14 @@ function permisoDeSeccionOrden_(seccion){
 // sin afectar a los otros dos — cada uno tiene su propia búsqueda, huerta,
 // departamento, estatus y rango de fechas, con su propio FILTRO_ESTADO_POR_SECCION
 // y su propia huerta/localStorage).
-const ORD_FILTRO_SUFIJO_A_SECCION = { '': 'principal', '-soldadura': 'soldadura', '-automotriz': 'automotriz', '-llantas': 'llantas', '-terceros': 'terceros' };
+const ORD_FILTRO_SUFIJO_A_SECCION = { '': 'principal', '-soldadura': 'soldadura', '-automotriz': 'automotriz', '-llantas': 'llantas', '-terceros': 'terceros', '-agencia': 'agencia' };
 
 // Inverso del mapa anterior: de qué sección a qué sufijo de ids usa su barra
 // de acciones (Guardar/Ver/Editar/Eliminar) -- cada sección tiene su propia
 // barra (ver ord-accion-toolbar[-soldadura/-automotriz] en el HTML), porque
 // la de la tabla principal se oculta junto con ord-principal-seccion-wrap
 // cuando el usuario no tiene acceso a Agrícola (ver aplicarVisibilidadSeccionesOrdenes_).
-const ORD_SECCION_A_SUFIJO = { principal: '', soldadura: '-soldadura', automotriz: '-automotriz', llantas: '-llantas', terceros: '-terceros' };
+const ORD_SECCION_A_SUFIJO = { principal: '', soldadura: '-soldadura', automotriz: '-automotriz', llantas: '-llantas', terceros: '-terceros', agencia: '-agencia' };
 function sufijoDeOrden_(orden){
   const r = ALL_RECORDS.find(x => x.Orden === orden);
   return ORD_SECCION_A_SUFIJO[r ? seccionDeOrden_(r) : 'principal'];
@@ -6420,6 +6533,10 @@ function getFilteredLlantas(){
 
 function getFilteredTerceros(){
   return filtrarOrdenes_('-terceros');
+}
+
+function getFilteredAgencia(){
+  return filtrarOrdenes_('-agencia');
 }
 
 // Convierte una fecha (string u objeto Date, sin hora relevante — viene de
@@ -6708,7 +6825,7 @@ function renderOrdenesTerminadasPorConfirmar_(){
   const lista = ordTerminadasPorConfirmar_();
   // Siempre visible para quien puede confirmar (igual que el letrero de abajo),
   // aunque no haya ninguna: así se sabe que el aviso existe.
-  const puede = puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros']);
+  const puede = puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia']);
   box.style.display = (puede && ALL_RECORDS.length > 0) ? '' : 'none';
   document.getElementById('ord-terminadas-titulo').textContent = '✔ Trabajos terminados por confirmar' + (lista.length ? ' (' + lista.length + ')' : '');
   document.getElementById('ord-terminadas-lista').innerHTML = lista.length ? lista.map(itemTerminadaHtml_).join('')
@@ -6908,6 +7025,7 @@ function renderTable(){
   renderTablaAutomotriz();
   renderTablaLlantas();
   renderTablaTerceros();
+  renderTablaAgencia();
   aplicarSeleccionOrden_();
   ocultarControlesSoloLectura();
 }
@@ -6990,6 +7108,21 @@ function renderTablaTerceros(){
   tbody.innerHTML = records.map(filaOrdenHtml_).join('');
 }
 
+// Dic-2026: apartado "Preventivos agencia" (equipos nuevos: sus preventivos los hace
+// la agencia y todo va directo al gasto). Mismo patrón, sufijo '-agencia'.
+function renderTablaAgencia(){
+  const tbody = document.getElementById('table-body-agencia');
+  if(!tbody) return;
+  let records = ordenarOrdenes_(getFilteredAgencia());
+  const total = ALL_RECORDS.filter(r => seccionDeOrden_(r) === 'agencia').length;
+  document.getElementById('ord-agencia-summary').textContent = records.length + ' de ' + total + ' órdenes de Preventivos agencia';
+  if(records.length === 0){
+    tbody.innerHTML = '<tr><td colspan="14"><div class="empty">No hay órdenes de Preventivos agencia que coincidan.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = records.map(filaOrdenHtml_).join('');
+}
+
 function guardarFila(orden){
   const fa = document.getElementById('fa-' + orden).value;
   const suf = sufijoDeOrden_(orden);
@@ -7039,7 +7172,7 @@ function aplicarSeleccionOrden_(){
   const existe = !!ordenSeleccionada && ALL_RECORDS.some(r => r.Orden === ordenSeleccionada);
   if(!existe) ordenSeleccionada = null;
 
-  document.querySelectorAll('#table-body tr[data-orden], #table-body-soldadura tr[data-orden], #table-body-automotriz tr[data-orden], #table-body-llantas tr[data-orden], #table-body-terceros tr[data-orden]').forEach(tr => {
+  document.querySelectorAll('#table-body tr[data-orden], #table-body-soldadura tr[data-orden], #table-body-automotriz tr[data-orden], #table-body-llantas tr[data-orden], #table-body-terceros tr[data-orden], #table-body-agencia tr[data-orden]').forEach(tr => {
     tr.classList.toggle('fila-seleccionada', tr.dataset.orden === ordenSeleccionada);
   });
 
@@ -7091,6 +7224,7 @@ document.getElementById('table-body-soldadura').addEventListener('click', selecc
 document.getElementById('table-body-automotriz').addEventListener('click', seleccionarFilaOrden_);
 document.getElementById('table-body-llantas').addEventListener('click', seleccionarFilaOrden_);
 document.getElementById('table-body-terceros').addEventListener('click', seleccionarFilaOrden_);
+document.getElementById('table-body-agencia').addEventListener('click', seleccionarFilaOrden_);
 
 Object.values(ORD_SECCION_A_SUFIJO).forEach(suf => {
   const gBtn = document.getElementById('ord-accion-guardar' + suf);
@@ -7202,7 +7336,7 @@ function guardarEstadoColumnasOrd_(){
 // igual que ya comparten sortLevels para "Ordenar" — así que ocultar o fijar
 // una columna desde cualquiera de los cinco botones "Columnas" se aplica a
 // las cinco de un jalón.
-const ORD_TABLAS_IDS = ['ord-table', 'ord-table-soldadura', 'ord-table-automotriz', 'ord-table-llantas', 'ord-table-terceros'];
+const ORD_TABLAS_IDS = ['ord-table', 'ord-table-soldadura', 'ord-table-automotriz', 'ord-table-llantas', 'ord-table-terceros', 'ord-table-agencia'];
 
 function aplicarEstadoColumnasOrdEnTabla_(tableId){
   const table = document.getElementById(tableId);
@@ -7261,7 +7395,7 @@ function aplicarEstadoColumnasOrd(){
 // Automotriz esa columna en realidad muestra el Operador asignado (ver
 // filaOrdenHtml_), así que el panel de Automotriz la lista como "Operador"
 // para no confundir, aunque el id interno siga siendo 'huerta'.
-const ORD_COLUMNAS_SUFIJOS = ['', '-soldadura', '-automotriz', '-llantas', '-terceros'];
+const ORD_COLUMNAS_SUFIJOS = ['', '-soldadura', '-automotriz', '-llantas', '-terceros', '-agencia'];
 
 function etiquetaColumnaOrd_(col, sufijo){
   if(col.id === 'huerta' && sufijo === '-automotriz') return 'Operador';
@@ -7352,7 +7486,7 @@ window.addEventListener('resize', function(){
 // tabla principal. ORD_ORDENAR_IDS enumera los tres juegos de ids (mismo
 // patrón que en el HTML: 'ord-ordenar' + sufijo + '-btn'/'-panel'/etc.) y
 // configurarOrdenarDropdown_ les conecta exactamente la misma lógica.
-const ORD_ORDENAR_SUFIJOS = ['', '-soldadura', '-automotriz', '-llantas', '-terceros'];
+const ORD_ORDENAR_SUFIJOS = ['', '-soldadura', '-automotriz', '-llantas', '-terceros', '-agencia'];
 
 function renderNivelesOrdenar_(sufijo){
   const cont = document.getElementById('ord-ordenar' + sufijo + '-niveles');
@@ -7888,6 +8022,7 @@ function tituloSeccionOrd_(sufijo){
   if(sufijo === '-automotriz') return 'Órdenes de Automotriz';
   if(sufijo === '-llantas') return 'Órdenes de Llantas y Ponches';
   if(sufijo === '-terceros') return 'Órdenes de Reparaciones con terceros';
+  if(sufijo === '-agencia') return 'Órdenes de Preventivos agencia';
   return 'Órdenes de trabajo';
 }
 function nombreArchivoSeccionOrd_(sufijo){
@@ -7939,6 +8074,7 @@ document.getElementById('btn-export-soldadura').onclick = () => exportarOrdenesE
 document.getElementById('btn-export-automotriz').onclick = () => exportarOrdenesExcel_('-automotriz');
 document.getElementById('btn-export-llantas').onclick = () => exportarOrdenesExcel_('-llantas');
 document.getElementById('btn-export-terceros').onclick = () => exportarOrdenesExcel_('-terceros');
+document.getElementById('btn-export-agencia').onclick = () => exportarOrdenesExcel_('-agencia');
 
 // Envoltorio en Promise del shim google.script.run, para poder usar
 // async/await (por ejemplo al pedir las piezas de varias órdenes en
@@ -8044,6 +8180,7 @@ document.getElementById('btn-export-pdf-soldadura').onclick = () => exportarOrde
 document.getElementById('btn-export-pdf-automotriz').onclick = () => exportarOrdenesPdf_('-automotriz');
 document.getElementById('btn-export-pdf-llantas').onclick = () => exportarOrdenesPdf_('-llantas');
 document.getElementById('btn-export-pdf-terceros').onclick = () => exportarOrdenesPdf_('-terceros');
+document.getElementById('btn-export-pdf-agencia').onclick = () => exportarOrdenesPdf_('-agencia');
 
 function escapeHtml(s){
   const d = document.createElement('div');
@@ -8200,6 +8337,8 @@ document.getElementById('btn-export-encargados-excel-llantas').addEventListener(
 document.getElementById('btn-export-encargados-pdf-llantas').addEventListener('click', function(){ exportarEncargadosPdf_('-llantas'); });
 document.getElementById('btn-export-encargados-excel-terceros').addEventListener('click', function(){ exportarEncargadosExcel_('-terceros'); });
 document.getElementById('btn-export-encargados-pdf-terceros').addEventListener('click', function(){ exportarEncargadosPdf_('-terceros'); });
+document.getElementById('btn-export-encargados-excel-agencia').addEventListener('click', function(){ exportarEncargadosExcel_('-agencia'); });
+document.getElementById('btn-export-encargados-pdf-agencia').addEventListener('click', function(){ exportarEncargadosPdf_('-agencia'); });
 
 // --- Pestañas: Órdenes / Diesel / Movimientos / Maquinaria / Catálogo / Mantenimiento / Usuarios ---
 const ptabOrdenes = document.getElementById('ptab-ordenes');
@@ -8208,6 +8347,7 @@ const ordSoldaduraWrap = document.getElementById('ord-soldadura-wrap');
 const ordAutomotrizWrap = document.getElementById('ord-automotriz-wrap');
 const ordLlantasWrap = document.getElementById('ord-llantas-wrap');
 const ordTercerosWrap = document.getElementById('ord-terceros-wrap');
+const ordAgenciaWrap = document.getElementById('ord-agencia-wrap');
 const ptabDiesel = document.getElementById('ptab-diesel');
 const ptabCombustibleAutomotriz = document.getElementById('ptab-combustible-automotriz');
 const ptabCombustibleGeneral = document.getElementById('ptab-combustible-general');
@@ -11644,6 +11784,7 @@ function poblarTodosLosSelectsDepartamento(){
   poblarSelectSimple_('f-departamento-automotriz', DEPARTAMENTOS, true);
   poblarSelectSimple_('f-departamento-llantas', DEPARTAMENTOS, true);
   poblarSelectSimple_('f-departamento-terceros', DEPARTAMENTOS, true);
+  poblarSelectSimple_('f-departamento-agencia', DEPARTAMENTOS, true);
 }
 
 function cargarDepartamentosCatalogo(){
@@ -14262,6 +14403,7 @@ function abrirModalEditarOrdenConDatosFrescos_(orden){
   document.getElementById('oed-f-automotriz').checked = !!r.EsAutomotriz;
   document.getElementById('oed-f-llantas').checked = !!r.EsLlantas;
   document.getElementById('oed-f-terceros').checked = !!r.EsTerceros;
+  document.getElementById('oed-f-agencia').checked = !!r.EsAgencia;
   document.getElementById('oed-f-trabajo').value = r.TrabajoRealizado || '';
   document.getElementById('oed-f-nota').value = '';
 
@@ -14272,7 +14414,7 @@ function abrirModalEditarOrdenConDatosFrescos_(orden){
   // solo cambia cómo se captura. En el resto de las secciones sigue siendo
   // texto libre, como siempre.
   const seccionOrdEdit_ = seccionDeOrden_(r);
-  const usaProveedorAtendio_ = (seccionOrdEdit_ === 'llantas' || seccionOrdEdit_ === 'terceros');
+  const usaProveedorAtendio_ = (seccionOrdEdit_ === 'llantas' || seccionOrdEdit_ === 'terceros' || seccionOrdEdit_ === 'agencia');
   document.getElementById('oed-f-atendio-texto-wrap').style.display = usaProveedorAtendio_ ? 'none' : '';
   document.getElementById('oed-f-atendio-proveedor-wrap').style.display = usaProveedorAtendio_ ? '' : 'none';
   document.getElementById('oed-f-atendio').value = r.AtendioPor || '';
@@ -14329,6 +14471,7 @@ function abrirModalEditarOrdenConDatosFrescos_(orden){
     document.getElementById('oed-f-soldadura').disabled = !puedeCapturarPestana('ordenes_soldadura');
     document.getElementById('oed-f-automotriz').disabled = !puedeCapturarPestana('ordenes_automotriz');
     document.getElementById('oed-f-llantas').disabled = !puedeCapturarPestana('ordenes_llantas');
+    document.getElementById('oed-f-agencia').disabled = !puedeCapturarPestana('ordenes_agencia');
     const puedeTercerosEstaOrden_ = puedeCapturarPestana('ordenes_terceros') && !!r.AdmiteTerceros;
     oedChkTerceros_.disabled = !puedeTercerosEstaOrden_;
     oedHintTerceros_.style.display = (puedeCapturarPestana('ordenes_terceros') && !r.AdmiteTerceros) ? '' : 'none';
@@ -14364,6 +14507,7 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
   const esAutomotriz = document.getElementById('oed-f-automotriz').checked;
   const esLlantas = document.getElementById('oed-f-llantas').checked;
   const esTerceros = document.getElementById('oed-f-terceros').checked;
+  const esAgencia = document.getElementById('oed-f-agencia').checked;
   // "Atendió" sale del selector de proveedor cuando está visible (Llantas y
   // Ponches / Reparaciones con terceros) o del texto libre en el resto de
   // las secciones -- ver abrirModalEditarOrdenConDatosFrescos_.
@@ -14406,6 +14550,7 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
     esAutomotriz: esAutomotriz,
     esLlantas: esLlantas,
     esTerceros: esTerceros,
+    esAgencia: esAgencia,
     atendioPor: atendioPor,
     trabajoRealizado: trabajoRealizado,
     nota: nota,
@@ -14568,11 +14713,14 @@ function abrirModalNuevaOrden(seccionPreferida){
   chkAutomotriz.checked = false;
   chkLlantas.checked = false;
   chkTerceros.checked = false;
+  const chkAgencia = document.getElementById('orn-f-agencia');
+  chkAgencia.checked = seccionPreferida === 'agencia' && puedeCapturarPestana('ordenes_agencia');
+  chkAgencia.disabled = !puedeCapturarPestana('ordenes_agencia');
   chkSoldadura.disabled = !puedeSoldadura_;
   chkAutomotriz.disabled = !puedeAutomotriz_;
   chkLlantas.disabled = !puedeLlantas_;
   document.getElementById('orn-f-terceros-hint').style.display = 'none';
-  if(!puedeAgricola_){
+  if(!puedeAgricola_ && !chkAgencia.checked){
     if(seccionPreferida === 'soldadura' && puedeSoldadura_){ chkSoldadura.checked = true; chkSoldadura.disabled = true; }
     else if(seccionPreferida === 'automotriz' && puedeAutomotriz_){ chkAutomotriz.checked = true; chkAutomotriz.disabled = true; }
     else if(seccionPreferida === 'llantas' && puedeLlantas_){ chkLlantas.checked = true; chkLlantas.disabled = true; }
@@ -14604,6 +14752,7 @@ document.getElementById('orn-btn-abrir-soldadura').addEventListener('click', fun
 document.getElementById('orn-btn-abrir-automotriz').addEventListener('click', function(){ abrirModalNuevaOrden('automotriz'); });
 document.getElementById('orn-btn-abrir-llantas').addEventListener('click', function(){ abrirModalNuevaOrden('llantas'); });
 document.getElementById('orn-btn-abrir-terceros').addEventListener('click', function(){ abrirModalNuevaOrden('terceros'); });
+document.getElementById('orn-btn-abrir-agencia').addEventListener('click', function(){ abrirModalNuevaOrden('agencia'); });
 document.getElementById('orn-modal-close').addEventListener('click', cerrarModalNuevaOrden);
 ornModalOverlay.addEventListener('click', function(e){
   if(e.target === ornModalOverlay) cerrarModalNuevaOrden();
@@ -14631,6 +14780,7 @@ document.getElementById('orn-btn-save').addEventListener('click', async function
   const esAutomotriz = document.getElementById('orn-f-automotriz').checked;
   const esLlantas = document.getElementById('orn-f-llantas').checked;
   const esTerceros = document.getElementById('orn-f-terceros').checked;
+  const esAgencia = document.getElementById('orn-f-agencia').checked;
   const statusEl = document.getElementById('orn-modal-status');
   const btn = document.getElementById('orn-btn-save');
 
@@ -14674,6 +14824,7 @@ document.getElementById('orn-btn-save').addEventListener('click', async function
     esAutomotriz: esAutomotriz,
     esLlantas: esLlantas,
     esTerceros: esTerceros,
+    esAgencia: esAgencia,
   };
 
   google.script.run
@@ -15258,7 +15409,7 @@ function eliminarOrdenClick(orden){
 
 // ---- Órdenes eliminadas (nov-2026) ----
 let OEL_DATOS = [];
-const OEL_SECCION_ = { principal: 'ordenes', soldadura: 'ordenes_soldadura', automotriz: 'ordenes_automotriz', llantas: 'ordenes_llantas', terceros: 'ordenes_terceros' };
+const OEL_SECCION_ = { principal: 'ordenes', soldadura: 'ordenes_soldadura', automotriz: 'ordenes_automotriz', llantas: 'ordenes_llantas', terceros: 'ordenes_terceros', agencia: 'ordenes_agencia' };
 function oelPintar_(){
   const q = (document.getElementById('oel-buscar').value || '').trim().toLowerCase();
   const tb = document.getElementById('oel-tbody');
@@ -18811,6 +18962,8 @@ function limpiarModalMaquinaria(){
   document.getElementById('maq-f-usa-diesel').checked = false;
   document.getElementById('maq-f-usa-gasolina').checked = false;
   document.getElementById('maq-f-admite-terceros').checked = false;
+  document.getElementById('maq-f-preventivo-agencia').checked = false;
+  document.getElementById('maq-f-preventivo-agencia-hasta').value = '';
   poblarSelectEmpresaMaq_('');
   document.getElementById('maq-f-referencia-comercial').value = '';
   document.getElementById('maq-f-huerta-contable').value = '';
@@ -18872,6 +19025,8 @@ function abrirModalMaquinaria(registro){
     document.getElementById('maq-f-usa-diesel').checked = !!registro.UsaDiesel;
     document.getElementById('maq-f-usa-gasolina').checked = !!registro.UsaGasolina;
     document.getElementById('maq-f-admite-terceros').checked = !!registro.AdmiteTerceros;
+    document.getElementById('maq-f-preventivo-agencia').checked = !!Number(registro.PreventivoAgencia);
+    document.getElementById('maq-f-preventivo-agencia-hasta').value = registro.PreventivoAgenciaHasta || '';
     poblarSelectEmpresaMaq_(registro.EmpresaId || '');
     document.getElementById('maq-f-referencia-comercial').value = registro.ReferenciaComercial || '';
     document.getElementById('maq-f-huerta-contable').value = registro.HuertaContable || '';
@@ -18993,6 +19148,8 @@ document.getElementById('maq-btn-save').addEventListener('click', function(){
     usaDiesel: document.getElementById('maq-f-usa-diesel').checked,
     usaGasolina: document.getElementById('maq-f-usa-gasolina').checked,
     admiteTerceros: document.getElementById('maq-f-admite-terceros').checked,
+    preventivoAgencia: document.getElementById('maq-f-preventivo-agencia').checked,
+    preventivoAgenciaHasta: document.getElementById('maq-f-preventivo-agencia-hasta').value,
     empresaId: document.getElementById('maq-f-empresa').value,
     referenciaComercial: document.getElementById('maq-f-referencia-comercial').value,
     huertaContable: document.getElementById('maq-f-huerta-contable').value.trim(),
@@ -26976,7 +27133,7 @@ function indCargarSemanas_(alTerminar){
 // promedio hacen por cada orden"). Datos: getIndicadorTiemposReparacion.
 // ---------------------------------------------------------------
 var TREP_DATOS = null;
-var TREP_SECCION_TXT = { principal: 'Agrícola', soldadura: 'Soldadura', automotriz: 'Automotriz', llantas: 'Llantas y Ponches', terceros: 'Reparaciones con terceros' };
+var TREP_SECCION_TXT = { principal: 'Agrícola', soldadura: 'Soldadura', automotriz: 'Automotriz', llantas: 'Llantas y Ponches', terceros: 'Reparaciones con terceros', agencia: 'Preventivos agencia' };
 var TREP_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 function trepHoras_(h){
   if(h === null || h === undefined || !isFinite(Number(h))) return '—';

@@ -49,7 +49,7 @@ const TALLER_ACCESS_CODE = process.env.TALLER_ACCESS_CODE || 'Operacion';
 // Carlos le dé este permiso.
 // 'costo_refacciones' (nov-2026) no es pestaña: es el permiso para ver la columna
 // "Costo refacciones" en Órdenes (lo ya registrado como gasto en Comercial).
-const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores'];
+const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores'];
 
 // Verifica primero la clave compartida del Panel (igual que antes, como
 // primera barrera), y luego el permiso específico de ESE usuario para la(s)
@@ -131,6 +131,7 @@ function permisoDeSeccionOrden_(seccion) {
   if (seccion === 'automotriz') return 'ordenes_automotriz';
   if (seccion === 'llantas') return 'ordenes_llantas';
   if (seccion === 'terceros') return 'ordenes_terceros';
+  if (seccion === 'agencia') return 'ordenes_agencia';
   return 'ordenes';
 }
 
@@ -142,6 +143,9 @@ function permisoDeSeccionOrden_(seccion) {
 // secciones son mutuamente excluyentes en la práctica (el modal de
 // crear/editar orden solo deja marcar una a la vez).
 function seccionDeFila_(fila) {
+  // Dic-2026: "Preventivos agencia" gana sobre las demás (un preventivo automotriz
+  // que hace la agencia va en ese apartado, no en Automotriz).
+  if (fila && Number(fila.es_agencia)) return 'agencia';
   if (fila && Number(fila.es_soldadura)) return 'soldadura';
   if (fila && Number(fila.es_automotriz)) return 'automotriz';
   if (fila && Number(fila.es_llantas)) return 'llantas';
@@ -155,7 +159,7 @@ function seccionDeFila_(fila) {
 // mecanismo de siempre para Taller.html (requiereAccesoOrdenes_ ya resuelve
 // ese caso sin distinguir sección). Lanza error si la orden no existe.
 async function requiereAccesoOrdenSeccionPorFolio_(code, nombreUsuario, orden, nivelPanelRequerido) {
-  const [rows] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [rows] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (rows.length === 0) throw new Error('No se encontró la orden ' + orden + '.');
   await requiereAccesoOrdenes_(code, nombreUsuario, nivelPanelRequerido, permisoDeSeccionOrden_(seccionDeFila_(rows[0])));
 }
@@ -255,6 +259,7 @@ const REPORTE_SELECT = `
     reportes.es_automotriz                             AS EsAutomotriz,
     reportes.es_llantas                                 AS EsLlantas,
     reportes.es_terceros                                 AS EsTerceros,
+    reportes.es_agencia                                  AS EsAgencia,
     reportes.costo_reparacion                             AS CostoReparacion,
     reportes.en_proceso_sin_fecha                       AS EnProcesoSinFecha,
     reportes.semana_en_proceso                          AS SemanaEnProceso,
@@ -681,6 +686,32 @@ async function equipoAdmiteTerceros_(codigoUnidad) {
 // diferencia de submitReporte, aquí la foto es opcional (el Panel es de
 // escritorio, no siempre hay una foto a la mano) y la fecha del reporte la
 // elige quien la captura en vez de tomarse siempre como "ahora".
+// Dic-2026: en un preventivo de agencia, además de las refacciones, la agencia
+// cobra mano de obra y kilometraje. Van como dos "piezas" más de la orden
+// (conceptos del catálogo de Refacciones, sin folio comercial), para que se
+// pidan en la misma cotización, se autoricen y salgan en la OC de gastos.
+const CONCEPTOS_AGENCIA_ = [{ noParte: 'MO-AGENCIA', descripcion: 'MANO DE OBRA (AGENCIA)' }, { noParte: 'KM-AGENCIA', descripcion: 'KILOMETRAJE (AGENCIA)' }];
+async function idsConceptosAgencia_() {
+  const ids = [];
+  for (const c of CONCEPTOS_AGENCIA_) {
+    let [[r]] = await pool.query('SELECT id FROM refacciones WHERE no_parte = ? ORDER BY id LIMIT 1', [c.noParte]);
+    if (!r) {
+      const codigo = await siguienteFolio_(pool, 'refaccion', 'REF', 5);
+      const [ins] = await pool.query('INSERT INTO refacciones (no_parte, descripcion, codigo) VALUES (?, ?, ?)', [c.noParte, c.descripcion, codigo]);
+      r = { id: ins.insertId };
+    }
+    ids.push(r.id);
+  }
+  return ids;
+}
+async function agregarConceptosAgencia_(orden, capturadoPor) {
+  const ids = await idsConceptosAgencia_();
+  const [ya] = await pool.query('SELECT refaccion_id FROM reportes_refacciones_necesarias WHERE orden = ? AND refaccion_id IN (?)', [orden, ids]);
+  const faltan = ids.filter((id) => !ya.some((y) => y.refaccion_id === id));
+  if (faltan.length) await pool.query('INSERT INTO reportes_refacciones_necesarias (orden, refaccion_id, texto_libre, cantidad, origen, capturado_por) VALUES ?',
+    [faltan.map((id) => [orden, id, null, 1, 'agencia', (capturadoPor || '').toString().trim() || null])]);
+}
+
 async function crearOrdenPanel(code, nombreUsuario, data) {
   data = data || {};
   // El permiso depende de a qué sección va la orden nueva (la elige quien
@@ -692,6 +723,7 @@ async function crearOrdenPanel(code, nombreUsuario, data) {
     es_automotriz: data.esAutomotriz ? 1 : 0,
     es_llantas: data.esLlantas ? 1 : 0,
     es_terceros: data.esTerceros ? 1 : 0,
+    es_agencia: data.esAgencia ? 1 : 0,
   });
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionNueva), 'capturar');
   try {
@@ -705,6 +737,7 @@ async function crearOrdenPanel(code, nombreUsuario, data) {
     const esAutomotriz = data.esAutomotriz ? 1 : 0;
     const esLlantas = data.esLlantas ? 1 : 0;
     const esTerceros = data.esTerceros ? 1 : 0;
+    const esAgencia = data.esAgencia ? 1 : 0;
 
     if (!codigoUnidad || !unidadLabel) return { success: false, error: 'Selecciona la unidad.' };
     if (!huerta) return { success: false, error: 'Selecciona la huerta.' };
@@ -725,10 +758,11 @@ async function crearOrdenPanel(code, nombreUsuario, data) {
     const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
     await pool.query(
       `INSERT INTO reportes
-        (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, foto_url, es_soldadura, es_automotriz, es_llantas, es_terceros)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orden, codigoUnidad, unidadLabel, huerta, descripcion, nombre, fecha, fotoUrl || null, esSoldadura, esAutomotriz, esLlantas, esTerceros]
+        (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, foto_url, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orden, codigoUnidad, unidadLabel, huerta, descripcion, nombre, fecha, fotoUrl || null, esSoldadura, esAutomotriz, esLlantas, esTerceros, esAgencia]
     );
+    if (esAgencia) await agregarConceptosAgencia_(orden, nombre);
 
     await registrarAuditoria_('reportes', orden, 'crear', nombreUsuario, unidadLabel + ' — ' + descripcion);
 
@@ -748,7 +782,7 @@ async function getReportesTaller(code, nombreUsuario) {
   // Basta con tener 'visualizar' en CUALQUIERA de las cinco secciones para
   // poder entrar a la pestaña -- de cuáles en concreto sí puede ver, se
   // encarga el filtro de abajo (seccionesPermitidas).
-  await requiereAccesoOrdenes_(code, nombreUsuario, 'visualizar', ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros']);
+  await requiereAccesoOrdenes_(code, nombreUsuario, 'visualizar', ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia']);
 
   // A un usuario de Panel (con panel_permisos propio) solo se le regresan
   // las secciones de Órdenes que sí puede ver -- así nunca le llega al
@@ -771,7 +805,7 @@ async function getReportesTaller(code, nombreUsuario) {
     }
     if (filaUsuario.length > 0 && filaUsuario[0].panel_permisos) {
       veCosto = tienePermisoPanel_(filaUsuario[0].panel_permisos, 'costo_refacciones', 'visualizar');
-      seccionesPermitidas = ['principal', 'soldadura', 'automotriz', 'llantas', 'terceros'].filter((seccion) =>
+      seccionesPermitidas = ['principal', 'soldadura', 'automotriz', 'llantas', 'terceros', 'agencia'].filter((seccion) =>
         tienePermisoPanel_(filaUsuario[0].panel_permisos, permisoDeSeccionOrden_(seccion), 'visualizar')
       );
     }
@@ -788,11 +822,12 @@ async function getReportesTaller(code, nombreUsuario) {
     // Mismo orden de prioridad que seccionDeFila_: Soldadura > Automotriz >
     // Llantas y Ponches > Reparaciones con terceros > Agrícola/principal.
     const porSeccion = [];
-    if (seccionesPermitidas.includes('principal')) porSeccion.push('(reportes.es_soldadura = 0 AND reportes.es_automotriz = 0 AND reportes.es_llantas = 0 AND reportes.es_terceros = 0)');
-    if (seccionesPermitidas.includes('soldadura')) porSeccion.push('reportes.es_soldadura = 1');
-    if (seccionesPermitidas.includes('automotriz')) porSeccion.push('(reportes.es_automotriz = 1 AND reportes.es_soldadura = 0)');
-    if (seccionesPermitidas.includes('llantas')) porSeccion.push('(reportes.es_llantas = 1 AND reportes.es_soldadura = 0 AND reportes.es_automotriz = 0)');
-    if (seccionesPermitidas.includes('terceros')) porSeccion.push('(reportes.es_terceros = 1 AND reportes.es_soldadura = 0 AND reportes.es_automotriz = 0 AND reportes.es_llantas = 0)');
+    if (seccionesPermitidas.includes('principal')) porSeccion.push('(reportes.es_soldadura = 0 AND reportes.es_automotriz = 0 AND reportes.es_llantas = 0 AND reportes.es_terceros = 0 AND reportes.es_agencia = 0)');
+    if (seccionesPermitidas.includes('soldadura')) porSeccion.push('(reportes.es_soldadura = 1 AND reportes.es_agencia = 0)');
+    if (seccionesPermitidas.includes('automotriz')) porSeccion.push('(reportes.es_automotriz = 1 AND reportes.es_soldadura = 0 AND reportes.es_agencia = 0)');
+    if (seccionesPermitidas.includes('llantas')) porSeccion.push('(reportes.es_llantas = 1 AND reportes.es_soldadura = 0 AND reportes.es_automotriz = 0 AND reportes.es_agencia = 0)');
+    if (seccionesPermitidas.includes('terceros')) porSeccion.push('(reportes.es_terceros = 1 AND reportes.es_soldadura = 0 AND reportes.es_automotriz = 0 AND reportes.es_llantas = 0 AND reportes.es_agencia = 0)');
+    if (seccionesPermitidas.includes('agencia')) porSeccion.push('reportes.es_agencia = 1');
     // requiereAccesoOrdenes_ ya garantizó arriba al menos una sección
     // visible, así que porSeccion nunca queda vacío aquí.
     condiciones.push('(' + porSeccion.join(' OR ') + ')');
@@ -872,7 +907,7 @@ async function agregarTiemposAFilas_(filas) {
 
 async function ordenParaReparacion_(code, nombreUsuario, orden) {
   const [rows] = await pool.query(
-    'SELECT orden, huerta, unidad, descripcion, fecha_salida, terminada_en, es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+    'SELECT orden, huerta, unidad, descripcion, fecha_salida, terminada_en, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (!rows.length) throw new Error('No se encontró la orden ' + orden);
   await requiereAccesoOrdenes_(code, nombreUsuario, 'capturar', permisoDeSeccionOrden_(seccionDeFila_(rows[0])));
   const huertasRestringidas = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
@@ -950,7 +985,7 @@ async function finalizarReparacion(code, nombreUsuario, orden, momentoMs, campos
 // Panel (jefe de taller): confirma la orden terminada -> Fecha de salida =
 // el día en que se finalizó, Atendió = los mecánicos que trabajaron.
 async function confirmarOrdenTerminada(code, nombreUsuario, orden) {
-  const [rows] = await pool.query('SELECT terminada_en, terminada_por, lectura_terminada, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [rows] = await pool.query('SELECT terminada_en, terminada_por, lectura_terminada, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (!rows.length) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionDeFila_(rows[0])), 'capturar');
   const r = rows[0];
@@ -969,7 +1004,7 @@ async function confirmarOrdenTerminada(code, nombreUsuario, orden) {
 
 // Panel: no está de acuerdo -> regresa a En proceso con el motivo (el mecánico lo ve en Taller).
 async function regresarOrdenTerminada(code, nombreUsuario, orden, motivo) {
-  const [rows] = await pool.query('SELECT terminada_en, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [rows] = await pool.query('SELECT terminada_en, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (!rows.length) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionDeFila_(rows[0])), 'capturar');
   const texto = (motivo || '').toString().trim().slice(0, 500);
@@ -987,7 +1022,7 @@ async function actualizarOrden(code, nombreUsuario, orden, campos) {
   // Soldadura o Automotriz) -- se busca antes de entrar al try para que un
   // error de permiso se propague igual que antes (no se devuelva como
   // {success:false}).
-  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (filaSeccion.length === 0) throw new Error('No se encontró la orden ' + orden);
   await requiereAccesoOrdenes_(code, nombreUsuario, 'capturar', permisoDeSeccionOrden_(seccionDeFila_(filaSeccion[0])));
   campos = campos || {};
@@ -1135,7 +1170,7 @@ async function actualizarOrden(code, nombreUsuario, orden, campos) {
 // (no tiene botón para ello) ni poner la Fecha de atención directamente;
 // eso sigue siendo exclusivo del Panel.
 async function marcarOrdenEnProceso(code, nombreUsuario, orden, semanaCodigo) {
-  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (filaSeccion.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionDeFila_(filaSeccion[0])), 'capturar');
   try {
@@ -1224,8 +1259,9 @@ const SECCIONES_INDICADOR = [
   { clave: 'automotriz', nombre: 'Automotriz' },
   { clave: 'llantas', nombre: 'Llantas y Ponches' },
   { clave: 'terceros', nombre: 'Reparaciones con terceros' },
+  { clave: 'agencia', nombre: 'Preventivos agencia' },
 ];
-const PERMISOS_VER_SEMANAS = ['indicadores', 'ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'diesel'];   // diesel: tablero por huerta (nov-2026)
+const PERMISOS_VER_SEMANAS = ['indicadores', 'ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel'];   // diesel: tablero por huerta (nov-2026)
 
 function semanaDeFila_(f) {
   return { id: f.id, codigo: f.codigo, inicio: fechaYmd_(f.fecha_inicio), fin: fechaYmd_(f.fecha_fin) };
@@ -1374,7 +1410,7 @@ async function getIndicadorCumplimientoSemanal(code, nombreUsuario, desdeCodigo,
   const ordenes = {};
   if (folios.length) {
     const [rows] = await pool.query(
-      `SELECT orden, unidad, codigo_unidad, huerta, descripcion, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros
+      `SELECT orden, unidad, codigo_unidad, huerta, descripcion, fecha_salida, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia
          FROM reportes WHERE orden IN (?)`,
       [folios]
     );
@@ -1540,7 +1576,7 @@ async function getIndicadorTiemposReparacion(code, nombreUsuario, desdeCodigo, h
   const huertasRestringidas = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
   const [ords] = await pool.query(
     // También las terminadas que esperan confirmación (nov-2026, Carlos), sin importar las semanas.
-    `SELECT r.orden, r.unidad, r.codigo_unidad, r.huerta, r.descripcion, r.fecha_salida, r.terminada_en, r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros
+    `SELECT r.orden, r.unidad, r.codigo_unidad, r.huerta, r.descripcion, r.fecha_salida, r.terminada_en, r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros, r.es_agencia
        FROM reportes r
       WHERE (r.fecha_salida BETWEEN ? AND ? OR (r.fecha_salida IS NULL AND r.terminada_en IS NOT NULL))
         AND EXISTS (SELECT 1 FROM ordenes_tiempos t WHERE t.orden = r.orden)` +
@@ -1571,7 +1607,7 @@ async function getIndicadorTiemposReparacion(code, nombreUsuario, desdeCodigo, h
   });
   // Reparaciones con el reloj corriendo ahora (para corregir si alguien no dio "Queda pendiente").
   const [abiertas] = await pool.query(
-    `SELECT t.id, t.orden, t.mecanico, t.inicio, r.unidad, r.codigo_unidad, r.huerta, r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros
+    `SELECT t.id, t.orden, t.mecanico, t.inicio, r.unidad, r.codigo_unidad, r.huerta, r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros, r.es_agencia
        FROM ordenes_tiempos t JOIN reportes r ON r.orden = t.orden
       WHERE t.fin IS NULL` + (huertasRestringidas ? ' AND UPPER(TRIM(r.huerta)) IN (?)' : '') + ' ORDER BY t.inicio',
     huertasRestringidas ? [huertasRestringidas] : []);
@@ -1803,7 +1839,7 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
   const [ords] = await pool.query(
     `SELECT r.orden, r.codigo_unidad, r.unidad, r.huerta, r.descripcion, r.nombre, r.fecha, r.fecha_atencion, r.fecha_salida, r.semana_en_proceso,
             r.terminada_en, r.regresada_motivo, r.regresada_en, r.trabajo_realizado, r.costo_reparacion, r.atendio_por,
-            r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros, s.fecha_inicio AS sem_ini, s.fecha_fin AS sem_fin
+            r.es_soldadura, r.es_automotriz, r.es_llantas, r.es_terceros, r.es_agencia, s.fecha_inicio AS sem_ini, s.fecha_fin AS sem_fin
        FROM reportes r LEFT JOIN semanas s ON s.codigo = r.semana_en_proceso
       WHERE UPPER(TRIM(r.huerta)) IN (?) AND (r.fecha_salida IS NULL OR r.fecha_salida >= DATE_SUB(CURDATE(), INTERVAL ? DAY))
       ORDER BY r.fecha_salida IS NOT NULL, r.fecha DESC`, [huertas.map((h) => h.toUpperCase()), dias]);
@@ -1863,7 +1899,7 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
     else { estatus = 'Sin programar'; clave = 'sin_programar'; }
     const fa = o.fecha_atencion ? fechaSoloOrNull(o.fecha_atencion) : null;
     const ultimaPausa = tO.filter((t) => t.fin && t.nota).slice(-1)[0];
-    const tipo = o.es_terceros ? 'Taller externo' : o.es_llantas ? 'Llantas' : o.es_soldadura ? 'Soldadura' : o.es_automotriz ? 'Automotriz' : 'Agrícola';
+    const tipo = o.es_agencia ? 'Agencia' : o.es_terceros ? 'Taller externo' : o.es_llantas ? 'Llantas' : o.es_soldadura ? 'Soldadura' : o.es_automotriz ? 'Automotriz' : 'Agrícola';
     return {
       orden: o.orden, unidad: o.unidad || o.codigo_unidad, codigoUnidad: o.codigo_unidad, huerta: o.huerta, descripcion: o.descripcion || '', reporto: o.nombre || '', tipo,
       fecha: isoOrNull(o.fecha), fechaSalida: o.fecha_salida ? fechaSoloOrNull(o.fecha_salida) : null,
@@ -1950,7 +1986,7 @@ async function sincronizarUbicacionOrdenesAbiertas_(codigoUnidad, huertaNueva, o
 // igual que editarMovimiento/editarCargaDiesel.
 async function editarOrden(code, nombreUsuario, orden, data) {
   data = data || {};
-  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (filaSeccion.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   const seccionAnterior = seccionDeFila_(filaSeccion[0]);
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionAnterior), 'capturar');
@@ -1964,6 +2000,8 @@ async function editarOrden(code, nombreUsuario, orden, data) {
     es_automotriz: data.esAutomotriz ? 1 : 0,
     es_llantas: data.esLlantas ? 1 : 0,
     es_terceros: data.esTerceros ? 1 : 0,
+    // Si el cliente no manda esAgencia (versión vieja del Panel), se conserva.
+    es_agencia: Object.prototype.hasOwnProperty.call(data, 'esAgencia') ? (data.esAgencia ? 1 : 0) : Number(filaSeccion[0].es_agencia || 0),
   });
   if (seccionNueva !== seccionAnterior) {
     await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionNueva), 'capturar');
@@ -1991,6 +2029,7 @@ async function editarOrden(code, nombreUsuario, orden, data) {
     const esAutomotriz = data.esAutomotriz ? 1 : 0;
     const esLlantas = data.esLlantas ? 1 : 0;
     const esTerceros = data.esTerceros ? 1 : 0;
+    const esAgencia = Object.prototype.hasOwnProperty.call(data, 'esAgencia') ? (data.esAgencia ? 1 : 0) : Number(anterior.es_agencia || 0);
     const nota = (data.nota || '').toString().trim();
 
     if (!huerta) return { success: false, error: 'Selecciona la huerta.' };
@@ -2022,10 +2061,11 @@ async function editarOrden(code, nombreUsuario, orden, data) {
 
     await pool.query(
       `UPDATE reportes SET huerta = ?, descripcion = ?, nombre = ?, fecha = ?, fecha_atencion = ?, fecha_salida = ?,
-        refaccionamiento = ?, atendio_por = ?, trabajo_realizado = ?, visto_bueno = ?, dias_atencion = ?, es_soldadura = ?, es_automotriz = ?, es_llantas = ?, es_terceros = ?, en_proceso_sin_fecha = ?, modificado_por = ?, modificado_en = NOW()
+        refaccionamiento = ?, atendio_por = ?, trabajo_realizado = ?, visto_bueno = ?, dias_atencion = ?, es_soldadura = ?, es_automotriz = ?, es_llantas = ?, es_terceros = ?, es_agencia = ?, en_proceso_sin_fecha = ?, modificado_por = ?, modificado_en = NOW()
        WHERE orden = ?`,
-      [huerta, descripcion, nombre, fecha, fechaAtencion, fechaSalida, refaccionamiento, atendioPor, trabajoRealizado, vistoBueno, diasAtencion, esSoldadura, esAutomotriz, esLlantas, esTerceros, enProcesoSinFecha, modificadoPor, orden]
+      [huerta, descripcion, nombre, fecha, fechaAtencion, fechaSalida, refaccionamiento, atendioPor, trabajoRealizado, vistoBueno, diasAtencion, esSoldadura, esAutomotriz, esLlantas, esTerceros, esAgencia, enProcesoSinFecha, modificadoPor, orden]
     );
+    if (esAgencia && !Number(anterior.es_agencia || 0)) await agregarConceptosAgencia_(orden, modificadoPor);
 
     // Indicadores: si se puso o cambió la Fecha de atención, queda en el
     // historial de programación de la orden.
@@ -2047,6 +2087,7 @@ async function editarOrden(code, nombreUsuario, orden, data) {
     if (Number(anterior.es_automotriz || 0) !== esAutomotriz) cambios.push('Automotriz: ' + (esAutomotriz ? 'marcada' : 'quitada'));
     if (Number(anterior.es_llantas || 0) !== esLlantas) cambios.push('Llantas y Ponches: ' + (esLlantas ? 'marcada' : 'quitada'));
     if (Number(anterior.es_terceros || 0) !== esTerceros) cambios.push('Reparaciones con terceros: ' + (esTerceros ? 'marcada' : 'quitada'));
+    if (Number(anterior.es_agencia || 0) !== esAgencia) cambios.push('Preventivos agencia: ' + (esAgencia ? 'marcada' : 'quitada'));
     if ((anterior.dias_atencion === null ? null : Number(anterior.dias_atencion)) !== diasAtencion) {
       cambios.push('días de atención: ' + (anterior.dias_atencion === null || anterior.dias_atencion === undefined ? 'sin definir' : anterior.dias_atencion) + ' → ' + (diasAtencion === null ? 'sin definir' : diasAtencion));
     }
@@ -2116,7 +2157,7 @@ async function editarOrden(code, nombreUsuario, orden, data) {
 // preventivo, para no dejar una referencia suelta a una orden que ya no
 // existe.
 async function eliminarOrden(code, nombreUsuario, orden, motivo) {
-  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [filaSeccion] = await pool.query('SELECT es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (filaSeccion.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requierePermisoPanel_(code, nombreUsuario, permisoDeSeccionOrden_(seccionDeFila_(filaSeccion[0])), 'capturar');
   try {
@@ -2315,7 +2356,7 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
 }
 
 // ---- Órdenes eliminadas (nov-2026) ----
-const PERMISOS_ORDENES_ = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros'];
+const PERMISOS_ORDENES_ = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'];
 async function getOrdenesEliminadas(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PERMISOS_ORDENES_, 'visualizar');
   const [rows] = await pool.query(
@@ -3909,6 +3950,8 @@ const MAQUINARIA_SELECT = `
     m.operador_asignado AS OperadorAsignado,
     m.usuario_asignado_app AS UsuarioAsignadoApp,
     m.admite_terceros AS AdmiteTerceros,
+    m.preventivo_agencia AS PreventivoAgencia,
+    DATE_FORMAT(m.preventivo_agencia_hasta, '%Y-%m-%d') AS PreventivoAgenciaHasta,
     m.empresa_id      AS EmpresaId,
     m.referencia_comercial AS ReferenciaComercial, m.huerta_contable AS HuertaContable, m.segmento AS SegmentoContable,
     emp.nombre        AS Empresa,
@@ -4103,6 +4146,11 @@ async function guardarMaquinaria(code, nombreUsuario, codigoUnidad, data) {
         empresaId || null,
       ]
     );
+    // Dic-2026: sus preventivos los hace la agencia (garantía), opcionalmente hasta una fecha.
+    if (Object.prototype.hasOwnProperty.call(data, 'preventivoAgencia')) {
+      const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(data.preventivoAgenciaHasta || '')) ? data.preventivoAgenciaHasta : null;
+      await pool.query('UPDATE maquinaria SET preventivo_agencia = ?, preventivo_agencia_hasta = ? WHERE codigo_unidad = ?', [data.preventivoAgencia ? 1 : 0, data.preventivoAgencia ? hasta : null, codigo]);
+    }
     // "Referencia" del gasto en Comercial (nov-2026). Si no viene (Panel viejo), se conserva.
     if (Object.prototype.hasOwnProperty.call(data, 'referenciaComercial')) {
       const ref = String(data.referenciaComercial || '').trim().toUpperCase();
@@ -6814,7 +6862,7 @@ async function getRefaccionesNecesarias(code, nombreUsuario, orden) {
 // simple y sin ambigüedad que calcular la diferencia exacta contra lo que
 // ya había — mismo criterio que refacciones_modelos en guardarRefaccion).
 async function guardarRefaccionesNecesarias(code, nombreUsuario, orden, items) {
-  const [ordenRows] = await pool.query('SELECT orden, es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [ordenRows] = await pool.query('SELECT orden, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (ordenRows.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requiereAccesoOrdenes_(code, nombreUsuario, 'capturar', permisoDeSeccionOrden_(seccionDeFila_(ordenRows[0])));
   items = Array.isArray(items) ? items : [];
@@ -6877,7 +6925,7 @@ async function guardarRefaccionesNecesarias(code, nombreUsuario, orden, items) {
 // Pensado sobre todo para Llantas y Ponches / Reparaciones con terceros,
 // pero no se restringe por sección: cualquier orden puede tener un costo.
 async function guardarCostoReparacion(code, nombreUsuario, orden, costo) {
-  const [ordenRows] = await pool.query('SELECT orden, es_soldadura, es_automotriz, es_llantas, es_terceros FROM reportes WHERE orden = ?', [orden]);
+  const [ordenRows] = await pool.query('SELECT orden, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (ordenRows.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
   await requiereAccesoOrdenes_(code, nombreUsuario, 'capturar', permisoDeSeccionOrden_(seccionDeFila_(ordenRows[0])));
 
@@ -10611,7 +10659,7 @@ async function partidasOc_(ids) {
             s.folio AS solicitudFolio, s.orden AS orden, s.proveedor_id AS proveedorId, p.nombre AS proveedor,
             COALESCE(NULLIF(TRIM(pce.codigo), ''), p.codigo_comercial) AS codigoComercial, pce.codigo AS codigoPorEmpresa,
             ref.id AS refaccionId, ref.codigo AS refaccionCodigo, ref.descripcion AS descripcion, ref.no_parte AS noParte, ref.folio_comercial AS folioComercial,
-            rep.unidad AS ordenUnidad, rep.codigo_unidad AS codigoUnidad, mq.empresa_id AS empresaId, emp.nombre AS empresa,
+            rep.unidad AS ordenUnidad, rep.codigo_unidad AS codigoUnidad, mq.empresa_id AS empresaId, emp.nombre AS empresa, rep.es_agencia AS esAgencia,
             cc.codigo_comercial AS codigoGasto, cc.nombre AS cuentaNombre,
             x.tipo AS expTipo, x.serie AS expSerie, x.folio AS expFolio, x.fecha_oc AS expFecha, x.exportado_por AS expPor, x.exportado_en AS expEn
      FROM solicitud_cotizacion_respuesta_items ri
@@ -10647,15 +10695,19 @@ async function partidasOc_(ids) {
     // cuenta contable del equipo (ej. GTS30 = SERVICIO MTTO. TRACTORES).
     // Solo si la cuenta no tiene ese código se va a "Gasto directo".
     let codigoPorCuenta = '';
-    const todoAlGasto = !!x.empresaId && soloGastos.has(Number(x.empresaId));
-    if (todoAlGasto) x.folioComercial = ''; // en esta empresa no se usa el código de producto
+    // Dic-2026: los preventivos de agencia también van todo al gasto (aunque la refacción tenga código de inventario).
+    const porAgencia = !!Number(x.esAgencia);
+    const todoAlGasto = porAgencia || (!!x.empresaId && soloGastos.has(Number(x.empresaId)));
+    if (todoAlGasto) x.folioComercial = ''; // en esta empresa (o preventivo de agencia) no se usa el código de producto
     if (!(x.folioComercial || '').trim() && (x.codigoGasto || '').trim()) {
       codigoPorCuenta = x.codigoGasto.trim();
       x.folioComercial = codigoPorCuenta;
     }
     if (!(x.folioComercial || '').trim()) {
       destino = 'gasto';
-      motivo = todoAlGasto
+      motivo = porAgencia
+        ? 'Preventivo de agencia: va al gasto, pero la cuenta contable del equipo no tiene código de gasto: gasto directo.'
+        : todoAlGasto
         ? 'En ' + (x.empresa || 'esta empresa') + ' todo va al gasto, pero la cuenta contable del equipo no tiene código de gasto: gasto directo.'
         : 'Sin folio comercial ni código de gasto en la cuenta contable del equipo: gasto directo.';
     }
@@ -12359,7 +12411,7 @@ async function getProveedores(code, nombreUsuario) {
   // Reparaciones con terceros (ver abrirModalEditarOrden en Panel.html), no
   // solo la pestaña Refacciones — por eso acepta cualquiera de los tres
   // permisos.
-  await requierePermisoPanel_(code, nombreUsuario, ['refacciones', 'ordenes_llantas', 'ordenes_terceros'], 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['refacciones', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'], 'visualizar');
   const [rows] = await pool.query(`
     SELECT id AS Id, nombre AS Nombre, correo AS Correo, telefono AS Telefono,
            contacto AS Contacto, marcas AS Marcas, notas AS Notas, codigo_comercial AS CodigoComercial,
@@ -12538,7 +12590,7 @@ async function getOrdPendAtencionDias(code, nombreUsuario) {
   // llama en cuanto se abre la pestaña Órdenes sin importar qué sección(es)
   // tenga el usuario -- por eso basta con 'visualizar' en cualquiera de las
   // tres, para no tronar la pestaña a quien solo tiene Soldadura/Automotriz.
-  await requierePermisoPanel_(code, nombreUsuario, ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros'], 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'], 'visualizar');
   const [rows] = await pool.query(
     "SELECT clave, valor FROM configuracion_general WHERE clave IN ('ord_pend_atencion_dias', 'ord_pend_atencion_tipo')"
   );
@@ -13409,7 +13461,7 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     }
     if (!codigoUnidad) return { success: false, error: 'No se pudo determinar el equipo de esta orden.' };
 
-    const [maquinasLabel] = await pool.query('SELECT unidad, usa_gasolina FROM maquinaria WHERE codigo_unidad = ?', [codigoUnidad]);
+    const [maquinasLabel] = await pool.query("SELECT unidad, usa_gasolina, preventivo_agencia, DATE_FORMAT(preventivo_agencia_hasta, '%Y-%m-%d') AS agencia_hasta FROM maquinaria WHERE codigo_unidad = ?", [codigoUnidad]);
     const unidadLabel = maquinasLabel.length > 0 ? maquinasLabel[0].unidad : codigoUnidad;
     // Las órdenes generadas desde una regla de un equipo automotriz
     // (usa_gasolina = 1, el mismo criterio que Combustible Automotriz y
@@ -13418,6 +13470,9 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     // alguien hubiera marcado esa casilla a mano — así Carlos las ve ahí,
     // no mezcladas con la tabla principal (que es la de huertas/agrícola).
     const esAutomotriz = maquinasLabel.length > 0 && !!maquinasLabel[0].usa_gasolina;
+    // Dic-2026: equipo nuevo cuyos preventivos hace la agencia (hasta la fecha marcada, si hay).
+    const esAgencia = maquinasLabel.length > 0 && !!Number(maquinasLabel[0].preventivo_agencia)
+      && (!maquinasLabel[0].agencia_hasta || maquinasLabel[0].agencia_hasta >= ahoraMexico_().slice(0, 10));
 
     const ubicMap = await getUbicacionesActuales_();
     const huerta = ubicMap[codigoUnidad] || '';
@@ -13450,9 +13505,9 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
 
     const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
     await pool.query(
-      `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, es_automotriz)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)`,
-      [orden, codigoUnidad, unidadLabel, huerta, descripcion, data.nombre, esAutomotriz ? 1 : 0]
+      `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, es_automotriz, es_agencia)
+       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?)`,
+      [orden, codigoUnidad, unidadLabel, huerta, descripcion, data.nombre, esAutomotriz ? 1 : 0, esAgencia ? 1 : 0]
     );
 
     const lecturaGeneracion = (data.lecturaActual === '' || data.lecturaActual === undefined || data.lecturaActual === null)
@@ -13478,6 +13533,7 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
         [filas]
       );
     }
+    if (esAgencia) await agregarConceptosAgencia_(orden, data.nombre);
 
     return { success: true, orden };
   } catch (err) {

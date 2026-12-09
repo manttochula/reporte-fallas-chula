@@ -4263,3 +4263,25 @@ INSERT IGNORE INTO configuracion (clave, valor) VALUES ('migracion_nombres_unida
 -- Dic-2026: el departamento del equipo puede ser cualquiera del Catálogo → Departamentos
 -- (nombres de hasta 50 caracteres); antes la columna era de 20.
 ALTER TABLE maquinaria MODIFY departamento VARCHAR(50) DEFAULT NULL;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): preventivos que hace la AGENCIA (equipos nuevos, en
+-- garantía). Cobran refacciones + mano de obra + kilometraje y todo se va
+-- directo al gasto (OC de gastos con el código de la cuenta, p. ej. GTS30),
+-- aunque las refacciones tengan código de inventario.
+--   reportes.es_agencia: la orden va en el apartado "Preventivos agencia".
+--   maquinaria.preventivo_agencia (+ _hasta): sus preventivos los hace la
+--   agencia; las órdenes que se generen salen con es_agencia = 1.
+-- ------------------------------------------------------------
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'es_agencia');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN es_agencia TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'maquinaria' AND column_name = 'preventivo_agencia');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE maquinaria ADD COLUMN preventivo_agencia TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN preventivo_agencia_hasta DATE DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+UPDATE usuarios
+SET panel_permisos = JSON_SET(panel_permisos, '$.ordenes_agencia', JSON_EXTRACT(panel_permisos, '$.ordenes'))
+WHERE panel_permisos IS NOT NULL
+  AND JSON_VALID(panel_permisos)
+  AND JSON_EXTRACT(panel_permisos, '$.ordenes') IS NOT NULL
+  AND JSON_EXTRACT(panel_permisos, '$.ordenes_agencia') IS NULL;

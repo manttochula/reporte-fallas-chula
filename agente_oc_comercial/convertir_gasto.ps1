@@ -582,7 +582,10 @@ function Abrir-Conversion([IntPtr]$doc, [string]$dest, [int]$procId, [string]$pa
     $vistas += ('Ctrl+' + $k + ' = "' + $t + '"')
     [Cmx]::Cerrar($dlg); Start-Sleep -Seconds 1
   }
+  # Dic-2026: si ninguna tecla abre nada, casi siempre es que la OC ya no se puede convertir (ya surtida/convertida o cancelada).
+  $estadoOc = @([Cmx]::Controles($doc) | Where-Object { $_.Text -match '^\s*(SURTID|CANCELAD|PARCIALMENTE)' } | ForEach-Object { $_.Text.Trim() }) | Select-Object -First 1
   [Cmx]::Cerrar($doc)
+  if ($estadoOc) { Falla $paso ('La OC dice "' + $estadoOc + '": ya no se puede convertir (¿ya se convirtió a mano o está cancelada?). Revísala en Comercial; si ya está convertida, márcala como hecha en el sistema.') }
   Falla $paso ('No encontré la tecla de "Convertir a ' + $dest + '"' + $(if ($empresa) { ' en ' + $empresa } else { '' }) + ' (' + ($vistas -join ', ') + '). Dime qué tecla tiene en el menú Ordenar de la OC.')
 }
 
@@ -699,7 +702,8 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
   $seg = ([string]$g.segmento).Trim()
   if (-not $seg) { return 'Segmento: (el sistema no tiene segmento para esta OC; ponlo a mano)' }
   $marca = Join-Path (Split-Path -Parent $Trabajo) 'segmento_probado.txt'
-  if (-not $Probar -and -not (Test-Path $marca)) { return ('Segmento ' + $seg + ': pendiente (la primera vez córrelo con probar_conversion_gasto.bat)') }
+  # Dic-2026: ya probado en la PC principal (30-nov); en las demás PCs corre solo también (es de buena fe:
+  # si algo falla cierra la partida sin guardar y avisa "ponlo a mano"). La marca queda como registro.
   $paso = 'Segmento de las partidas'
   $pend = New-Object 'System.Collections.Generic.List[string]'
   foreach ($p in @($g.productos)) { if ($p) { [void]$pend.Add(([string]$p).Trim().ToUpper()) } }
@@ -750,7 +754,7 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
       $hechos += ($cod + ' = ' + $seg); [void]$pend.Remove($cod)
     }
     if ($vistos.Count -eq 0) { throw 'No pude abrir ninguna partida con doble clic.' }
-    if ($Probar -and -not (Test-Path $marca)) { Set-Content -Path $marca -Value ('Probado ' + (Get-Date -Format 's') + ': ' + ($hechos -join ', ')) -Encoding UTF8 }
+    if (-not (Test-Path $marca)) { Set-Content -Path $marca -Value ('Probado ' + (Get-Date -Format 's') + ': ' + ($hechos -join ', ')) -Encoding UTF8 }
     $falta = if ($pend.Count) { ' · FALTA en: ' + ($pend -join ', ') } else { '' }
     Write-L ('Segmento: ' + ($hechos -join ', ') + $falta)
     return ('Segmento: ' + ($hechos -join ', ') + $falta)
@@ -846,8 +850,19 @@ function Convertir-Gasto($g, [int]$procId) {
   # La barra de la conversión: Aceptar (1º), Cancelar (2º) y a veces otro más. Sus nombres no se pueden leer.
   $como = 'clic en Aceptar (1er botón de la barra)'
   if (-not (Clic-BotonPosicion $dlg 1 2)) { [System.Windows.Forms.SendKeys]::SendWait('%a'); $como = 'Alt+A' }
-  $res = Esperar-Ventana $procId '' 'Resultados del Proceso*' 30
-  if ($res -eq [IntPtr]::Zero) {
+  # Dic-2026: a veces Comercial abre directo el documento convertido sin mostrar "Resultados del Proceso".
+  $res = [IntPtr]::Zero; $gasDirecto = [IntPtr]::Zero
+  $finEsp = (Get-Date).AddSeconds(40)
+  while ((Get-Date) -lt $finEsp -and $res -eq [IntPtr]::Zero -and $gasDirecto -eq [IntPtr]::Zero) {
+    foreach ($w in [Cmx]::Ventanas($procId)) {
+      $tw = [Cmx]::Titulo($w)
+      if ($tw -like 'Resultados del Proceso*') { $res = $w }
+      elseif ([Cmx]::Clase($w) -eq 'TDlgDoctoGeneralI' -and $w -ne $doc -and (Test-MismoDestino $tw $dest)) { $gasDirecto = $w }
+    }
+    if ($res -eq [IntPtr]::Zero -and $gasDirecto -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 300 }
+  }
+  if ($gasDirecto -ne [IntPtr]::Zero) { Write-L ('Comercial abrió directo "' + [Cmx]::Titulo($gasDirecto) + '" (sin Resultados del Proceso).') }
+  elseif ($res -eq [IntPtr]::Zero) {
     $av = Leer-Avisos $procId
     # Después de intentar Aceptar ya no se toca nada: puede que sí se haya convertido (2-nov: pasó con F8).
     $vent = (([Cmx]::Ventanas($procId) | ForEach-Object { [Cmx]::Clase($_) + ' "' + [Cmx]::Titulo($_) + '"' }) -join '; ')
@@ -855,8 +870,10 @@ function Convertir-Gasto($g, [int]$procId) {
     Falla $paso ('Di ' + $como + ' pero no vi "Resultados del Proceso". No toqué nada más: revisa en Comercial si la OC se convirtió. ' + ($av -join ' '))
     Falla $paso ('No salió "Resultados del Proceso". ' + ($av -join ' '))
   }
-  $btn = [Cmx]::Controles($res) | Where-Object { $_.Text -match 'Continuar' } | Select-Object -First 1
-  if ($btn) { [Cmx]::Clic($btn.H) } else { [void][Cmx]::Activar($res); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+  if ($res -ne [IntPtr]::Zero) {
+    $btn = [Cmx]::Controles($res) | Where-Object { $_.Text -match 'Continuar' } | Select-Object -First 1
+    if ($btn) { [Cmx]::Clic($btn.H) } else { [void][Cmx]::Activar($res); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+  }
 
   # 5) Gasto: Serie y Folio de la factura
   $paso = 'Serie y folio del gasto'

@@ -29,7 +29,7 @@ param(
   [switch]$SoloFunciones      # pruebas: solo carga las funciones, no corre nada
 )
 
-$AGENTE_VERSION = '2026.12.03'
+$AGENTE_VERSION = '2026.12.10'
 $SEP = [string][char]172      # separador de Inserta_Documento (kTokenSeparadorSACICOM)
 $TIPO_COMPRAS = '2'
 $DOCTO_ORDEN_COMPRA = '17'
@@ -255,6 +255,8 @@ try {
     }
     return
   }
+  # Dic-2026: en horario de pausa (contabilidad) el sistema no manda trabajo.
+  if ($trabajo.pausa) { Write-Log ([string]$trabajo.pausa + ': no hago movimientos en Comercial.'); return }
   $empresas = @($trabajo.empresas)
 
   # --- Facturas al almacén digital (no necesita Excel ni Comercial) ---

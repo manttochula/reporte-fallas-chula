@@ -11138,6 +11138,40 @@ async function pedirActualizarAgente(code, nombreUsuario, id, cancelar) {
   return { success: true };
 }
 
+// ---- Pausa del agente (dic-2026, Edith/Carlos) ----
+// Horarios en que el agente NO hace movimientos en Comercial (p. ej. jueves de
+// 08:00 a 12:00, cuando contabilidad trabaja en Comercial). En esos horarios
+// agenteOcTrabajo no le entrega trabajo: el agente sigue vivo y retoma al terminar.
+// configuracion.agente_pausas = JSON [{ dia: 1..7 (1 = lunes), desde: 'HH:MM', hasta: 'HH:MM' }]
+const AGENTE_PAUSAS_DEFAULT_ = [{ dia: 4, desde: '08:00', hasta: '12:00' }];
+const DIAS_SEMANA_ = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+function normalizarPausasAgente_(lista) {
+  const hhmm = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || '')) ? String(t) : null;
+  return (Array.isArray(lista) ? lista : []).map((p) => ({ dia: Number(p && p.dia), desde: hhmm(p && p.desde), hasta: hhmm(p && p.hasta) }))
+    .filter((p) => p.dia >= 1 && p.dia <= 7 && p.desde && p.hasta && p.desde < p.hasta).slice(0, 20);
+}
+async function leerPausasAgente_() {
+  const [[r]] = await pool.query("SELECT valor FROM configuracion WHERE clave = 'agente_pausas'");
+  if (!r) return AGENTE_PAUSAS_DEFAULT_.slice();
+  try { return normalizarPausasAgente_(JSON.parse(r.valor)); } catch (e) { return AGENTE_PAUSAS_DEFAULT_.slice(); }
+}
+// ¿Ahora (hora de México) cae en una pausa? Regresa la pausa o null.
+function pausaVigenteAgente_(pausas, ahora) {
+  const t = positrace.horaMexico_(ahora || new Date()); // 'YYYY-MM-DD HH:MM:SS'
+  const d = new Date(t.slice(0, 10) + 'T12:00:00Z').getUTCDay(); // 0 = domingo
+  const dia = d === 0 ? 7 : d;
+  const hm = t.slice(11, 16);
+  return (pausas || []).find((p) => p.dia === dia && hm >= p.desde && hm < p.hasta) || null;
+}
+function textoPausaAgente_(p) { return DIAS_SEMANA_[p.dia] + ' de ' + p.desde + ' a ' + p.hasta; }
+async function guardarPausasAgente(code, nombreUsuario, lista) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const pausas = normalizarPausasAgente_(lista);
+  await pool.query("INSERT INTO configuracion (clave, valor) VALUES ('agente_pausas', ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)", [JSON.stringify(pausas)]);
+  await registrarAuditoria_('configuracion', 'agente_pausas', 'editar', nombreUsuario, pausas.map(textoPausaAgente_).join('; ') || 'sin pausas');
+  return { success: true, pausas };
+}
+
 // Lo llama el AGENTE (no el Panel). info: { version, equipo, hojaComercialEmpresas }.
 async function agenteOcTrabajo(token, info) {
   const ag = await agenteDeClave_(token);
@@ -11149,6 +11183,9 @@ async function agenteOcTrabajo(token, info) {
   else await pool.query('UPDATE agentes_comercial SET visto = ? WHERE id = ?', [visto, ag.id]);
   const actualizar = await actualizacionAgente_(ag, info);
   if (actualizar) return { success: true, agente: ag.principal ? 'PC principal' : ag.nombre, actualizar, empresas: [], facturas: [], gastos: [] };
+  // Dic-2026: en horario de pausa (contabilidad) no se le da trabajo.
+  const pausa = pausaVigenteAgente_(await leerPausasAgente_());
+  if (pausa) return { success: true, agente: ag.principal ? 'PC principal' : ag.nombre, pausa: 'Pausa: ' + textoPausaAgente_(pausa) + ' (contabilidad)', empresas: [], facturas: [], gastos: [] };
   await encolarOcAutomaticas_();
   return { success: true, agente: ag.principal ? 'PC principal' : ag.nombre, empresas: await ocsPendientesAgente_(ag), facturas: await facturasPorArchivar_(ag), gastos: (await datosOcPorCompletar_(ag)).concat(await gastosPorConvertir_(ag)) };
 }
@@ -11249,6 +11286,7 @@ async function getAgentesComercial(code, nombreUsuario) {
     principalActualizar: pedidoActualizar_(v.agente_oc_actualizar_principal),
     versionServidor: versionAgenteServidor_(),
     versionAutoactualiza: AGENTE_VERSION_AUTOACTUALIZA_,
+    pausas: await leerPausasAgente_(),
     agentes: ags.map((a) => ({ id: a.id, nombre: a.nombre, usuarios: usuariosDeJson_(a.usuarios), activo: !!a.activo, visto: agenteVisto_(a.visto), actualizar: pedidoActualizar_(v['agente_oc_actualizar_' + a.id]), creadoPor: a.creado_por || '', creadoEn: isoOrNull(a.creado_en) })),
     usuariosPanel: us.filter((u) => tieneAccesoModulo_(u.modulos, 'Panel')).map((u) => u.nombre),
   };
@@ -15063,6 +15101,7 @@ module.exports = {
   getRecursosParaAvanceHuerta,
   asignarActividadCatalogoACuadros,
   getDepartamentosCatalogo,
+  guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

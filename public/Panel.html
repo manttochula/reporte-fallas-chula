@@ -26024,6 +26024,34 @@ function actualizacionPcAgente_(v, pedido, id, puede){
   return '<div class="ocx-auto-aviso">⬆ Hay una versión nueva del agente (v' + escapeHtml(nueva) + '; esta PC tiene v' + escapeHtml(v.version) + ').' +
     (puede ? ' <button type="button" class="row-view agc-act" data-id="' + id + '">Actualizar ahora</button>' : '') + '</div>';
 }
+// Dic-2026: pausas del agente (p. ej. jueves 08:00–12:00, contabilidad).
+const AGC_DIAS_ = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+function pintarPausasAgente_(pausas, puede){
+  const cont = document.getElementById('agc-pausas'); if(!cont) return;
+  const fila = function(p){
+    return '<div class="agc-pausa" style="display:flex;gap:6px;align-items:center;margin:3px 0;">' +
+      '<select class="agc-p-dia"' + (puede ? '' : ' disabled') + '>' + AGC_DIAS_.map(function(d, i){ return i ? '<option value="' + i + '"' + (Number(p.dia) === i ? ' selected' : '') + '>' + d + '</option>' : ''; }).join('') + '</select>' +
+      ' de <input type="time" class="agc-p-desde" value="' + escapeHtml(p.desde || '08:00') + '" style="width:auto;"' + (puede ? '' : ' disabled') + '>' +
+      ' a <input type="time" class="agc-p-hasta" value="' + escapeHtml(p.hasta || '12:00') + '" style="width:auto;"' + (puede ? '' : ' disabled') + '>' +
+      (puede ? ' <button type="button" class="row-view agc-p-quitar" title="Quitar">✕</button>' : '') + '</div>';
+  };
+  cont.innerHTML = pausas.length ? pausas.map(fila).join('') : '<div class="mnt-subtext agc-sin-pausas">Sin pausas: el agente trabaja a cualquier hora.</div>';
+  const enlazar = function(){ cont.querySelectorAll('.agc-p-quitar').forEach(function(b){ b.onclick = function(){ b.closest('.agc-pausa').remove(); }; }); };
+  enlazar();
+  const add = document.getElementById('agc-pausa-agregar');
+  if(add) add.onclick = function(){ const v = cont.querySelector('.agc-sin-pausas'); if(v) v.remove(); cont.insertAdjacentHTML('beforeend', fila({ dia: 4, desde: '08:00', hasta: '12:00' })); enlazar(); };
+  const gu = document.getElementById('agc-pausa-guardar');
+  if(gu) gu.onclick = function(){
+    const lista = Array.from(cont.querySelectorAll('.agc-pausa')).map(function(f){ return { dia: Number(f.querySelector('.agc-p-dia').value), desde: f.querySelector('.agc-p-desde').value, hasta: f.querySelector('.agc-p-hasta').value }; });
+    const mal = lista.find(function(p){ return !p.desde || !p.hasta || p.desde >= p.hasta; });
+    const st = document.getElementById('agc-pausa-status');
+    if(mal){ st.textContent = 'Revisa los horarios: "a" debe ser después de "de".'; return; }
+    gu.disabled = true;
+    google.script.run.withSuccessHandler(function(x){ gu.disabled = false; st.textContent = x && x.success ? 'Guardado ✓' : ((x && x.error) || 'No se pudo.'); if(x && x.success) pintarPausasAgente_(x.pausas, true); })
+      .withFailureHandler(function(){ gu.disabled = false; st.textContent = 'No se pudo guardar.'; })
+      .guardarPausasAgente(ACCESS_CODE, PANEL_USUARIO, lista);
+  };
+}
 function cargarAgentesComercial_(){
   const caja = document.getElementById('agc-lista');
   if(!caja) return;
@@ -26044,7 +26072,11 @@ function cargarAgentesComercial_(){
       caja.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><b>PCs con agente</b>' +
         (puede ? '<button type="button" class="row-view" id="agc-agregar">+ Agregar PC</button>' : '') + '</div>' +
         '<div class="mnt-subtext">Cada PC atiende las compras de sus usuarios (quien hizo la solicitud de cotización): las carga a Comercial, guarda la factura en el almacén y la convierte a gasto. La PC principal atiende lo de los demás.</div>' +
-        '<div class="table-wrap"><table><thead><tr><th>PC</th><th>Usuarios</th><th>Estado</th><th></th></tr></thead><tbody>' + filas.join('') + '</tbody></table></div>';
+        '<div class="table-wrap"><table><thead><tr><th>PC</th><th>Usuarios</th><th>Estado</th><th></th></tr></thead><tbody>' + filas.join('') + '</tbody></table></div>' +
+        '<div style="margin-top:8px;"><b>Pausas del agente</b> <span class="mnt-subtext" style="display:inline;">— en estos horarios el agente no hace movimientos en Comercial (contabilidad); lo pendiente lo retoma al terminar.</span></div>' +
+        '<div id="agc-pausas"></div>' +
+        (puede ? '<div style="display:flex;gap:6px;margin-top:4px;"><button type="button" class="row-view" id="agc-pausa-agregar">+ Agregar horario</button><button type="button" class="row-view" id="agc-pausa-guardar">Guardar pausas</button><span class="mnt-subtext" id="agc-pausa-status" style="display:inline;"></span></div>' : '');
+      pintarPausasAgente_(r.pausas || [], puede);
       const ag = document.getElementById('agc-agregar');
       if(ag) ag.addEventListener('click', function(){ abrirModalAgente_(null); });
       caja.querySelectorAll('.agc-act').forEach(function(b){

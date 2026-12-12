@@ -117,14 +117,21 @@
     cursor: pointer;
   }
 
-  .panel-tabs{ display:flex; gap:8px; margin: 18px 0 16px; }
+  /* Dic-2026 (Carlos): las pestañas de arriba son botones como los del menú de la app. */
+  .panel-tabs{ display:grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap:10px; margin: 18px 0 16px; }
   .panel-tab{
-    padding: 9px 18px;
-    font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:0.05em;
+    display:flex; align-items:center; gap:10px; min-height:58px; padding:10px 12px;
+    font-family:'Oswald', sans-serif; font-weight:600; font-size:13px; letter-spacing:0.02em; line-height:1.15;
     text-transform:uppercase; border:1px solid var(--line); background: var(--panel);
-    color: var(--text-dim); border-radius:3px; cursor:pointer;
+    color: var(--text); border-radius:8px; cursor:pointer; user-select:none;
+    transition: transform .08s ease, border-color .15s ease, background .15s ease;
   }
-  .panel-tab.active{ background: var(--amber); color:#1C1E1F; border-color: var(--amber); font-weight:600; }
+  .panel-tab:hover{ border-color: var(--amber); }
+  .panel-tab:active{ transform: scale(0.97); }
+  .panel-tab .ic{ flex:none; width:34px; height:34px; border-radius:8px; display:flex; align-items:center; justify-content:center; background: rgba(232,135,30,0.14); font-size:18px; }
+  .panel-tab.active{ background: var(--amber); color:#1C1E1F; border-color: var(--amber); }
+  .panel-tab .t{ min-width:0; overflow-wrap:anywhere; }
+  .panel-tab.active .ic{ background: rgba(28,30,31,0.15); }
 
   .usr-form{ display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
   /* Nov-2026: tablero de diesel por huerta (como la hoja "Control de diesel") */
@@ -738,6 +745,14 @@
      cuando hay varios proveedores — eso es normal, por eso el modal ahora es
      más ancho y .table-wrap ya trae scroll horizontal propio si hace falta. */
   #cot-ver-modal-overlay .maq-modal{ max-width:min(96vw, 1300px); }
+  /* Dic-2026: "Recorridos de más" ancho y con texto que se lea */
+  #ahx-lista table{ min-width:0; width:100%; font-size:13px; }
+  #ahx-lista td{ color:#1C1E1F; background:#fff; border-bottom:1px solid #ddd; vertical-align:middle; }
+  #ahx-lista tr:nth-child(even) td{ background:#f6f6f4; }
+  #ahx-lista th{ background:#26292B; color:#EDECE7; white-space:nowrap; }
+  #ahx-lista td b{ color:#1C1E1F; }
+  #ahx-lista .ahx-cambio{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #ahx-lista .ahx-cambio select{ min-width:200px; }
   #cot-ver-contenido table{ min-width:0; }
   #cot-ver-contenido td{ color: var(--text); }
   .cot-cmp-wrap{ max-height:60vh; overflow-y:auto; }
@@ -1595,29 +1610,29 @@
       </div>
     </div>
     <div class="panel-tabs">
-      <div class="panel-tab active" id="ptab-ordenes">Órdenes</div>
-      <div class="panel-tab" id="ptab-diesel">Combustible Agrícola</div>
-      <div class="panel-tab" id="ptab-combustible-automotriz">Combustible Automotriz</div>
-      <div class="panel-tab" id="ptab-combustible-general">Combustible General</div>
-      <div class="panel-tab" id="ptab-movimientos">Movimientos</div>
-      <div class="panel-tab" id="ptab-maquinaria">Maquinaria</div>
-      <div class="panel-tab" id="ptab-catalogo">Catálogo</div>
-      <div class="panel-tab" id="ptab-mantenimiento">Preventivos Agrícolas</div>
-      <div class="panel-tab" id="ptab-servicios-automotrices">Servicios Automotrices</div>
-      <div class="panel-tab" id="ptab-refacciones">Refacciones</div>
-      <div class="panel-tab" id="ptab-insumos">Insumos</div>
-      <div class="panel-tab" id="ptab-seguros">Seguros</div>
-      <div class="panel-tab" id="ptab-verificaciones">Verificaciones</div>
-      <div class="panel-tab" id="ptab-gps">GPS</div>
-      <div class="panel-tab" id="ptab-avancehuerta">Avance Huerta</div>
-      <div class="panel-tab" id="ptab-indicadores">Indicadores</div>
-      <div class="panel-tab" id="ptab-operadores">Operadores</div>
-      <div class="panel-tab" id="ptab-usuarios">Usuarios</div>
+      <div class="panel-tab active" id="ptab-ordenes"><span class="ic">🛠️</span><span class="t">Órdenes</span></div>
+      <div class="panel-tab" id="ptab-diesel"><span class="ic">🚜</span><span class="t">Combustible Agrícola</span></div>
+      <div class="panel-tab" id="ptab-combustible-automotriz"><span class="ic">⛽</span><span class="t">Combustible Automotriz</span></div>
+      <div class="panel-tab" id="ptab-combustible-general"><span class="ic">📊</span><span class="t">Combustible General</span></div>
+      <div class="panel-tab" id="ptab-movimientos"><span class="ic">🔄</span><span class="t">Movimientos</span></div>
+      <div class="panel-tab" id="ptab-maquinaria"><span class="ic">🚛</span><span class="t">Maquinaria</span></div>
+      <div class="panel-tab" id="ptab-catalogo"><span class="ic">📚</span><span class="t">Catálogo</span></div>
+      <div class="panel-tab" id="ptab-mantenimiento"><span class="ic">🗓️</span><span class="t">Preventivos Agrícolas</span></div>
+      <div class="panel-tab" id="ptab-servicios-automotrices"><span class="ic">🚗</span><span class="t">Servicios Automotrices</span></div>
+      <div class="panel-tab" id="ptab-refacciones"><span class="ic">⚙️</span><span class="t">Refacciones</span></div>
+      <div class="panel-tab" id="ptab-insumos"><span class="ic">📦</span><span class="t">Insumos</span></div>
+      <div class="panel-tab" id="ptab-seguros"><span class="ic">🛡️</span><span class="t">Seguros</span></div>
+      <div class="panel-tab" id="ptab-verificaciones"><span class="ic">✅</span><span class="t">Verificaciones</span></div>
+      <div class="panel-tab" id="ptab-gps"><span class="ic">📍</span><span class="t">GPS</span></div>
+      <div class="panel-tab" id="ptab-avancehuerta"><span class="ic">🌱</span><span class="t">Avance Huerta</span></div>
+      <div class="panel-tab" id="ptab-indicadores"><span class="ic">📈</span><span class="t">Indicadores</span></div>
+      <div class="panel-tab" id="ptab-operadores"><span class="ic">👷</span><span class="t">Operadores</span></div>
+      <div class="panel-tab" id="ptab-usuarios"><span class="ic">👤</span><span class="t">Usuarios</span></div>
     </div>
 
     <!-- Dic-2026: Avance Huerta → recorridos de más (cambiar la actividad del recorrido). -->
     <div class="maq-modal-overlay" id="ahx-overlay">
-      <div class="maq-modal" style="max-width:1100px;">
+      <div class="maq-modal" style="max-width:min(97vw, 1600px); width:97vw;">
         <span class="maq-modal-close" id="ahx-close">&times;</span>
         <h3 style="margin-top:0;">Recorridos de más</h3>
         <div class="mnt-subtext" style="margin-bottom:8px;">Recorridos que siguieron pasando por un cuadro que ya tenía completas las pasadas de esa actividad. Casi siempre el operador ya estaba haciendo otra actividad y no la cambió en la app: elige la actividad correcta y desde qué hora (lo de antes se queda igual). Al aplicar se recalcula el avance de la huerta.</div>
@@ -9722,11 +9737,11 @@ function ahxPintar_(){
   document.getElementById('ahx-lista').innerHTML = '<div class="table-wrap"><table><thead><tr><th>Recorrido</th><th>Operador · equipo</th><th>Actividad registrada</th><th>Cuadro</th><th>Pasadas (necesarias)</th><th>De más</th><th>Cambiar a</th></tr></thead><tbody>' +
     r.filas.map(function(f, i){
       return '<tr><td>' + escapeHtml(new Date(f.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })) + (f.fin ? '–' + escapeHtml(new Date(f.fin).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })) : '') + '</td>'
-        + '<td>' + escapeHtml(f.operador) + '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(f.equipo) + '</span></td><td><b>' + escapeHtml(f.trabajo) + '</b></td><td>' + escapeHtml(f.cuadro) + '</td>'
-        + '<td>' + f.pasadasTotales + ' (' + f.necesarias + ')</td><td style="color:var(--danger);font-weight:700;">+' + f.deMas + '</td>'
-        + '<td>' + (puede ? '<select class="ahx-act" data-i="' + i + '"><option value="">Actividad correcta...</option>' + opts(f.trabajo) + '</select>'
-          + '<div style="font-size:11.5px;margin-top:3px;">desde <input type="datetime-local" class="ahx-desde" data-i="' + i + '" value="' + ahxHoraLocal_(f.desdeHora) + '" style="width:auto;font-size:11.5px;"></div>'
-          + '<button type="button" class="export-btn ahx-aplicar" data-i="' + i + '" style="padding:3px 8px;font-size:11.5px;margin-top:3px;">Aplicar</button>' : '—') + '</td></tr>';
+        + '<td>' + escapeHtml(f.operador) + '<br><span style="color:#555;font-size:12px;">' + escapeHtml(f.equipo) + '</span></td><td><b>' + escapeHtml(f.trabajo) + '</b></td><td>' + escapeHtml(f.cuadro) + '</td>'
+        + '<td>' + f.pasadasTotales + ' (' + f.necesarias + ')</td><td style="color:#C24B3F;font-weight:700;">+' + f.deMas + '</td>'
+        + '<td>' + (puede ? '<div class="ahx-cambio"><select class="ahx-act" data-i="' + i + '"><option value="">Actividad correcta...</option>' + opts(f.trabajo) + '</select>'
+          + '<span style="font-size:12px;">desde</span> <input type="datetime-local" class="ahx-desde" data-i="' + i + '" value="' + ahxHoraLocal_(f.desdeHora) + '" style="width:auto;font-size:12px;">'
+          + '<button type="button" class="maq-save-btn ahx-aplicar" data-i="' + i + '" style="padding:5px 12px;font-size:12px;width:auto;max-width:none;margin:0;">Aplicar</button></div>' : '—') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   document.querySelectorAll('.ahx-aplicar').forEach(function(b){ b.addEventListener('click', function(){
     var i = Number(b.dataset.i), f = r.filas[i];

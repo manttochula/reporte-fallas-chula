@@ -972,6 +972,43 @@ async function crearOrdenAlmacen_(empresaId, usuario, descripcion) {
     [orden, (descripcion || 'Compra para almacén').slice(0, 1000), (usuario || 'Panel').toString().slice(0, 255), empresaId]);
   return orden;
 }
+// Segmento de una unidad: el del equipo (Catálogo de maquinaria) o, si no tiene, el de la
+// cuenta contable de su tipo de unidad para su empresa.
+async function segmentosDeUnidades_(codigos) {
+  const lista = Array.from(new Set((codigos || []).filter(Boolean)));
+  if (!lista.length) return {};
+  const [r] = await pool.query(
+    `SELECT m.codigo_unidad, m.segmento AS ms, cc.segmento AS cs FROM maquinaria m
+       LEFT JOIN tipos_unidad t ON LOWER(TRIM(t.nombre)) = LOWER(TRIM(m.tipo_unidad))
+       LEFT JOIN cuentas_contables cc ON cc.id = ${sqlCuentaTipoEmpresa_('t', 'm')}
+      WHERE m.codigo_unidad IN (?)`, [lista]);
+  const out = {};
+  r.forEach((x) => { out[x.codigo_unidad] = String(x.ms || x.cs || '').trim(); });
+  return out;
+}
+// Dic-2026: reparte la cantidad de una compra nueva de almacén por el segmento de las
+// unidades a las que se cargó lo comprado antes (lo que no se ha "arrastrado" todavía).
+// Regresa [{ cantidad, segmento }] (lo que sobra va al final, sin segmento) y los ids de consumos.
+async function repartoSegmentosAlmacen_(refaccionId, cantidad) {
+  const [cons] = await pool.query(
+    `SELECT c.id, c.cantidad, rp.codigo_unidad FROM stock_consumos c LEFT JOIN reportes rp ON rp.orden = c.orden
+      WHERE c.refaccion_id = ? AND c.arrastrado_en IS NULL ORDER BY c.id`, [Number(refaccionId)]);
+  if (!cons.length) return { partes: [{ cantidad, segmento: '' }], consumos: [] };
+  const seg = await segmentosDeUnidades_(cons.map((c) => c.codigo_unidad));
+  const porSeg = new Map();
+  cons.forEach((c) => { const k = seg[c.codigo_unidad] || ''; porSeg.set(k, (porSeg.get(k) || 0) + Number(c.cantidad)); });
+  const conSeg = Array.from(porSeg.entries()).filter(([k]) => k).sort((a, b) => b[1] - a[1]);
+  const partes = [];
+  let queda = Number(cantidad);
+  for (const [k, q] of conSeg) {
+    if (queda <= 0) break;
+    const toma = Math.round(Math.min(q, queda) * 1000) / 1000;
+    partes.push({ cantidad: toma, segmento: k.slice(0, 20) });
+    queda = Math.round((queda - toma) * 1000) / 1000;
+  }
+  if (queda > 0) partes.push({ cantidad: queda, segmento: '' });
+  return { partes, consumos: cons.map((c) => c.id) };
+}
 // Panel: existencias de las compras de almacén, con mínimo y avisos.
 async function getExistenciasAlmacen(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'visualizar');
@@ -982,8 +1019,9 @@ async function getExistenciasAlmacen(code, nombreUsuario) {
   if (!ids.length) return { success: true, productos: [], empresas };
   const [refs] = await pool.query('SELECT id, codigo, no_parte, descripcion, folio_comercial, stock_minimo FROM refacciones WHERE id IN (?)', [ids]);
   const [cons] = await pool.query(
-    `SELECT c.refaccion_id, c.orden, c.cantidad, c.precio_unitario, c.iva_pct, c.creado_en, rep.unidad
+    `SELECT c.refaccion_id, c.orden, c.cantidad, c.precio_unitario, c.iva_pct, c.creado_en, c.arrastrado_en, rep.unidad, rep.codigo_unidad
        FROM stock_consumos c LEFT JOIN reportes rep ON rep.orden = c.orden WHERE c.refaccion_id IN (?) ORDER BY c.id DESC`, [ids]);
+  const segU = await segmentosDeUnidades_(cons.map((c) => c.codigo_unidad));
   const productos = refs.map((r) => {
     const ls = lotes.filter((l) => l.refaccionId === r.id);
     const comprado = ls.reduce((a, l) => a + l.cantidad, 0), consumido = ls.reduce((a, l) => a + l.consumido, 0);
@@ -992,7 +1030,10 @@ async function getExistenciasAlmacen(code, nombreUsuario) {
     return { refaccionId: r.id, codigo: r.codigo || '', noParte: r.no_parte || '', descripcion: r.descripcion || '', folioComercial: r.folio_comercial || '',
       comprado: Math.round(comprado * 1000) / 1000, consumido: Math.round(consumido * 1000) / 1000, queda, minimo, bajo: minimo !== null && queda <= minimo,
       lotes: ls.map((l) => ({ folio: l.folio, proveedor: l.proveedor, fecha: l.fecha, cantidad: l.cantidad, consumido: l.consumido, queda: l.queda, precio: l.precio, ivaPct: l.ivaPct })).reverse(),
-      consumos: cons.filter((c) => c.refaccion_id === r.id).slice(0, 30).map((c) => ({ orden: c.orden, unidad: c.unidad || '', cantidad: Number(c.cantidad), costo: costoConsumo_(c), fecha: isoOrNull(c.creado_en) })) };
+      consumos: cons.filter((c) => c.refaccion_id === r.id).slice(0, 30).map((c) => ({ orden: c.orden, unidad: c.unidad || '', cantidad: Number(c.cantidad), costo: costoConsumo_(c), fecha: isoOrNull(c.creado_en),
+        segmento: segU[c.codigo_unidad] || '', arrastradoEn: c.arrastrado_en || '' })),
+      // Lo que va en la siguiente compra, por segmento (consumos todavía no arrastrados).
+      siguienteReparto: (() => { const m = {}; cons.filter((c) => c.refaccion_id === r.id && !c.arrastrado_en).forEach((c) => { const k = segU[c.codigo_unidad] || 'sin segmento'; m[k] = Math.round(((m[k] || 0) + Number(c.cantidad)) * 1000) / 1000; }); return m; })() };
   }).sort((a, b) => (b.bajo - a.bajo) || a.descripcion.localeCompare(b.descripcion, 'es'));
   return { success: true, productos, empresas };
 }
@@ -10988,7 +11029,7 @@ async function partidasOc_(ids) {
      LEFT JOIN cuentas_contables cc ON cc.id = ${sqlCuentaTipoEmpresa_('tu', 'mq')}
      LEFT JOIN oc_exportaciones x ON x.respuesta_item_id = ri.id
      WHERE ri.autorizado = 1 AND s.estado <> 'cancelada'${filtroIds}
-     ORDER BY s.orden, p.nombre, ref.descripcion`,
+     ORDER BY s.orden, p.nombre, ref.descripcion, ri.id`,
     filtroIds ? [ids.map(Number)] : []
   );
   // La misma pieza de la misma orden ya exportada desde OTRA cotización
@@ -12418,6 +12459,22 @@ async function datosAdicionalesGasto_(r) {
 // nota contable), si no el de la cuenta del tipo de unidad, si no el de la unidad.
 // productos = códigos de las partidas, para confirmar que abrió la partida correcta.
 async function segmentoComercialDeOc_(empresaId, serie, folio, segmentoOcProv) {
+  // Dic-2026: compra para almacén: segmento por partida (o sin segmento la primera vez).
+  const [alm] = await pool.query(
+    `SELECT x.codigo_producto AS producto, sci.segmento FROM oc_exportaciones x
+       JOIN reportes rp ON rp.orden = x.orden AND rp.es_almacen = 1
+       LEFT JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = x.respuesta_item_id
+       LEFT JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
+      WHERE x.tipo = 'oc' AND x.empresa_id = ? AND x.serie = ? AND x.folio = ? ORDER BY x.id`, [empresaId, serie, folio]);
+  if (alm.length) {
+    const segmentos = alm.filter((a) => a.producto).map((a) => ({ producto: a.producto, segmento: (a.segmento || '').trim() }));
+    const prodsAlm = Array.from(new Set(segmentos.map((a) => a.producto)));
+    if (segmentos.some((a) => a.segmento)) {
+      // Las que llevan segmento primero, las que no al final (mismo orden que las partidas de la OC).
+      return { segmento: '', productos: prodsAlm, segmentos };
+    }
+    return { segmento: '', productos: prodsAlm, sinSegmentoMotivo: 'compra para almacén sin segmento (la siguiente compra se reparte por el segmento de las unidades que lo usaron)' };
+  }
   const [prods] = await pool.query("SELECT DISTINCT codigo_producto AS c FROM oc_exportaciones WHERE tipo = 'oc' AND empresa_id = ? AND serie = ? AND folio = ? AND codigo_producto IS NOT NULL AND codigo_producto <> ''", [empresaId, serie, folio]);
   let seg = (segmentoOcProv || '').toString().trim();
   if (!seg) {
@@ -13080,9 +13137,27 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
       });
     }
     if (grupos.size === 0) return { success: false, error: 'Selecciona al menos una refacción para cotizar.' };
+    const repartoAlm = []; // [{ refaccionId, partes, consumos }]
     if (paraAlmacen) {
       const [nr] = await pool.query('SELECT descripcion FROM refacciones WHERE id IN (?)', [Array.from(new Set(items.map((it) => Number(it.refaccionId)).filter(Boolean)))]);
       orden = await crearOrdenAlmacen_(empresaAlmacen, nombreSolicito, 'Compra para almacén: ' + nr.map((x) => x.descripcion).join(', '));
+      // Dic-2026: se reparte por el segmento de las unidades que usaron la compra anterior.
+      const vistos = new Set();
+      for (const it of items) {
+        const rid = Number(it.refaccionId); if (!rid || vistos.has(rid)) continue; vistos.add(rid);
+        repartoAlm.push(Object.assign({ refaccionId: rid }, await repartoSegmentosAlmacen_(rid, Number(it.cantidad) || 1)));
+      }
+      for (const [pid, its] of grupos.entries()) {
+        const nuevos = [];
+        its.forEach((x) => {
+          const r = repartoAlm.find((y) => y.refaccionId === x.refaccionId);
+          if (r && r.partes.length > 1) r.partes.forEach((pt) => nuevos.push({ refaccionId: x.refaccionId, cantidad: pt.cantidad, segmento: pt.segmento || null }));
+          else nuevos.push(Object.assign({}, x, { segmento: r && r.partes[0] && r.partes[0].segmento ? r.partes[0].segmento : null }));
+        });
+        grupos.set(pid, nuevos);
+      }
+      const ids = repartoAlm.flatMap((r) => r.consumos);
+      if (ids.length) await pool.query('UPDATE stock_consumos SET arrastrado_en = ? WHERE id IN (?)', [orden, ids]);
     }
 
     const proveedorIds = Array.from(grupos.keys());
@@ -13112,8 +13187,8 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
 
       for (const it of itemsGrupo) {
         await pool.query(
-          'INSERT INTO solicitud_cotizacion_items (solicitud_id, refaccion_id, cantidad) VALUES (?, ?, ?)',
-          [solicitudId, it.refaccionId, it.cantidad]
+          'INSERT INTO solicitud_cotizacion_items (solicitud_id, refaccion_id, cantidad, segmento) VALUES (?, ?, ?, ?)',
+          [solicitudId, it.refaccionId, it.cantidad, it.segmento || null]
         );
       }
 
@@ -13127,7 +13202,8 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
       });
     }
 
-    return { success: true, solicitudes: solicitudesCreadas, orden: paraAlmacen ? orden : undefined };
+    return { success: true, solicitudes: solicitudesCreadas, orden: paraAlmacen ? orden : undefined,
+      reparto: paraAlmacen ? repartoAlm.filter((r) => r.partes.some((p) => p.segmento)).map((r) => ({ refaccionId: r.refaccionId, partes: r.partes })) : undefined };
   } catch (err) {
     return { success: false, error: err.toString() };
   }
@@ -15428,7 +15504,7 @@ module.exports = {
   asignarActividadCatalogoACuadros,
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
-  getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_,
+  getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,

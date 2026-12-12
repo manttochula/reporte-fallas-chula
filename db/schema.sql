@@ -4328,3 +4328,14 @@ CREATE TABLE IF NOT EXISTS huerta_secciones (
   creado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_huerta_seccion (huerta, nombre)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026 (Carlos/Edith): segmento por partida en compras para almacén. La primera
+-- compra va sin segmento; la siguiente compra de esa pieza se reparte por el
+-- segmento de las unidades a las que se cargó la anterior (stock_consumos.arrastrado_en
+-- = orden de almacén que ya "arrastró" ese consumo).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'solicitud_cotizacion_items' AND column_name = 'segmento');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE solicitud_cotizacion_items ADD COLUMN segmento VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'stock_consumos' AND column_name = 'arrastrado_en');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE stock_consumos ADD COLUMN arrastrado_en VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

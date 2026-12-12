@@ -700,7 +700,20 @@ function Cerrar-Movimiento([IntPtr]$mov, [int]$procId) {
 }
 function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) {
   $seg = ([string]$g.segmento).Trim()
-  if (-not $seg) { return 'Segmento: (el sistema no tiene segmento para esta OC; ponlo a mano)' }
+  # Dic-2026: compras para almacén: un segmento POR PARTIDA (la misma pieza puede venir en
+  # varias partidas, una por segmento, en el orden de la OC). Segmento vacío = esa partida sin segmento.
+  $colas = @{}; $porPartida = $false; $asignados = @{}
+  foreach ($sp in @($g.segmentos)) {
+    if ($sp -and $sp.producto) {
+      $k = ([string]$sp.producto).Trim().ToUpper()
+      if (-not $colas.ContainsKey($k)) { $colas[$k] = New-Object 'System.Collections.Generic.Queue[string]'; $asignados[$k] = New-Object 'System.Collections.Generic.List[string]' }
+      $colas[$k].Enqueue(([string]$sp.segmento).Trim()); $porPartida = $true
+    }
+  }
+  if (-not $seg -and -not $porPartida) {
+    if ($g.sinSegmentoMotivo) { return ('Segmento: ' + [string]$g.sinSegmentoMotivo) }
+    return 'Segmento: (el sistema no tiene segmento para esta OC; ponlo a mano)'
+  }
   $marca = Join-Path (Split-Path -Parent $Trabajo) 'segmento_probado.txt'
   # Dic-2026: ya probado en la PC principal (30-nov); en las demás PCs corre solo también (es de buena fe:
   # si algo falla cierra la partida sin guardar y avisa "ponlo a mano"). La marca queda como registro.
@@ -714,7 +727,8 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
     if (-not $grid) { throw 'No encontré la tabla de movimientos.' }
     $sinNada = 0
     for ($y = 30; $y -lt [math]::Min($grid.Hgt - 4, 700); $y += 6) {
-      if ($pend.Count -eq 0 -and $vistos.Count -gt 0) { break }
+      if ($porPartida) { if (-not @($colas.Values | Where-Object { $_.Count -gt 0 }).Count) { break } }
+      elseif ($pend.Count -eq 0 -and $vistos.Count -gt 0) { break }
       if (-not [Cmx]::Activar($doc)) { throw 'No pude traer al frente el documento.' }
       [Cmx]::DobleClicEn($grid.H, 40, $y)
       $mov = Esperar-Ventana $procId 'TDlgMovimientoI' '' 2
@@ -724,18 +738,30 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
       $f = Campos-Movimiento $mov
       $cod = if ($f.Producto) { ([string]$f.Producto.Text).Trim().ToUpper() } else { '' }
       if (-not $cod) { [void](Cerrar-Movimiento $mov $procId); break }        # renglón vacío: ya no hay más partidas
+      $segFila = $seg
+      if ($porPartida) {
+        $vistos[$cod] = $true
+        if (-not $f.Segmento) { [void](Cerrar-Movimiento $mov $procId); throw ('En la partida ' + $cod + ' no encontré la caja Segmento.') }
+        $actual = ([string]$f.Segmento.Text).Trim()
+        # La misma partida vuelta a abrir (ya tiene un segmento que le puse) o pieza sin pendientes: no se toca.
+        if (-not $colas.ContainsKey($cod) -or ($actual -and $asignados[$cod].Contains($actual)) -or $colas[$cod].Count -eq 0) { [void](Cerrar-Movimiento $mov $procId); continue }
+        $segFila = $colas[$cod].Dequeue()
+        if (-not $segFila) { $hechos += ($cod + ' sin segmento'); [void](Cerrar-Movimiento $mov $procId); continue }
+        [void]$asignados[$cod].Add($segFila)
+      } else {
       if ($vistos.ContainsKey($cod) -or ($pend.Count -gt 0 -and -not $pend.Contains($cod) -and @($g.productos).Count -gt 0)) {
         if (-not $vistos.ContainsKey($cod)) { Write-L ('Partida ' + $cod + ' no es de esta OC según el sistema; no la toco.') }
         $vistos[$cod] = $true; [void](Cerrar-Movimiento $mov $procId); continue
       }
       $vistos[$cod] = $true
+      }
       if (-not $f.Segmento) { [void](Cerrar-Movimiento $mov $procId); throw ('En la partida ' + $cod + ' no encontré la caja Segmento.') }
-      if (Mismo-Texto $f.Segmento.Text $seg) { $hechos += ($cod + ' ya tenía ' + $seg); [void]$pend.Remove($cod); [void](Cerrar-Movimiento $mov $procId); continue }
-      [void](Poner-Dato $mov $f.Segmento $seg 'Segmento' $paso)
+      if (Mismo-Texto $f.Segmento.Text $segFila) { $hechos += ($cod + ' ya tenía ' + $segFila); [void]$pend.Remove($cod); [void](Cerrar-Movimiento $mov $procId); continue }
+      [void](Poner-Dato $mov $f.Segmento $segFila 'Segmento' $paso)
       [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 500
       $q = @(Preguntas-Abiertas $procId)
       if ($q.Count) { $t = ($q | ForEach-Object { $_.Texto }) -join ' '; Contestar-No $procId; [void](Cerrar-Movimiento $mov $procId); throw ('Comercial avisó en la partida ' + $cod + ': ' + $t) }
-      Confirmar-Probar ($quien + ', partida ' + $cod + ': Segmento = ' + $seg + '. Voy a dar GUARDAR en la ventana Movimiento.')
+      Confirmar-Probar ($quien + ', partida ' + $cod + ': Segmento = ' + $segFila + '. Voy a dar GUARDAR en la ventana Movimiento.')
       if (-not [Cmx]::Activar($mov)) { [void](Cerrar-Movimiento $mov $procId); throw 'No pude traer al frente la partida.' }
       # Los botones de esta barra no dan su nombre (id -1): Guardar es el 2º (Nuevo, Guardar, …, Borrar, Ayuda, Cerrar).
       $guardo = Clic-BotonBarra $mov '^\s*Guardar'
@@ -751,11 +777,12 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
         if ($q.Count) { $t = ($q | ForEach-Object { $_.Texto }) -join ' '; Contestar-No $procId; [void](Cerrar-Movimiento $mov $procId); throw ('La partida ' + $cod + ' no se guardó (al cerrar Comercial preguntó: ' + $t + ').') }
         if ([Cmx]::IsWindow($mov) -and [Cmx]::IsWindowVisible($mov)) { throw ('La partida ' + $cod + ' no se cerró. Ventanas: ' + (Ventanas-Texto $procId)) }
       }
-      $hechos += ($cod + ' = ' + $seg); [void]$pend.Remove($cod)
+      $hechos += ($cod + ' = ' + $segFila); [void]$pend.Remove($cod)
     }
     if ($vistos.Count -eq 0) { throw 'No pude abrir ninguna partida con doble clic.' }
     if (-not (Test-Path $marca)) { Set-Content -Path $marca -Value ('Probado ' + (Get-Date -Format 's') + ': ' + ($hechos -join ', ')) -Encoding UTF8 }
-    $falta = if ($pend.Count) { ' · FALTA en: ' + ($pend -join ', ') } else { '' }
+    $falta = if ($porPartida) { $q2 = @($colas.Keys | ForEach-Object { $k = $_; @($colas[$k].ToArray() | Where-Object { $_ }) | ForEach-Object { $k + '=' + $_ } }); if ($q2.Count) { ' · FALTA en: ' + ($q2 -join ', ') } else { '' } }
+             elseif ($pend.Count) { ' · FALTA en: ' + ($pend -join ', ') } else { '' }
     Write-L ('Segmento: ' + ($hechos -join ', ') + $falta)
     return ('Segmento: ' + ($hechos -join ', ') + $falta)
   } catch {

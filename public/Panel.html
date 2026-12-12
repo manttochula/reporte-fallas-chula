@@ -25894,7 +25894,8 @@ function pintarExistenciasAlmacen_(){
         '<td><button type="button" class="row-view alm-det" data-i="' + i + '">Detalle</button></td></tr>' +
         '<tr class="alm-det-fila" id="alm-det-' + i + '" style="display:none;"><td colspan="6" style="font-size:12px;">' +
           '<b>Compras</b> (la más vieja se gasta primero):<br>' + p.lotes.map(function(l){ return escapeHtml(l.folio + ' · ' + l.proveedor + ' · ' + new Date(l.fecha).toLocaleDateString('es-MX') + ' · ' + fmtCant_(l.cantidad) + ' a ' + money(l.precio) + ' + IVA · quedan ' + fmtCant_(l.queda)); }).join('<br>') +
-          '<br><b>Cargado a órdenes</b>:<br>' + (p.consumos.length ? p.consumos.map(function(c){ return escapeHtml(c.orden + ' ' + c.unidad + ' · ' + fmtCant_(c.cantidad) + ' · ' + money(c.costo) + ' · ' + new Date(c.fecha).toLocaleDateString('es-MX')); }).join('<br>') : '<span class="mnt-subtext" style="display:inline;">Todavía nada.</span>') +
+          '<br><b>Cargado a órdenes</b>:<br>' + (p.consumos.length ? p.consumos.map(function(c){ return escapeHtml(c.orden + ' ' + c.unidad + ' · ' + fmtCant_(c.cantidad) + ' · ' + money(c.costo) + ' · seg. ' + (c.segmento || '—') + ' · ' + new Date(c.fecha).toLocaleDateString('es-MX') + (c.arrastradoEn ? ' · ya va en ' + c.arrastradoEn : '')); }).join('<br>') : '<span class="mnt-subtext" style="display:inline;">Todavía nada.</span>') +
+          (Object.keys(p.siguienteReparto || {}).length ? '<br><b>La siguiente compra se reparte así</b>: ' + escapeHtml(Object.keys(p.siguienteReparto).map(function(k){ return fmtCant_(p.siguienteReparto[k]) + ' → seg. ' + k; }).join(' · ')) : '') +
         '</td></tr>';
     }).join('') + '</tbody></table></div>';
   cont.querySelectorAll('.alm-det').forEach(function(b){ b.addEventListener('click', function(){ const f = document.getElementById('alm-det-' + b.dataset.i); f.style.display = f.style.display === 'none' ? '' : 'none'; }); });
@@ -26056,7 +26057,11 @@ document.getElementById('cot-btn-generar').addEventListener('click', function(){
       const solicitudes = result.solicitudes || [];
       statusEl.textContent = (solicitudes.length === 1
         ? 'Solicitud ' + solicitudes[0].folio + ' generada correctamente.'
-        : solicitudes.length + ' solicitudes generadas correctamente (una por proveedor).') + (result.orden ? ' Compra para almacén ' + result.orden + '.' : '');
+        : solicitudes.length + ' solicitudes generadas correctamente (una por proveedor).') + (result.orden ? ' Compra para almacén ' + result.orden + '.' : '')
+        + ((result.reparto || []).length ? ' Repartida por segmento (lo que usaron las unidades de la compra anterior): ' + result.reparto.map(function(r){
+            var ref = (ALL_REFACCIONES || []).find(function(x){ return x.Id === r.refaccionId; });
+            return (ref ? ref.Descripcion : 'pieza') + ' = ' + r.partes.map(function(pt){ return fmtCant_(pt.cantidad) + (pt.segmento ? ' seg. ' + pt.segmento : ' sin segmento'); }).join(' + ');
+          }).join('; ') + '.' : '');
       statusEl.className = 'maq-modal-status show ok';
       renderResultadoCot_(solicitudes);
       document.getElementById('cot-resultado').style.display = '';

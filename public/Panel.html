@@ -26310,6 +26310,14 @@ function actualizacionPcAgente_(v, pedido, id, puede){
   return '<div class="ocx-auto-aviso">⬆ Hay una versión nueva del agente (v' + escapeHtml(nueva) + '; esta PC tiene v' + escapeHtml(v.version) + ').' +
     (puede ? ' <button type="button" class="row-view agc-act" data-id="' + id + '">Actualizar ahora</button>' : '') + '</div>';
 }
+// Dic-2026 (Edith): qué pasó con el SEGMENTO de las partidas (viene en el mensaje del agente).
+function segmentoOcParte_(msg){ var m = /Segmento[^·\n]*/.exec(String(msg || '')); return m ? m[0].trim() : ''; }
+function segmentoOcFalta_(msg){ var t = segmentoOcParte_(msg); return !t || /NO se pudo|ponlo a mano|pendiente|FALTA|no tiene segmento/i.test(t); }
+function segmentoOcTxt_(msg){
+  var t = segmentoOcParte_(msg);
+  if(!t) return '<div class="ocx-auto-aviso">Segmento: no se puso (agente viejo o el sistema no tiene segmento para esta OC). Captúralo en Catálogo (cuenta contable por empresa o el equipo) y da "Reintentar datos".</div>';
+  return segmentoOcFalta_(msg) ? '<div class="ocx-auto-aviso">' + escapeHtml(t) + '</div>' : '<div class="mnt-subtext">✓ ' + escapeHtml(t) + '</div>';
+}
 // Dic-2026: pausas del agente (p. ej. jueves 08:00–12:00, contabilidad).
 const AGC_DIAS_ = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 function pintarPausasAgente_(pausas, puede){
@@ -26473,10 +26481,10 @@ function cargarCargaComercial_(){
           : c.estado === 'cargada' ? '<button type="button" class="row-view ocx-auto-acc" data-acc="noEsta" data-emp="' + c.empresaId + '" data-serie="' + escapeHtml(c.serie) + '" data-folio="' + c.folio + '" title="Úsalo solo si la OC NO aparece en Comercial: vuelve a la cola y el agente la crea con un folio libre">No está en Comercial</button>' : '';
         // Nov-2026: referencia / activo / elaboró que el agente pone en la OC ya creada.
         const datosTxt = c.estado !== 'cargada' || !c.datosEstado ? ''
-          : c.datosEstado === 'hecho' ? '<div class="mnt-subtext">✓ Referencia, activo y elaboró puestos</div>'
+          : c.datosEstado === 'hecho' ? '<div class="mnt-subtext">✓ Referencia, activo y elaboró puestos</div>' + segmentoOcTxt_(c.datosMensaje)
           : c.datosEstado === 'error' ? '<div class="ocx-auto-aviso">Referencia/activo/elaboró: ' + escapeHtml(c.datosMensaje || 'error') + '</div>'
           : '<div class="mnt-subtext">Falta poner referencia, activo y elaboró' + (c.datosMensaje ? ' (' + escapeHtml(c.datosMensaje) + ')' : '') + '</div>';
-        const accDatos = c.estado === 'cargada' && c.datosEstado === 'error' ? ' <button type="button" class="row-view ocx-auto-acc" data-acc="datos" data-emp="' + c.empresaId + '" data-serie="' + escapeHtml(c.serie) + '" data-folio="' + c.folio + '" title="El agente vuelve a abrir la OC en Comercial y le pone referencia, activo y elaboró">Reintentar datos</button>' : '';
+        const accDatos = c.estado === 'cargada' && (c.datosEstado === 'error' || (c.datosEstado === 'hecho' && segmentoOcFalta_(c.datosMensaje))) ? ' <button type="button" class="row-view ocx-auto-acc" data-acc="datos" data-emp="' + c.empresaId + '" data-serie="' + escapeHtml(c.serie) + '" data-folio="' + c.folio + '" title="El agente vuelve a abrir la OC en Comercial y le pone referencia, activo y elaboró">Reintentar datos</button>' : '';
         return '<tr><td>' + escapeHtml(nombreEmp[c.empresaId] || '') + '</td><td><b>' + escapeHtml(c.serie + ' ' + c.folio) + '</b></td><td>' + escapeHtml(c.proveedor) + '</td><td>' + escapeHtml(c.ordenes) + '</td><td>' + c.partidas + '</td>'
           + '<td>' + escapeHtml(c.estado === 'pendiente' && !autoEmp[c.empresaId] ? 'En pausa (no se carga hasta prender la empresa)' : (OCX_EST_AGENTE_[c.estado] || c.estado)) + (c.total !== null ? ' · $' + Number(c.total).toFixed(2) : '') + (c.mensaje ? '<div class="ocx-auto-aviso">' + escapeHtml(c.mensaje) + '</div>' : '') + datosTxt + '</td><td>' + acc + accDatos + '</td></tr>';
       }).join('');

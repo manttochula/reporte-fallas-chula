@@ -1615,6 +1615,22 @@
       <div class="panel-tab" id="ptab-usuarios">Usuarios</div>
     </div>
 
+    <!-- Dic-2026: Avance Huerta → recorridos de más (cambiar la actividad del recorrido). -->
+    <div class="maq-modal-overlay" id="ahx-overlay">
+      <div class="maq-modal" style="max-width:1100px;">
+        <span class="maq-modal-close" id="ahx-close">&times;</span>
+        <h3 style="margin-top:0;">Recorridos de más</h3>
+        <div class="mnt-subtext" style="margin-bottom:8px;">Recorridos que siguieron pasando por un cuadro que ya tenía completas las pasadas de esa actividad. Casi siempre el operador ya estaba haciendo otra actividad y no la cambió en la app: elige la actividad correcta y desde qué hora (lo de antes se queda igual). Al aplicar se recalcula el avance de la huerta.</div>
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px;">
+          <div class="maq-field" style="margin:0;"><label>Desde</label><input type="date" id="ahx-desde"></div>
+          <div class="maq-field" style="margin:0;"><label>Hasta</label><input type="date" id="ahx-hasta"></div>
+          <button type="button" class="export-btn" id="ahx-buscar">Buscar</button>
+          <span class="mnt-subtext" id="ahx-status" style="display:inline;"></span>
+        </div>
+        <div id="ahx-lista"></div>
+      </div>
+    </div>
+
     <!-- Dic-2026: existencias de las compras para almacén (sin orden). -->
     <div class="maq-modal-overlay" id="alm-overlay">
       <div class="maq-modal" style="max-width:980px;">
@@ -1643,6 +1659,7 @@
         </div>
         <div class="maq-field"><label>Cuadros que trabajó *</label>
           <span class="mnt-subtext">Palomea cada cuadro y pon cuánto avanzó en ese recorrido (100% = lo terminó).</span>
+          <div id="ahm-secciones" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>
           <div id="ahm-cuadros" style="max-height:240px;overflow:auto;margin-top:6px;"></div></div>
         <div class="maq-modal-status" id="ahm-status"></div>
         <div class="maq-modal-actions"><button class="maq-save-btn" id="ahm-guardar">Registrar avance</button></div>
@@ -4473,6 +4490,7 @@
         <div id="ah-vista-avance">
           <div style="display:flex; align-items:center; justify-content:flex-end; margin-bottom:10px;">
             <button type="button" class="ah-btn-marcar" id="ah-btn-avance-manual" style="margin-right:8px;" title="Cuando el operador no pudo usar la app: marca a mano los cuadros que trabajó">✍️ Registrar avance a mano</button>
+            <button type="button" class="ah-btn-marcar" id="ah-btn-de-mas" style="margin-right:8px;" title="Recorridos que siguieron pasando por un cuadro que ya tenía completa esa actividad (¿el operador no cambió la actividad?)">⚠ Recorridos de más</button>
             <button type="button" class="ah-btn-marcar" id="ah-btn-ver-recorrido">📍 Ver recorrido por fecha</button>
           </div>
           <!-- Oct-2026 (Carlos): se quitó la tabla de "registros de avance" (operador/equipo/trabajo/inicio/fin/puntos): no le era útil y quitaba espacio. Para consultar un día: "Ver recorrido por fecha". -->
@@ -4487,10 +4505,26 @@
           <div id="ah-cuadros-total" class="avance-aviso" style="padding:8px 0 0; display:none;"></div>
           <div id="ah-cuadros-chips" style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0;"></div>
           <div class="maq-modal-status" id="ah-cuadros-status"></div>
+          <!-- Dic-2026: secciones que agrupan varios cuadros (para seleccionarlos de un jalón) -->
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
+            <b style="font-size:13px;">Secciones</b>
+            <div id="ah-secciones-chips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+            <button type="button" class="export-btn" id="ah-btn-nueva-seccion" style="padding:4px 10px;font-size:12px;">+ Nueva sección</button>
+          </div>
+          <div id="ah-seccion-form" style="display:none; margin:8px 0; padding:10px; border:1px solid var(--line); border-radius:8px;">
+            <input type="hidden" id="ah-seccion-id">
+            <div class="maq-field" style="max-width:320px;"><label>Nombre de la sección</label><input type="text" id="ah-seccion-nombre" placeholder="Ej. Lado norte" maxlength="100"></div>
+            <div class="mnt-subtext">Marca los cuadros que forman la sección:</div>
+            <div id="ah-seccion-cuadros" class="usr-huertas-grid"></div>
+            <div style="display:flex; gap:8px; margin-top:8px;"><button type="button" class="maq-save-btn" id="ah-seccion-guardar" style="max-width:180px;">Guardar sección</button><button type="button" class="export-btn" id="ah-seccion-cancelar">Cancelar</button></div>
+            <div class="maq-modal-status" id="ah-seccion-status"></div>
+          </div>
 
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:20px;">
             <div class="avance-paso" style="margin-bottom:0;">Catálogo de actividades <span style="font-weight:400;font-size:12px;opacity:.8;">(el mismo para todas las huertas)</span></div>
+            <button type="button" class="export-btn" id="ah-btn-toggle-catalogo" title="Mostrar u ocultar el catálogo de actividades">Ocultar</button>
           </div>
+          <div id="ah-catalogo-cuerpo">
           <div class="mnt-subtext" style="margin:-4px 0 8px;">Da de alta cada actividad (con su "cada cuántos surcos") una sola vez aquí, y después asígnala, más abajo, a los cuadros que quieras.</div>
           <div id="ah-catalogo-form-wrap" style="display:flex; gap:8px; margin:12px 0; flex-wrap:wrap; align-items:flex-end;">
             <input type="hidden" id="ah-f-catalogo-id">
@@ -4520,6 +4554,7 @@
               <tbody id="ah-catalogo-table-body"></tbody>
             </table>
           </div>
+          </div>
 
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:20px;">
             <div class="avance-paso" style="margin-bottom:0;">Planificar trabajo</div>
@@ -4532,6 +4567,7 @@
               <div class="mnt-subtext" style="margin:0;">Marca los cuadros a los que quieres asignar el trabajo:</div>
               <button type="button" class="export-btn" id="ah-btn-seleccionar-mapa">🗺️ Seleccionar en el mapa</button>
             </div>
+            <div id="ah-asignar-secciones" class="ah-secciones-sel" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;"></div>
             <div id="ah-asignar-cuadros-grid" class="usr-huertas-grid"></div>
 
             <div class="ah-paso-subtitulo" style="margin-top:18px;">2. Detalle de trabajo</div>
@@ -9590,6 +9626,135 @@ function ahCerrarModalRecorrido_(){
 
 document.getElementById('ah-btn-ver-recorrido').addEventListener('click', ahAbrirModalRecorrido_);
 
+// --- Dic-2026: catálogo de actividades plegable (se recuerda por navegador) ---
+(function(){
+  var b = document.getElementById('ah-btn-toggle-catalogo'), c = document.getElementById('ah-catalogo-cuerpo');
+  var aplicar = function(oculto){ c.style.display = oculto ? 'none' : ''; b.textContent = oculto ? 'Mostrar' : 'Ocultar'; };
+  var oculto = false; try { oculto = localStorage.getItem('ah_catalogo_oculto') === '1'; } catch(e){}
+  aplicar(oculto);
+  b.addEventListener('click', function(){ oculto = c.style.display !== 'none'; aplicar(oculto); try { localStorage.setItem('ah_catalogo_oculto', oculto ? '1' : '0'); } catch(e){} });
+})();
+
+// --- Dic-2026: secciones de cuadros (seleccionar varios de un jalón) ---
+var AH_SECCIONES = [];
+function ahCargarSecciones_(huerta){
+  google.script.run.withSuccessHandler(function(r){ AH_SECCIONES = Array.isArray(r) ? r : []; ahPintarSecciones_(); })
+    .withFailureHandler(function(){ AH_SECCIONES = []; ahPintarSecciones_(); })
+    .getSeccionesHuerta(ACCESS_CODE, PANEL_USUARIO, huerta);
+}
+function ahBotonesSecciones_(contId, selectorChecks){
+  var cont = document.getElementById(contId); if(!cont) return;
+  var existentes = {}; document.querySelectorAll(selectorChecks).forEach(function(cb){ existentes[String(cb.dataset.cuadro || cb.value)] = cb; });
+  var secs = (AH_SECCIONES || []).filter(function(sc){ return sc.cuadros.some(function(id){ return existentes[String(id)] && !existentes[String(id)].disabled; }); });
+  cont.innerHTML = secs.length ? '<span class="mnt-subtext" style="display:inline;align-self:center;">Secciones:</span>' + secs.map(function(sc){ return '<button type="button" class="export-btn ah-sec-sel" data-id="' + sc.id + '" style="padding:3px 9px;font-size:12px;">' + escapeHtml(sc.nombre) + ' (' + sc.cuadros.length + ')</button>'; }).join('') : '';
+  cont.querySelectorAll('.ah-sec-sel').forEach(function(b){ b.addEventListener('click', function(){
+    var sc = AH_SECCIONES.find(function(x){ return String(x.id) === b.dataset.id; }); if(!sc) return;
+    var cbs = sc.cuadros.map(function(id){ return existentes[String(id)]; }).filter(function(cb){ return cb && !cb.disabled; });
+    var todos = cbs.every(function(cb){ return cb.checked; });
+    cbs.forEach(function(cb){ cb.checked = !todos; cb.dispatchEvent(new Event('change', { bubbles: true })); });
+  }); });
+}
+function ahPintarSecciones_(){
+  var puede = puedeCapturarPestana('avance_huerta');
+  var chips = document.getElementById('ah-secciones-chips');
+  if(chips){
+    var nombre = function(id){ var c = (AH_CUADROS || []).find(function(x){ return x.id === id; }); return c ? c.nombre : ''; };
+    chips.innerHTML = (AH_SECCIONES || []).length ? AH_SECCIONES.map(function(sc){
+      return '<span class="usr-huerta-check" title="' + escapeHtml(sc.cuadros.map(nombre).filter(Boolean).join(', ')) + '" style="display:inline-flex;align-items:center;gap:4px;"><b>' + escapeHtml(sc.nombre) + '</b> (' + sc.cuadros.length + ')'
+        + (puede ? ' <a href="#" class="ah-sec-edit" data-id="' + sc.id + '" title="Editar">✏️</a> <a href="#" class="ah-sec-del" data-id="' + sc.id + '" title="Borrar" style="color:#c0392b;">✕</a>' : '') + '</span>';
+    }).join('') : '<span class="mnt-subtext" style="display:inline;">Ninguna todavía.</span>';
+    chips.querySelectorAll('.ah-sec-edit').forEach(function(a){ a.addEventListener('click', function(e){ e.preventDefault(); ahAbrirSeccion_(AH_SECCIONES.find(function(x){ return String(x.id) === a.dataset.id; })); }); });
+    chips.querySelectorAll('.ah-sec-del').forEach(function(a){ a.addEventListener('click', function(e){
+      e.preventDefault();
+      var sc = AH_SECCIONES.find(function(x){ return String(x.id) === a.dataset.id; });
+      if(!sc || !confirm('¿Borrar la sección "' + sc.nombre + '"? Los cuadros no se borran.')) return;
+      google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ alert((r && r.error) || 'No se pudo.'); return; } AH_SECCIONES = r.secciones; ahPintarSecciones_(); })
+        .eliminarSeccionHuerta(ACCESS_CODE, PANEL_USUARIO, sc.id);
+    }); });
+  }
+  var nb = document.getElementById('ah-btn-nueva-seccion'); if(nb) nb.style.display = puede && (AH_CUADROS || []).length ? '' : 'none';
+  ahBotonesSecciones_('ah-asignar-secciones', '#ah-asignar-cuadros-grid input[type=checkbox]');
+  ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk');
+}
+function ahAbrirSeccion_(sc){
+  document.getElementById('ah-seccion-form').style.display = '';
+  document.getElementById('ah-seccion-id').value = sc ? sc.id : '';
+  document.getElementById('ah-seccion-nombre').value = sc ? sc.nombre : '';
+  document.getElementById('ah-seccion-status').textContent = '';
+  var marcados = sc ? sc.cuadros.map(String) : [];
+  document.getElementById('ah-seccion-cuadros').innerHTML = (AH_CUADROS || []).slice().sort(function(a, b){ return (a.nombre || '').localeCompare(b.nombre || '', 'es', { numeric: true }); }).map(function(c){
+    return '<label class="usr-huerta-check"><input type="checkbox" value="' + c.id + '"' + (marcados.indexOf(String(c.id)) !== -1 ? ' checked' : '') + '> ' + escapeHtml(c.nombre) + '</label>';
+  }).join('');
+  document.getElementById('ah-seccion-nombre').focus();
+}
+document.getElementById('ah-btn-nueva-seccion').addEventListener('click', function(){ ahAbrirSeccion_(null); });
+document.getElementById('ah-seccion-cancelar').addEventListener('click', function(){ document.getElementById('ah-seccion-form').style.display = 'none'; });
+document.getElementById('ah-seccion-guardar').addEventListener('click', function(){
+  var st = document.getElementById('ah-seccion-status');
+  var datos = { id: Number(document.getElementById('ah-seccion-id').value) || 0, huerta: AH_HUERTA_ACTUAL, nombre: document.getElementById('ah-seccion-nombre').value.trim(),
+    cuadros: Array.from(document.querySelectorAll('#ah-seccion-cuadros input:checked')).map(function(cb){ return Number(cb.value); }) };
+  if(!datos.nombre){ st.textContent = 'Escribe el nombre de la sección.'; st.className = 'maq-modal-status show err'; return; }
+  if(!datos.cuadros.length){ st.textContent = 'Marca al menos un cuadro.'; st.className = 'maq-modal-status show err'; return; }
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; return; }
+    AH_SECCIONES = r.secciones; document.getElementById('ah-seccion-form').style.display = 'none'; ahPintarSecciones_();
+  }).withFailureHandler(function(){ st.textContent = 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; })
+    .guardarSeccionHuerta(ACCESS_CODE, PANEL_USUARIO, datos);
+});
+
+// --- Dic-2026: recorridos de más (cambiar la actividad del recorrido) ---
+var AHX_DATOS = null;
+function ahxBuscar_(){
+  var st = document.getElementById('ahx-status'); st.textContent = 'Buscando...';
+  document.getElementById('ahx-lista').innerHTML = '';
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo.'; return; }
+    AHX_DATOS = r; st.textContent = r.filas.length ? r.filas.length + ' recorrido(s) de más' : 'Sin recorridos de más en esas fechas.';
+    ahxPintar_();
+  }).withFailureHandler(function(e){ st.textContent = (e && e.message) || 'No se pudo.'; })
+    .getRecorridosDeMas(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL, document.getElementById('ahx-desde').value, document.getElementById('ahx-hasta').value);
+}
+function ahxHoraLocal_(iso){ if(!iso) return ''; var d = new Date(iso); var p = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+function ahxPintar_(){
+  var r = AHX_DATOS; if(!r || !r.filas.length) return;
+  var puede = puedeCapturarPestana('avance_huerta');
+  var opts = function(actual){ return r.actividades.filter(function(a){ return a.trim().toUpperCase() !== (actual || '').trim().toUpperCase(); }).map(function(a){ return '<option value="' + escapeHtml(a) + '">' + escapeHtml(a) + '</option>'; }).join(''); };
+  document.getElementById('ahx-lista').innerHTML = '<div class="table-wrap"><table><thead><tr><th>Recorrido</th><th>Operador · equipo</th><th>Actividad registrada</th><th>Cuadro</th><th>Pasadas (necesarias)</th><th>De más</th><th>Cambiar a</th></tr></thead><tbody>' +
+    r.filas.map(function(f, i){
+      return '<tr><td>' + escapeHtml(new Date(f.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })) + (f.fin ? '–' + escapeHtml(new Date(f.fin).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })) : '') + '</td>'
+        + '<td>' + escapeHtml(f.operador) + '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(f.equipo) + '</span></td><td><b>' + escapeHtml(f.trabajo) + '</b></td><td>' + escapeHtml(f.cuadro) + '</td>'
+        + '<td>' + f.pasadasTotales + ' (' + f.necesarias + ')</td><td style="color:var(--danger);font-weight:700;">+' + f.deMas + '</td>'
+        + '<td>' + (puede ? '<select class="ahx-act" data-i="' + i + '"><option value="">Actividad correcta...</option>' + opts(f.trabajo) + '</select>'
+          + '<div style="font-size:11.5px;margin-top:3px;">desde <input type="datetime-local" class="ahx-desde" data-i="' + i + '" value="' + ahxHoraLocal_(f.desdeHora) + '" style="width:auto;font-size:11.5px;"></div>'
+          + '<button type="button" class="export-btn ahx-aplicar" data-i="' + i + '" style="padding:3px 8px;font-size:11.5px;margin-top:3px;">Aplicar</button>' : '—') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  document.querySelectorAll('.ahx-aplicar').forEach(function(b){ b.addEventListener('click', function(){
+    var i = Number(b.dataset.i), f = r.filas[i];
+    var act = document.querySelector('.ahx-act[data-i="' + i + '"]').value;
+    var desdeTxt = document.querySelector('.ahx-desde[data-i="' + i + '"]').value;
+    if(!act){ alert('Elige la actividad correcta.'); return; }
+    if(!confirm('¿Cambiar el recorrido de ' + f.operador + ' (' + f.trabajo + ') a "' + act + '"' + (desdeTxt ? ' desde ' + desdeTxt.replace('T', ' ') : '') + '? Se recalcula el avance de la huerta.')) return;
+    b.disabled = true; b.textContent = 'Aplicando...';
+    google.script.run.withSuccessHandler(function(x){
+      if(!x || !x.success){ b.disabled = false; b.textContent = 'Aplicar'; alert((x && x.error) || 'No se pudo.'); return; }
+      ahxBuscar_();
+      if(typeof ahCargarCuadrosYActividades_ === 'function') ahCargarCuadrosYActividades_(AH_HUERTA_ACTUAL);
+    }).withFailureHandler(function(e){ b.disabled = false; b.textContent = 'Aplicar'; alert((e && e.message) || 'No se pudo.'); })
+      .cambiarActividadRecorrido(ACCESS_CODE, PANEL_USUARIO, f.avanceId, act, desdeTxt ? new Date(desdeTxt).toISOString() : '');
+  }); });
+}
+document.getElementById('ah-btn-de-mas').addEventListener('click', function(){
+  if(!AH_HUERTA_ACTUAL){ alert('Elige primero la huerta.'); return; }
+  var hoy = new Date(), hace = new Date(Date.now() - 30 * 86400000);
+  var f = function(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  if(!document.getElementById('ahx-desde').value) document.getElementById('ahx-desde').value = f(hace);
+  if(!document.getElementById('ahx-hasta').value) document.getElementById('ahx-hasta').value = f(hoy);
+  document.getElementById('ahx-overlay').classList.add('open');
+  ahxBuscar_();
+});
+document.getElementById('ahx-buscar').addEventListener('click', ahxBuscar_);
+document.getElementById('ahx-close').addEventListener('click', function(){ document.getElementById('ahx-overlay').classList.remove('open'); });
+
 // --- Avance a mano (nov-2026, Carlos): el operador no pudo usar la app ---
 function ahmTrabajos_(){
   var vistos = {}, lista = [];
@@ -9599,7 +9764,7 @@ function ahmTrabajos_(){
 function ahmRenderCuadros_(){
   var trabajo = document.getElementById('ahm-f-trabajo').value;
   var cont = document.getElementById('ahm-cuadros');
-  if(!trabajo){ cont.innerHTML = '<div class="mnt-subtext">Elige primero la actividad.</div>'; return; }
+  if(!trabajo){ cont.innerHTML = '<div class="mnt-subtext">Elige primero la actividad.</div>'; ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk'); return; }
   var acts = (AH_ACTIVIDADES || []).filter(function(a){ return (a.trabajo || '').trim().toUpperCase() === trabajo.trim().toUpperCase(); })
     .sort(function(a, b){ return (a.cuadroNombre || '').localeCompare(b.cuadroNombre || '', 'es', { numeric: true }); });
   if(!acts.length){ cont.innerHTML = '<div class="mnt-subtext">Ningún cuadro tiene esta actividad planeada.</div>'; return; }
@@ -9611,6 +9776,7 @@ function ahmRenderCuadros_(){
       + '<b>' + escapeHtml(a.cuadroNombre || '') + '</b> <span class="mnt-subtext" style="display:inline;">' + (hecho ? '(ya completado)' : '(lleva ' + pct + '%)') + '</span></label>'
       + '<input type="number" class="ahm-pct" data-cuadro="' + a.cuadroId + '" min="1" max="100" step="1" value="100" style="width:70px;"' + (hecho ? ' disabled' : '') + '> %</div>';
   }).join('');
+  ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk');
 }
 function ahmCargarLista_(){
   var cont = document.getElementById('ahm-lista');
@@ -10099,6 +10265,7 @@ function ahPoblarAsignarCuadrosGrid_(){
   grid.innerHTML = (AH_CUADROS || []).map(function(c){
     return '<label class="usr-huerta-check"><input type="checkbox" value="' + c.id + '"> ' + escapeHtml(c.nombre) + '</label>';
   }).join('');
+  ahPintarSecciones_();
 }
 
 function ahRenderAsignarSeccion_(){
@@ -10830,6 +10997,7 @@ function ahCargarCuadrosYActividades_(huerta){
     .withFailureHandler(function(){ AH_CUADROS = []; AH_ACTIVIDADES = []; AH_CATALOGO = []; ahRenderCuadrosYActividades_(); })
     .getCuadrosHuerta(huerta);
   ahCargarRecursosAsignar_(); // equipos/implementos/operadores para "2. Detalle de trabajo" -- no depende de la huerta en sí, va en paralelo
+  ahCargarSecciones_(huerta);
 }
 
 // Equipo (tractor), implemento (apero) y operador para el paso "2. Detalle

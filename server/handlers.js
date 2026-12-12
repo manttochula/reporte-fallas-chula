@@ -10105,13 +10105,14 @@ async function eliminarAvanceManual(code, nombreUsuario, id) {
 
 async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
   const soloCuadro = opciones && Number(opciones.cuadroId) ? Number(opciones.cuadroId) : null;
+  const soloHuerta = !soloCuadro && opciones && opciones.huerta ? String(opciones.huerta).trim().toLowerCase() : null;
   const [acts] = await pool.query(
     `SELECT a.id, a.huerta, a.trabajo, a.estado, a.creado_en, a.completado_en, a.intervalo_surcos, a.avance_metros, a.avance_pasadas,
             a.avance_id, a.equipo_codigo, a.operador_nombre, c.nombre AS cuadroNombre, c.poligono, c.surcos, c.direccion_surcos
      FROM huerta_actividades a JOIN huerta_cuadros c ON c.id = a.cuadro_id
-     ${soloCuadro ? 'WHERE c.id = ?' : ''}
+     ${soloCuadro ? 'WHERE c.id = ?' : soloHuerta ? 'WHERE LOWER(TRIM(a.huerta)) = ?' : ''}
      ORDER BY a.huerta, c.nombre, a.id`,
-    soloCuadro ? [soloCuadro] : []
+    soloCuadro ? [soloCuadro] : soloHuerta ? [soloHuerta] : []
   );
   const sesionesPorHuerta = {};
   async function sesionesDe_(huerta) {
@@ -10225,6 +10226,135 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
     }
   }
   return cambios;
+}
+
+// ------------------------------------------------------------
+// Dic-2026 (Carlos): secciones de cuadros (agrupan varios cuadros para
+// seleccionarlos de un jalón al planear o al registrar avance a mano).
+// ------------------------------------------------------------
+async function getSeccionesHuerta(code, nombreUsuario, huerta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  const [rows] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre', [String(huerta || '')]);
+  return rows.map((r) => { let c = []; try { c = JSON.parse(r.cuadros || '[]'); } catch (e) { c = []; } return { id: r.id, nombre: r.nombre, cuadros: c.map(Number).filter(Boolean) }; });
+}
+async function guardarSeccionHuerta(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  data = data || {};
+  const huerta = String(data.huerta || '').trim();
+  const nombre = String(data.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (!huerta || !nombre) return { success: false, error: 'Escribe el nombre de la sección.' };
+  const ids = Array.from(new Set((Array.isArray(data.cuadros) ? data.cuadros : []).map(Number).filter(Boolean)));
+  if (!ids.length) return { success: false, error: 'Marca al menos un cuadro de la sección.' };
+  const [val] = await pool.query('SELECT id FROM huerta_cuadros WHERE id IN (?) AND LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [ids, huerta]);
+  const buenos = val.map((v) => v.id);
+  const id = Number(data.id) || 0;
+  const [[dup]] = await pool.query('SELECT id FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND nombre = ? AND id <> ?', [huerta, nombre, id]);
+  if (dup) return { success: false, error: 'Ya hay una sección con ese nombre en esta huerta.' };
+  if (id) await pool.query('UPDATE huerta_secciones SET nombre = ?, cuadros = ? WHERE id = ?', [nombre, JSON.stringify(buenos), id]);
+  else await pool.query('INSERT INTO huerta_secciones (huerta, nombre, cuadros, creado_por) VALUES (?, ?, ?, ?)', [huerta, nombre, JSON.stringify(buenos), (nombreUsuario || '').toString().slice(0, 255)]);
+  return { success: true, secciones: await getSeccionesHuerta(code, nombreUsuario, huerta) };
+}
+async function eliminarSeccionHuerta(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const [[r]] = await pool.query('SELECT huerta FROM huerta_secciones WHERE id = ?', [Number(id) || 0]);
+  if (!r) return { success: false, error: 'No existe esa sección.' };
+  await pool.query('DELETE FROM huerta_secciones WHERE id = ?', [Number(id)]);
+  return { success: true, secciones: await getSeccionesHuerta(code, nombreUsuario, r.huerta) };
+}
+
+// ------------------------------------------------------------
+// Dic-2026 (Carlos): reporte de recorridos "de más": el cuadro ya tenía
+// completas las pasadas de esa actividad y el tractor siguió pasando con la
+// misma actividad (casi siempre el operador ya hacía otra y no la cambió en
+// la app). Desde aquí se le cambia la actividad al recorrido (completo o
+// desde una hora) y se recalcula el avance de la huerta.
+// ------------------------------------------------------------
+async function getRecorridosDeMas(code, nombreUsuario, huerta, desde, hasta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  const clave = String(huerta || '').trim().toLowerCase();
+  if (!clave) return { success: false, error: 'Elige la huerta.' };
+  const ymd = (t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) ? t : null;
+  const d1 = ymd(desde) || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const d2 = ymd(hasta) || new Date().toISOString().slice(0, 10);
+  const [acts] = await pool.query(
+    `SELECT a.id, a.trabajo, a.creado_en, a.intervalo_surcos, a.equipo_codigo, a.operador_nombre, c.id AS cuadroId, c.nombre AS cuadro, c.poligono, c.surcos, c.direccion_surcos
+       FROM huerta_actividades a JOIN huerta_cuadros c ON c.id = a.cuadro_id
+      WHERE LOWER(TRIM(a.huerta)) = ? ORDER BY c.nombre, a.id`, [clave]);
+  const [sesiones] = await pool.query(
+    "SELECT id, nombre, codigo_unidad, trabajo, fecha_inicio, fecha_fin FROM avance_huerta WHERE LOWER(TRIM(huerta)) = ? AND COALESCE(manual, 0) = 0 ORDER BY fecha_inicio, id", [clave]);
+  const ids = sesiones.map((x) => x.id);
+  const puntos = {};
+  if (ids.length) {
+    const [pts] = await pool.query('SELECT avance_id, lat, lng, capturado_en FROM avance_huerta_puntos WHERE avance_id IN (?) ORDER BY avance_id, capturado_en, id', [ids]);
+    pts.forEach((p) => { (puntos[p.avance_id] = puntos[p.avance_id] || []).push({ lat: Number(p.lat), lng: Number(p.lng), t: new Date(p.capturado_en) }); });
+  }
+  const ses = sesiones.map((x) => ({ ...x, puntos: filtrarSaltosGps_(puntos[x.id] || []) }));
+  const lim1 = new Date(d1 + 'T00:00:00-06:00'), lim2 = new Date(d2 + 'T23:59:59-06:00');
+  const filas = [];
+  for (const a of acts) {
+    const necesarias = pasadasNecesarias_(a.surcos, a.intervalo_surcos);
+    if (necesarias === null) continue;
+    const poligono = parsearPoligono_(a.poligono);
+    const desdeAct = new Date(a.creado_en);
+    let pasadas = 0;
+    const exceso = {}; // avance_id -> { pasadas, desde }
+    for (const s of ses) {
+      if (!mismoTrabajoAvance_(s.trabajo, a.trabajo)) continue;
+      if (!coincideConAsignado_(a.equipo_codigo, s.codigo_unidad) || !coincideConAsignado_(a.operador_nombre, s.nombre)) continue;
+      for (const [pa, pb] of tramosDeRecorrido_(s.puntos)) {
+        if (pb.t < desdeAct) continue;
+        const tr = avanceDeTramo_(pa, pb, poligono, a.direccion_surcos);
+        if (tr.pasadas <= 0) continue;
+        const antes = pasadas;
+        pasadas += tr.pasadas;
+        const limite = necesarias + margenCompletado_(necesarias);
+        if (pasadas > limite) {
+          const extra = pasadas - Math.max(antes, limite);
+          const e = exceso[s.id] || (exceso[s.id] = { pasadas: 0, desde: pa.t });
+          e.pasadas += extra;
+        }
+      }
+    }
+    for (const [avId, e] of Object.entries(exceso)) {
+      const s = ses.find((x) => String(x.id) === avId);
+      if (!s || e.pasadas < 0.5) continue;
+      const t = new Date(s.fecha_inicio);
+      if (t > lim2 || new Date(s.fecha_fin || s.fecha_inicio) < lim1) continue;
+      filas.push({ avanceId: s.id, fecha: isoOrNull(s.fecha_inicio), fin: isoOrNull(s.fecha_fin), operador: s.nombre || '', equipo: s.codigo_unidad || '', trabajo: s.trabajo || '',
+        cuadro: a.cuadro, cuadroId: a.cuadroId, necesarias: Math.round(necesarias * 100) / 100, pasadasTotales: Math.round(pasadas * 100) / 100,
+        deMas: Math.round(e.pasadas * 100) / 100, desdeHora: isoOrNull(e.desde) });
+    }
+  }
+  filas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)) || x.cuadro.localeCompare(y.cuadro, 'es'));
+  const [cat] = await pool.query('SELECT DISTINCT trabajo FROM actividades_catalogo ORDER BY trabajo').catch(() => [[]]);
+  return { success: true, desde: d1, hasta: d2, filas, actividades: cat.map((c) => c.trabajo) };
+}
+// Cambia la actividad de un recorrido (todo, o desde una hora: lo de antes se queda como estaba).
+async function cambiarActividadRecorrido(code, nombreUsuario, avanceId, trabajo, desdeIso) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const nuevo = String(trabajo || '').trim().slice(0, 255);
+  if (!nuevo) return { success: false, error: 'Elige la actividad correcta.' };
+  const [[s]] = await pool.query('SELECT * FROM avance_huerta WHERE id = ?', [Number(avanceId) || 0]);
+  if (!s) return { success: false, error: 'No se encontró ese recorrido.' };
+  if (Number(s.manual)) return { success: false, error: 'Ese es un avance a mano: bórralo y regístralo otra vez con la actividad correcta.' };
+  const anterior = s.trabajo || '';
+  let desde = desdeIso ? new Date(desdeIso) : null;
+  if (desde && isNaN(desde.getTime())) desde = null;
+  let idCambiado = s.id;
+  if (desde && desde > new Date(s.fecha_inicio) && (!s.fecha_fin || desde < new Date(s.fecha_fin))) {
+    // Se parte el recorrido: de "desde" en adelante es otro recorrido con la actividad nueva.
+    const [ins] = await pool.query('INSERT INTO avance_huerta (huerta, nombre, trabajo, porcentaje, fecha_inicio, fecha_fin, codigo_unidad) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [s.huerta, s.nombre, nuevo, s.porcentaje, desde, s.fecha_fin, s.codigo_unidad]);
+    idCambiado = ins.insertId;
+    await pool.query('UPDATE avance_huerta_puntos SET avance_id = ? WHERE avance_id = ? AND capturado_en >= ?', [idCambiado, s.id, desde]);
+    await pool.query('UPDATE avance_huerta SET fecha_fin = ? WHERE id = ?', [desde, s.id]);
+  } else {
+    await pool.query('UPDATE avance_huerta SET trabajo = ? WHERE id = ?', [nuevo, s.id]);
+  }
+  const cambios = await recalcularAvanceActividadesHuerta_(true, { huerta: s.huerta });
+  await registrarAuditoria_('avance_huerta', String(s.id), 'cambiar_actividad', nombreUsuario,
+    s.huerta + ' · ' + (s.nombre || '') + ' · ' + anterior + ' → ' + nuevo + (idCambiado !== s.id ? ' desde ' + desde.toISOString() : ''));
+  return { success: true, avanceId: idCambiado, partido: idCambiado !== s.id, cambios: cambios.length };
 }
 
 async function getDepartamentosCatalogo(code, nombreUsuario) { return catalogoDepartamentos_.get(code, nombreUsuario); }
@@ -15264,6 +15394,7 @@ module.exports = {
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_,
+  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

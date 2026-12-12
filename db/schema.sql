@@ -4314,3 +4314,17 @@ CREATE TABLE IF NOT EXISTS stock_consumos (
   INDEX idx_sc_orden (orden),
   INDEX idx_sc_ref (refaccion_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): secciones de cuadros en Avance Huerta (agrupan varios
+-- cuadros para seleccionarlos de un jalón). cuadros = JSON [id, ...].
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS huerta_secciones (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  huerta     VARCHAR(255) NOT NULL,
+  nombre     VARCHAR(100) NOT NULL,
+  cuadros    TEXT NOT NULL,
+  creado_por VARCHAR(255) DEFAULT NULL,
+  creado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_huerta_seccion (huerta, nombre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

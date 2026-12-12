@@ -4285,3 +4285,32 @@ WHERE panel_permisos IS NOT NULL
   AND JSON_VALID(panel_permisos)
   AND JSON_EXTRACT(panel_permisos, '$.ordenes') IS NOT NULL
   AND JSON_EXTRACT(panel_permisos, '$.ordenes_agencia') IS NULL;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): compras para almacén SIN orden (p. ej. aceite a DIMASUR o
+-- SAMEI). La cotización se liga a una "orden de almacén" (ALM-00001,
+-- es_almacen = 1, ya cerrada, no sale en Órdenes) para reusar todo el flujo
+-- (cotización, OC al proveedor, CONTPAQi, factura, COMPRA EN PESOS).
+-- Cuando almacén entrega esa pieza a una orden, se le carga el costo con
+-- primero en entrar (stock_consumos). refacciones.stock_minimo = aviso.
+-- ------------------------------------------------------------
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'es_almacen');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN es_almacen TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN almacen_empresa_id INT DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'refacciones' AND column_name = 'stock_minimo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE refacciones ADD COLUMN stock_minimo DECIMAL(10,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+CREATE TABLE IF NOT EXISTS stock_consumos (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  lote_id           INT NOT NULL,                  -- solicitud_cotizacion_respuesta_items.id (compra de almacén autorizada)
+  orden             VARCHAR(20) NOT NULL,          -- orden a la que se cargó
+  refaccion_id      INT NOT NULL,
+  cantidad          DECIMAL(12,3) NOT NULL,
+  precio_unitario   DECIMAL(12,4) NOT NULL,        -- sin IVA, con descuento
+  iva_pct           DECIMAL(5,2)  DEFAULT NULL,
+  creado_por        VARCHAR(255)  DEFAULT NULL,
+  creado_en         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_sc_lote (lote_id),
+  INDEX idx_sc_orden (orden),
+  INDEX idx_sc_ref (refaccion_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

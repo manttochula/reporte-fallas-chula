@@ -1615,6 +1615,16 @@
       <div class="panel-tab" id="ptab-usuarios">Usuarios</div>
     </div>
 
+    <!-- Dic-2026: existencias de las compras para almacén (sin orden). -->
+    <div class="maq-modal-overlay" id="alm-overlay">
+      <div class="maq-modal" style="max-width:980px;">
+        <span class="maq-modal-close" id="alm-close">&times;</span>
+        <h3 style="margin-top:0;">Existencias de almacén</h3>
+        <div class="mnt-subtext" style="margin-bottom:8px;">Compras sin orden (en "+ Nueva solicitud" marca <b>Compra para almacén</b>). Cuando almacén marca <b>entregada</b> esa pieza en una orden, se le carga el costo a la orden con la compra más vieja primero. Pon el mínimo para que avise cuando quede poco.</div>
+        <div id="alm-lista" class="mnt-subtext">Cargando...</div>
+      </div>
+    </div>
+
     <!-- PCs con agente de Comercial (nov-2026): cada PC atiende las compras de sus usuarios. -->
     <div class="maq-modal-overlay" id="ahm-overlay">
       <div class="maq-modal" style="max-width:640px;">
@@ -3689,6 +3699,7 @@
       <h3 class="ref-reporte-titulo" style="margin-top:0;">Solicitudes de cotización</h3>
       <div class="toolbar">
         <button class="export-btn" id="cot-add">+ Nueva solicitud</button>
+        <button class="export-btn" id="alm-abrir" title="Compras para almacén sin orden (p. ej. aceite): cuánto queda y a qué órdenes se cargó">📦 Existencias de almacén <span id="alm-badge" class="cot-badge" style="display:none;background:var(--danger);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;"></span></button>
         <button class="export-btn" id="ocpl-abrir" title="Órdenes de compra enviadas a proveedores y sus facturas (con la nota contable)">🧾 OC a proveedores</button>
         <button class="export-btn" id="ocx-abrir" title="Arma el Excel (hoja Lote) para la carga masiva de Órdenes de Compra en CONTPAQi Comercial con las refacciones de precio autorizado">Exportar OC para CONTPAQi</button>
         <div class="cot-filtro-estatus" id="cot-filtro-estatus">
@@ -4099,6 +4110,14 @@
         <button class="maq-modal-close" id="cot-modal-close">&times;</button>
         <h3>Nueva solicitud de cotización</h3>
         <div class="maq-field">
+          <label><input type="checkbox" id="cot-f-almacen" style="width:auto;margin-right:6px;">Compra para almacén (sin orden) — p. ej. aceite</label>
+          <div id="cot-f-almacen-wrap" style="display:none;margin-top:6px;">
+            <label>Empresa que paga *</label>
+            <select id="cot-f-almacen-empresa"><option value="">Elige la empresa...</option></select>
+            <span class="mnt-subtext">El costo se le carga a cada orden cuando almacén entrega la pieza (ver 📦 Existencias de almacén).</span>
+          </div>
+        </div>
+        <div class="maq-field" id="cot-f-orden-wrap">
           <label>Orden de trabajo relacionada *</label>
           <input type="text" id="cot-f-orden-buscar" placeholder="Busca por folio, unidad o descripción...">
           <select id="cot-f-orden" style="margin-top:6px;"><option value="">Selecciona la orden...</option></select>
@@ -25232,6 +25251,7 @@ function cargarOrdenesPorCotizar(){
 
 function cargarSolicitudesCotizacion(onListo){
   cargarOrdenesPorCotizar();
+  cargarExistenciasAlmacen_(false);
   const tbody = document.getElementById('cot-table-body');
   tbody.innerHTML = '<tr><td colspan="8"><div class="empty">Cargando...</div></td></tr>';
   google.script.run
@@ -25615,6 +25635,11 @@ function abrirModalCotizacion(){
   renderListaRefaccionesCot();
   document.getElementById('cot-f-orden-buscar').value = '';
   poblarSelectOrdenCot('');
+  document.getElementById('cot-f-almacen').checked = false;
+  document.getElementById('cot-f-almacen-wrap').style.display = 'none';
+  document.getElementById('cot-f-orden-wrap').style.display = '';
+  poblarEmpresasAlmacen_();
+  if(!ALM_EMPRESAS.length) cargarExistenciasAlmacen_(false);
   document.getElementById('cot-f-mensaje').value = '';
   document.getElementById('cot-f-nombre').value = PANEL_USUARIO || '';   // quien solicita = usuario del Panel (firma "Solicita" de la nota)
   document.getElementById('cot-resultado').style.display = 'none';
@@ -25632,6 +25657,60 @@ function cerrarModalCotizacion(){
 }
 
 document.getElementById('cot-add').addEventListener('click', abrirModalCotizacion);
+document.getElementById('cot-f-almacen').addEventListener('change', function(){
+  document.getElementById('cot-f-almacen-wrap').style.display = this.checked ? '' : 'none';
+  document.getElementById('cot-f-orden-wrap').style.display = this.checked ? 'none' : '';
+});
+
+// --- Dic-2026: existencias de almacén (compras sin orden, primero en entrar) ---
+var ALM_DATOS = null;
+var ALM_EMPRESAS = [];
+function poblarEmpresasAlmacen_(){
+  const sel = document.getElementById('cot-f-almacen-empresa'); if(!sel) return;
+  const antes = sel.value;
+  sel.innerHTML = '<option value="">Elige la empresa...</option>' + ALM_EMPRESAS.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.nombre) + '</option>'; }).join('');
+  sel.value = antes;
+}
+function fmtCant_(n){ return (Math.round(Number(n || 0) * 1000) / 1000).toLocaleString('es-MX'); }
+function cargarExistenciasAlmacen_(pintar){
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success) return;
+    ALM_DATOS = r.productos || [];
+    ALM_EMPRESAS = r.empresas || []; poblarEmpresasAlmacen_();
+    const bajos = ALM_DATOS.filter(function(p){ return p.bajo; }).length;
+    const b = document.getElementById('alm-badge');
+    if(b){ b.style.display = bajos ? '' : 'none'; b.textContent = bajos ? '⚠ ' + bajos : ''; b.title = bajos ? bajos + ' producto(s) en o debajo del mínimo' : ''; }
+    if(pintar) pintarExistenciasAlmacen_();
+  }).withFailureHandler(function(){}).getExistenciasAlmacen(ACCESS_CODE, PANEL_USUARIO);
+}
+function pintarExistenciasAlmacen_(){
+  const cont = document.getElementById('alm-lista');
+  const puede = puedeCapturarPestana('refacciones');
+  if(!ALM_DATOS || !ALM_DATOS.length){ cont.innerHTML = 'Todavía no hay compras para almacén. Haz una con "+ Nueva solicitud" → Compra para almacén.'; return; }
+  const money = function(n){ return '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  cont.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Comprado</th><th>Cargado a órdenes</th><th>Queda</th><th>Mínimo</th><th></th></tr></thead><tbody>' +
+    ALM_DATOS.map(function(p, i){
+      return '<tr' + (p.bajo ? ' style="background:rgba(194,75,63,.12);"' : '') + '><td><b>' + escapeHtml(p.descripcion) + '</b><br><span class="mnt-subtext" style="display:inline;">' + escapeHtml([p.codigo, p.noParte, p.folioComercial].filter(Boolean).join(' · ')) + '</span></td>' +
+        '<td>' + fmtCant_(p.comprado) + '</td><td>' + fmtCant_(p.consumido) + '</td><td><b' + (p.bajo ? ' style="color:var(--danger);"' : '') + '>' + fmtCant_(p.queda) + '</b>' + (p.bajo ? ' ⚠' : '') + '</td>' +
+        '<td>' + (puede ? '<input type="number" min="0" step="0.01" class="alm-min" data-id="' + p.refaccionId + '" value="' + (p.minimo === null ? '' : p.minimo) + '" style="width:80px;">' : (p.minimo === null ? '—' : fmtCant_(p.minimo))) + '</td>' +
+        '<td><button type="button" class="row-view alm-det" data-i="' + i + '">Detalle</button></td></tr>' +
+        '<tr class="alm-det-fila" id="alm-det-' + i + '" style="display:none;"><td colspan="6" style="font-size:12px;">' +
+          '<b>Compras</b> (la más vieja se gasta primero):<br>' + p.lotes.map(function(l){ return escapeHtml(l.folio + ' · ' + l.proveedor + ' · ' + new Date(l.fecha).toLocaleDateString('es-MX') + ' · ' + fmtCant_(l.cantidad) + ' a ' + money(l.precio) + ' + IVA · quedan ' + fmtCant_(l.queda)); }).join('<br>') +
+          '<br><b>Cargado a órdenes</b>:<br>' + (p.consumos.length ? p.consumos.map(function(c){ return escapeHtml(c.orden + ' ' + c.unidad + ' · ' + fmtCant_(c.cantidad) + ' · ' + money(c.costo) + ' · ' + new Date(c.fecha).toLocaleDateString('es-MX')); }).join('<br>') : '<span class="mnt-subtext" style="display:inline;">Todavía nada.</span>') +
+        '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  cont.querySelectorAll('.alm-det').forEach(function(b){ b.addEventListener('click', function(){ const f = document.getElementById('alm-det-' + b.dataset.i); f.style.display = f.style.display === 'none' ? '' : 'none'; }); });
+  cont.querySelectorAll('.alm-min').forEach(function(inp){ inp.addEventListener('change', function(){
+    google.script.run.withSuccessHandler(function(x){ if(!x || !x.success){ alert((x && x.error) || 'No se pudo guardar.'); return; } cargarExistenciasAlmacen_(true); })
+      .guardarStockMinimo(ACCESS_CODE, PANEL_USUARIO, Number(inp.dataset.id), inp.value);
+  }); });
+}
+document.getElementById('alm-abrir').addEventListener('click', function(){
+  document.getElementById('alm-lista').textContent = 'Cargando...';
+  document.getElementById('alm-overlay').classList.add('open');
+  cargarExistenciasAlmacen_(true);
+});
+document.getElementById('alm-close').addEventListener('click', function(){ document.getElementById('alm-overlay').classList.remove('open'); });
 document.getElementById('cot-modal-close').addEventListener('click', cerrarModalCotizacion);
 cotModalOverlay.addEventListener('click', function(e){
   if(e.target === cotModalOverlay) cerrarModalCotizacion();
@@ -25724,8 +25803,15 @@ document.getElementById('cot-btn-generar').addEventListener('click', function(){
   const nombreSolicito = document.getElementById('cot-f-nombre').value.trim();
   const statusEl = document.getElementById('cot-modal-status');
   const btn = document.getElementById('cot-btn-generar');
+  const paraAlmacen = document.getElementById('cot-f-almacen').checked;
+  const empresaAlmacen = document.getElementById('cot-f-almacen-empresa').value;
 
-  if(!orden){
+  if(paraAlmacen && !empresaAlmacen){
+    statusEl.textContent = 'Elige a qué empresa se factura la compra para almacén.';
+    statusEl.className = 'maq-modal-status show err';
+    return;
+  }
+  if(!orden && !paraAlmacen){
     statusEl.textContent = 'Selecciona la orden de trabajo relacionada.';
     statusEl.className = 'maq-modal-status show err';
     return;
@@ -25747,7 +25833,9 @@ document.getElementById('cot-btn-generar').addEventListener('click', function(){
   }
 
   const datos = {
-    orden: orden,
+    orden: paraAlmacen ? '' : orden,
+    paraAlmacen: paraAlmacen,
+    empresaId: paraAlmacen ? Number(empresaAlmacen) : null,
     items: cotFormItems,
     mensaje: document.getElementById('cot-f-mensaje').value.trim(),
     nombreSolicito: nombreSolicito
@@ -25768,9 +25856,9 @@ document.getElementById('cot-btn-generar').addEventListener('click', function(){
         return;
       }
       const solicitudes = result.solicitudes || [];
-      statusEl.textContent = solicitudes.length === 1
+      statusEl.textContent = (solicitudes.length === 1
         ? 'Solicitud ' + solicitudes[0].folio + ' generada correctamente.'
-        : solicitudes.length + ' solicitudes generadas correctamente (una por proveedor).';
+        : solicitudes.length + ' solicitudes generadas correctamente (una por proveedor).') + (result.orden ? ' Compra para almacén ' + result.orden + '.' : '');
       statusEl.className = 'maq-modal-status show ok';
       renderResultadoCot_(solicitudes);
       document.getElementById('cot-resultado').style.display = '';

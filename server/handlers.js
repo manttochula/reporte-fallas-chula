@@ -774,7 +774,7 @@ async function crearOrdenPanel(code, nombreUsuario, data) {
 
 async function getReportes(code) {
   requiereClave_(code, HISTORY_ACCESS_CODE);
-  const [rows] = await pool.query(REPORTE_SELECT + ' ORDER BY reportes.id DESC');
+  const [rows] = await pool.query(REPORTE_SELECT + ' WHERE reportes.es_almacen = 0 ORDER BY reportes.id DESC');
   return normalizaFilas(rows);
 }
 
@@ -812,7 +812,7 @@ async function getReportesTaller(code, nombreUsuario) {
   }
 
   const huertasRestringidas = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
-  const condiciones = [];
+  const condiciones = ['reportes.es_almacen = 0']; // Dic-2026: las "órdenes de almacén" (compras sin orden) no son órdenes de trabajo
   const params = [];
   if (huertasRestringidas) {
     condiciones.push('UPPER(TRIM(reportes.huerta)) IN (?)');
@@ -860,8 +860,150 @@ async function costoRefaccionesPorOrden_() {
     const fac = ((r.factura_serie || '') + ' ' + (r.factura_folio || '')).trim();
     c.detalle.push('Gasto ' + (fac || (r.serie + ' ' + r.folio)) + ' · ' + (r.proveedor || '') + ' · $' + t.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   }
+  // Dic-2026: lo que se le cargó del almacén (compras sin orden, primero en entrar).
+  const [cons] = await pool.query(
+    `SELECT c.orden, c.cantidad, c.precio_unitario, c.iva_pct, ref.descripcion
+       FROM stock_consumos c LEFT JOIN refacciones ref ON ref.id = c.refaccion_id ORDER BY c.orden, c.id`);
+  for (const r of cons) {
+    const c = res[r.orden] || (res[r.orden] = { total: 0, detalle: [] });
+    const t = costoConsumo_(r);
+    c.total = Math.round((c.total + t) * 100) / 100;
+    c.detalle.push('Almacén: ' + Number(r.cantidad) + ' ' + (r.descripcion || '') + ' · $' + t.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  }
   Object.values(res).forEach((c) => { c.detalle = c.detalle.join('\n'); });
   return res;
+}
+
+// ============================================================
+// Compras para almacén sin orden (dic-2026, Carlos: "a DIMASUR y SAMEI les
+// compramos aceite: cotizarlo sin una orden y conforme se vaya registrando que
+// se ocupó, cargar el costo a cada orden").
+// - La cotización se liga a una "orden de almacén" (ALM-00001, es_almacen = 1,
+//   cerrada, no sale en Órdenes) para reusar OC al proveedor, CONTPAQi, factura
+//   y conversión tal cual.
+// - Cada pieza AUTORIZADA de esas cotizaciones es un "lote" (cantidad × precio).
+// - Cuando almacén marca "entregada" esa pieza en una orden, se le carga a la
+//   orden con primero en entrar (stock_consumos). Si la orden tiene su propia
+//   cotización autorizada de esa pieza, no se toma del almacén.
+// ============================================================
+function costoConsumo_(r) {
+  return Math.round(Number(r.cantidad) * Number(r.precio_unitario) * (1 + Number(r.iva_pct || 0) / 100) * 100) / 100;
+}
+async function lotesAlmacen_(refaccionIds) {
+  const filtro = Array.isArray(refaccionIds) ? (refaccionIds.length ? ' AND sci.refaccion_id IN (?)' : ' AND 1 = 0') : '';
+  const [rows] = await pool.query(
+    `SELECT ri.id AS loteId, sci.refaccion_id AS refaccionId, sci.cantidad, ri.precio_cotizado AS precio, r.descuento_pct AS descuentoPct, ri.iva_pct AS ivaPct,
+            s.creado_en AS fecha, s.folio, s.orden AS ordenAlmacen, p.nombre AS proveedor,
+            COALESCE((SELECT SUM(c.cantidad) FROM stock_consumos c WHERE c.lote_id = ri.id), 0) AS consumido
+       FROM solicitud_cotizacion_respuesta_items ri
+       JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+       JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id
+       JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
+       JOIN reportes rep ON rep.orden = s.orden AND rep.es_almacen = 1
+       LEFT JOIN proveedores p ON p.id = s.proveedor_id
+      WHERE ri.autorizado = 1 AND s.estado <> 'cancelada'${filtro}
+      ORDER BY s.creado_en, ri.id`, filtro && refaccionIds.length ? [refaccionIds] : []);
+  return rows.map((x) => {
+    const precio = calcularPreciosCotizados(x.precio === null ? null : Number(x.precio), x.descuentoPct, null).PrecioConDescuento;
+    const cantidad = Number(x.cantidad) || 0, consumido = Number(x.consumido) || 0;
+    return { loteId: x.loteId, refaccionId: x.refaccionId, cantidad, consumido, queda: Math.round((cantidad - consumido) * 1000) / 1000, precio: precio === null ? 0 : Number(precio),
+      ivaPct: x.ivaPct === null ? null : Number(x.ivaPct), fecha: isoOrNull(x.fecha), folio: x.folio || '', ordenAlmacen: x.ordenAlmacen, proveedor: x.proveedor || '' };
+  });
+}
+// Ajusta lo cargado del almacén a una orden según sus piezas ENTREGADAS.
+async function sincronizarConsumosOrden_(orden, usuario) {
+  if (!orden) return { cambios: [] };
+  const [[rep]] = await pool.query('SELECT es_almacen FROM reportes WHERE orden = ?', [orden]);
+  if (!rep || Number(rep.es_almacen)) return { cambios: [] };
+  const [ent] = await pool.query(
+    'SELECT refaccion_id, SUM(cantidad) AS cant FROM reportes_refacciones_necesarias WHERE orden = ? AND entregado = 1 AND refaccion_id IS NOT NULL GROUP BY refaccion_id', [orden]);
+  const [act] = await pool.query('SELECT refaccion_id, SUM(cantidad) AS cant FROM stock_consumos WHERE orden = ? GROUP BY refaccion_id', [orden]);
+  const ids = Array.from(new Set(ent.map((e) => e.refaccion_id).concat(act.map((a) => a.refaccion_id))));
+  if (!ids.length) return { cambios: [] };
+  const lotes = await lotesAlmacen_(ids);
+  const conLotes = new Set(lotes.map((l) => l.refaccionId));
+  // Piezas que la orden compró por su cuenta (cotización propia autorizada): no se toman del almacén.
+  const [propias] = await pool.query(
+    `SELECT DISTINCT sci.refaccion_id FROM solicitud_cotizacion_respuesta_items ri
+       JOIN solicitud_cotizacion_items sci ON sci.id = ri.item_id JOIN solicitudes_cotizacion s ON s.id = sci.solicitud_id
+      WHERE ri.autorizado = 1 AND s.estado <> 'cancelada' AND s.orden = ?`, [orden]);
+  const propiasSet = new Set(propias.map((x) => x.refaccion_id));
+  const [refs] = await pool.query('SELECT id, descripcion FROM refacciones WHERE id IN (?)', [ids]);
+  const nombre = (id) => ((refs.find((r) => r.id === id) || {}).descripcion || 'pieza');
+  const cambios = [];
+  for (const id of ids) {
+    const deseado = conLotes.has(id) && !propiasSet.has(id) ? Number((ent.find((e) => e.refaccion_id === id) || {}).cant || 0) : 0;
+    let actual = Number((act.find((a) => a.refaccion_id === id) || {}).cant || 0);
+    if (Math.abs(deseado - actual) < 0.0005) continue;
+    if (deseado > actual) {
+      let falta = Math.round((deseado - actual) * 1000) / 1000;
+      let costo = 0; const usados = [];
+      for (const l of lotes.filter((x) => x.refaccionId === id && x.queda > 0)) {
+        if (falta <= 0) break;
+        const toma = Math.min(falta, l.queda);
+        await pool.query('INSERT INTO stock_consumos (lote_id, orden, refaccion_id, cantidad, precio_unitario, iva_pct, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [l.loteId, orden, id, toma, l.precio, l.ivaPct, (usuario || '').toString().slice(0, 255) || null]);
+        l.queda = Math.round((l.queda - toma) * 1000) / 1000; falta = Math.round((falta - toma) * 1000) / 1000;
+        costo += costoConsumo_({ cantidad: toma, precio_unitario: l.precio, iva_pct: l.ivaPct }); usados.push(l.folio + ' ' + l.proveedor);
+      }
+      const cargado = Math.round((deseado - actual - falta) * 1000) / 1000;
+      if (cargado > 0) cambios.push('Se cargó del almacén ' + cargado + ' ' + nombre(id) + ' ($' + costo.toFixed(2) + ', ' + Array.from(new Set(usados)).join(', ') + ').');
+      if (falta > 0) cambios.push('No alcanzó la existencia del almacén para ' + falta + ' ' + nombre(id) + ': esa parte no tiene costo cargado.');
+    } else {
+      let sobra = Math.round((actual - deseado) * 1000) / 1000;
+      const [cs] = await pool.query('SELECT id, cantidad FROM stock_consumos WHERE orden = ? AND refaccion_id = ? ORDER BY id DESC', [orden, id]);
+      for (const c of cs) {
+        if (sobra <= 0) break;
+        const q = Number(c.cantidad);
+        if (q <= sobra + 0.0005) { await pool.query('DELETE FROM stock_consumos WHERE id = ?', [c.id]); sobra = Math.round((sobra - q) * 1000) / 1000; }
+        else { await pool.query('UPDATE stock_consumos SET cantidad = ? WHERE id = ?', [Math.round((q - sobra) * 1000) / 1000, c.id]); sobra = 0; }
+      }
+      cambios.push('Se regresó al almacén ' + Math.round((actual - deseado) * 1000) / 1000 + ' ' + nombre(id) + ' (ya no está entregada).');
+    }
+  }
+  for (const c of cambios) await agregarObservacionOrden_(orden, c);
+  return { cambios };
+}
+async function crearOrdenAlmacen_(empresaId, usuario, descripcion) {
+  const orden = await siguienteFolio_(pool, 'orden_almacen', 'ALM', 5);
+  await pool.query(
+    `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, fecha_salida, es_almacen, almacen_empresa_id)
+     VALUES (?, '', 'ALMACÉN', 'ALMACEN', ?, ?, NOW(), NOW(), 1, ?)`,
+    [orden, (descripcion || 'Compra para almacén').slice(0, 1000), (usuario || 'Panel').toString().slice(0, 255), empresaId]);
+  return orden;
+}
+// Panel: existencias de las compras de almacén, con mínimo y avisos.
+async function getExistenciasAlmacen(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'visualizar');
+  const lotes = await lotesAlmacen_(null);
+  const ids = Array.from(new Set(lotes.map((l) => l.refaccionId)));
+  const [emps] = await pool.query('SELECT id, nombre FROM empresas ORDER BY nombre');
+  const empresas = emps.map((e) => ({ id: e.id, nombre: (e.nombre || '').split(',')[0] }));
+  if (!ids.length) return { success: true, productos: [], empresas };
+  const [refs] = await pool.query('SELECT id, codigo, no_parte, descripcion, folio_comercial, stock_minimo FROM refacciones WHERE id IN (?)', [ids]);
+  const [cons] = await pool.query(
+    `SELECT c.refaccion_id, c.orden, c.cantidad, c.precio_unitario, c.iva_pct, c.creado_en, rep.unidad
+       FROM stock_consumos c LEFT JOIN reportes rep ON rep.orden = c.orden WHERE c.refaccion_id IN (?) ORDER BY c.id DESC`, [ids]);
+  const productos = refs.map((r) => {
+    const ls = lotes.filter((l) => l.refaccionId === r.id);
+    const comprado = ls.reduce((a, l) => a + l.cantidad, 0), consumido = ls.reduce((a, l) => a + l.consumido, 0);
+    const queda = Math.round((comprado - consumido) * 1000) / 1000;
+    const minimo = r.stock_minimo === null ? null : Number(r.stock_minimo);
+    return { refaccionId: r.id, codigo: r.codigo || '', noParte: r.no_parte || '', descripcion: r.descripcion || '', folioComercial: r.folio_comercial || '',
+      comprado: Math.round(comprado * 1000) / 1000, consumido: Math.round(consumido * 1000) / 1000, queda, minimo, bajo: minimo !== null && queda <= minimo,
+      lotes: ls.map((l) => ({ folio: l.folio, proveedor: l.proveedor, fecha: l.fecha, cantidad: l.cantidad, consumido: l.consumido, queda: l.queda, precio: l.precio, ivaPct: l.ivaPct })).reverse(),
+      consumos: cons.filter((c) => c.refaccion_id === r.id).slice(0, 30).map((c) => ({ orden: c.orden, unidad: c.unidad || '', cantidad: Number(c.cantidad), costo: costoConsumo_(c), fecha: isoOrNull(c.creado_en) })) };
+  }).sort((a, b) => (b.bajo - a.bajo) || a.descripcion.localeCompare(b.descripcion, 'es'));
+  return { success: true, productos, empresas };
+}
+async function guardarStockMinimo(code, nombreUsuario, refaccionId, minimo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const m = minimo === '' || minimo === null || minimo === undefined ? null : Number(minimo);
+  if (m !== null && !(m >= 0)) return { success: false, error: 'El mínimo debe ser un número de 0 o más.' };
+  const [u] = await pool.query('UPDATE refacciones SET stock_minimo = ? WHERE id = ?', [m, Number(refaccionId) || 0]);
+  if (!u.affectedRows) return { success: false, error: 'No se encontró la refacción.' };
+  await registrarAuditoria_('refacciones', String(refaccionId), 'stock_minimo', nombreUsuario, m === null ? 'sin mínimo' : 'mínimo ' + m);
+  return { success: true };
 }
 
 // ============================================================
@@ -1861,11 +2003,12 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
     `SELECT DISTINCT s.orden, sci.refaccion_id FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items sci ON sci.solicitud_id = s.id
       WHERE s.estado <> 'cancelada' AND s.orden IN (?)`, [lista]);
   const [tie] = await pool.query('SELECT orden, mecanico, fin, nota FROM ordenes_tiempos WHERE orden IN (?) ORDER BY inicio', [lista]);
+  const [consAlm] = await pool.query('SELECT orden, cantidad, precio_unitario, iva_pct FROM stock_consumos WHERE orden IN (?)', [lista]); // dic-2026: lo cargado del almacén
   const hoy = fechaSoloOrNull(new Date());
   const ordenes = ords.map((o) => {
     const autO = aut.filter((a) => a.orden === o.orden);
     const montoDe = (a) => Math.round(Number(a.precio || 0) * Number(a.cantidad || 1) * (1 - Number(a.descuento_pct || 0) / 100) * (1 + Number(a.iva_pct || 0) / 100) * 100) / 100;
-    const costoRef = Math.round(autO.reduce((t, a) => t + montoDe(a), 0) * 100) / 100;
+    const costoRef = Math.round((autO.reduce((t, a) => t + montoDe(a), 0) + consAlm.filter((c) => c.orden === o.orden).reduce((t, c) => t + costoConsumo_(c), 0)) * 100) / 100;
     const costoExt = o.costo_reparacion === null || o.costo_reparacion === undefined ? 0 : Number(o.costo_reparacion);
     const autPorRef = {};
     autO.forEach((a) => { autPorRef[a.refaccion_id] = a; });
@@ -2172,6 +2315,7 @@ async function eliminarOrden(code, nombreUsuario, orden, motivo) {
     const [repTodo] = await pool.query('SELECT * FROM reportes WHERE orden = ?', [orden]);
     const [mantTodo] = await pool.query('SELECT * FROM mantenimiento_ordenes WHERE orden = ?', [orden]);
     const [fotosTodo] = await pool.query('SELECT * FROM reportes_fotos WHERE orden = ?', [orden]);
+    await pool.query('DELETE FROM stock_consumos WHERE orden = ?', [orden]); // lo cargado del almacén regresa a existencia
     await pool.query('INSERT INTO ordenes_eliminadas (orden, unidad, huerta, descripcion, seccion, motivo, datos, eliminado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [orden, rows[0].unidad || null, rows[0].huerta || null, rows[0].descripcion || null, seccionDeFila_(filaSeccion[0]), mot || null,
         JSON.stringify({ reportes: repTodo, mantenimiento_ordenes: mantTodo, reportes_fotos: fotosTodo }), (nombreUsuario || '').toString().trim() || 'Desconocido']);
@@ -6915,6 +7059,7 @@ async function guardarRefaccionesNecesarias(code, nombreUsuario, orden, items) {
       limpios.length +
       (limpios.length === 1 ? ' pieza).' : ' piezas).')
   );
+  await sincronizarConsumosOrden_(orden, capturadoPor || nombreUsuario);
 
   return { success: true, cantidad: limpios.length };
 }
@@ -6961,7 +7106,8 @@ async function marcarRefaccionNecesariaEntregada(code, nombreUsuario, id) {
     [nombreUsuario, idNum]
   );
   await agregarObservacionOrden_(rows[0].orden, (nombreUsuario || 'Alguien') + ' marcó una pieza de refaccionamiento como entregada.');
-  return { success: true };
+  const sc = await sincronizarConsumosOrden_(rows[0].orden, nombreUsuario);
+  return { success: true, almacen: sc.cambios };
 }
 
 async function marcarRefaccionNecesariaPendiente(code, nombreUsuario, id) {
@@ -6975,7 +7121,8 @@ async function marcarRefaccionNecesariaPendiente(code, nombreUsuario, id) {
     [idNum]
   );
   await agregarObservacionOrden_(rows[0].orden, (nombreUsuario || 'Alguien') + ' quitó la marca de entregado de una pieza de refaccionamiento.');
-  return { success: true };
+  const sc = await sincronizarConsumosOrden_(rows[0].orden, nombreUsuario);
+  return { success: true, almacen: sc.cambios };
 }
 
 // ---------------------------------------------------------------
@@ -10659,7 +10806,7 @@ async function partidasOc_(ids) {
             s.folio AS solicitudFolio, s.orden AS orden, s.proveedor_id AS proveedorId, p.nombre AS proveedor,
             COALESCE(NULLIF(TRIM(pce.codigo), ''), p.codigo_comercial) AS codigoComercial, pce.codigo AS codigoPorEmpresa,
             ref.id AS refaccionId, ref.codigo AS refaccionCodigo, ref.descripcion AS descripcion, ref.no_parte AS noParte, ref.folio_comercial AS folioComercial,
-            rep.unidad AS ordenUnidad, rep.codigo_unidad AS codigoUnidad, mq.empresa_id AS empresaId, emp.nombre AS empresa, rep.es_agencia AS esAgencia,
+            rep.unidad AS ordenUnidad, rep.codigo_unidad AS codigoUnidad, COALESCE(mq.empresa_id, rep.almacen_empresa_id) AS empresaId, emp.nombre AS empresa, rep.es_agencia AS esAgencia,
             cc.codigo_comercial AS codigoGasto, cc.nombre AS cuentaNombre,
             x.tipo AS expTipo, x.serie AS expSerie, x.folio AS expFolio, x.fecha_oc AS expFecha, x.exportado_por AS expPor, x.exportado_en AS expEn
      FROM solicitud_cotizacion_respuesta_items ri
@@ -10670,8 +10817,8 @@ async function partidasOc_(ids) {
      JOIN refacciones ref ON ref.id = sci.refaccion_id
      LEFT JOIN reportes rep ON rep.orden = s.orden
      LEFT JOIN maquinaria mq ON mq.codigo_unidad = rep.codigo_unidad
-     LEFT JOIN empresas emp ON emp.id = mq.empresa_id
-     LEFT JOIN proveedores_codigos_empresa pce ON pce.proveedor_id = p.id AND pce.empresa_id = mq.empresa_id
+     LEFT JOIN empresas emp ON emp.id = COALESCE(mq.empresa_id, rep.almacen_empresa_id)
+     LEFT JOIN proveedores_codigos_empresa pce ON pce.proveedor_id = p.id AND pce.empresa_id = COALESCE(mq.empresa_id, rep.almacen_empresa_id)
      LEFT JOIN tipos_unidad tu ON LOWER(TRIM(tu.nombre)) = LOWER(TRIM(mq.tipo_unidad))
      LEFT JOIN cuentas_contables cc ON cc.id = ${sqlCuentaTipoEmpresa_('tu', 'mq')}
      LEFT JOIN oc_exportaciones x ON x.respuesta_item_id = ri.id
@@ -11566,7 +11713,7 @@ async function partidasPendientesOcProveedor_(orden, proveedorId, solicitudId) {
 // Unidad, huerta, empresa y cuenta (por tipo de unidad) de una orden.
 async function contextoOrdenOc_(orden) {
   const [rows] = await pool.query(
-    `SELECT rep.orden, rep.unidad, rep.codigo_unidad, rep.huerta, mq.empresa_id, mq.tipo_unidad,
+    `SELECT rep.orden, rep.unidad, rep.codigo_unidad, rep.huerta, COALESCE(mq.empresa_id, rep.almacen_empresa_id) AS empresa_id, mq.tipo_unidad,
             ${sqlCuentaTipoEmpresa_('t', 'mq')} AS cuenta_contable_id
      FROM reportes rep
      LEFT JOIN maquinaria mq ON mq.codigo_unidad = rep.codigo_unidad
@@ -12731,14 +12878,24 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
     // Nov-2026: quien solicita = usuario del Panel que la genera (así el reparto entre PCs
     // y la firma "Solicita" no dependen de lo que se escriba a mano).
     const nombreSolicito = ((nombreUsuario || '').toString().trim() || (data.nombreSolicito || '').toString().trim()).toUpperCase();
-    const orden = (data.orden || '').toString().trim();
+    let orden = (data.orden || '').toString().trim();
+    // Dic-2026: compra para almacén sin orden (p. ej. aceite): se crea su "orden de almacén".
+    const paraAlmacen = !!data.paraAlmacen;
+    let empresaAlmacen = null;
+    if (paraAlmacen) {
+      empresaAlmacen = Number(data.empresaId) || 0;
+      const [em] = await pool.query('SELECT id FROM empresas WHERE id = ?', [empresaAlmacen]);
+      if (!em.length) return { success: false, error: 'Elige a qué empresa se factura la compra para almacén.' };
+    }
 
-    if (!orden) return { success: false, error: 'Selecciona la orden de trabajo relacionada.' };
+    if (!paraAlmacen && !orden) return { success: false, error: 'Selecciona la orden de trabajo relacionada.' };
     if (!nombreSolicito) return { success: false, error: 'Escribe quién genera la solicitud.' };
     if (items.length === 0) return { success: false, error: 'Selecciona al menos una refacción para cotizar.' };
 
-    const [ordenes] = await pool.query('SELECT orden FROM reportes WHERE orden = ?', [orden]);
-    if (ordenes.length === 0) return { success: false, error: 'No se encontró esa orden de trabajo.' };
+    if (!paraAlmacen) {
+      const [ordenes] = await pool.query('SELECT orden FROM reportes WHERE orden = ?', [orden]);
+      if (ordenes.length === 0) return { success: false, error: 'No se encontró esa orden de trabajo.' };
+    }
 
     // Agrupa por proveedor, validando que cada item traiga al menos uno.
     // Una pieza con varios proveedores (it.proveedorIds) va en la solicitud
@@ -12758,6 +12915,10 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
       });
     }
     if (grupos.size === 0) return { success: false, error: 'Selecciona al menos una refacción para cotizar.' };
+    if (paraAlmacen) {
+      const [nr] = await pool.query('SELECT descripcion FROM refacciones WHERE id IN (?)', [Array.from(new Set(items.map((it) => Number(it.refaccionId)).filter(Boolean)))]);
+      orden = await crearOrdenAlmacen_(empresaAlmacen, nombreSolicito, 'Compra para almacén: ' + nr.map((x) => x.descripcion).join(', '));
+    }
 
     const proveedorIds = Array.from(grupos.keys());
     const [proveedoresRows] = await pool.query(
@@ -12801,7 +12962,7 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
       });
     }
 
-    return { success: true, solicitudes: solicitudesCreadas };
+    return { success: true, solicitudes: solicitudesCreadas, orden: paraAlmacen ? orden : undefined };
   } catch (err) {
     return { success: false, error: err.toString() };
   }
@@ -15102,6 +15263,7 @@ module.exports = {
   asignarActividadCatalogoACuadros,
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
+  getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

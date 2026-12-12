@@ -5659,6 +5659,7 @@ var PANEL_CACHE_ESPERA_MS = 8000;
 var PANEL_SOLO_EN_LINEA = {
   interpretarRefaccionesFoto: true, interpretarRefaccionesTexto: true, leerBitacoraDiesel: true, leerTicketsGasolina: true,
   crearSolicitudesCotizacion: true, reactivarSolicitudCotizacion: true, cancelarSolicitudCotizacion: true,
+  buscarRecorridosDeMas: true, cambiarActividadRecorrido: true,
   importarServiciosAutomotrices: true, guardarImagenMapaHuerta: true, validarUsuario: true,
   guardarSuscripcionAvisos: true, quitarSuscripcionAvisos: true, probarAvisoEquipo: true, guardarTelegramToken: true,
   buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true, guardarAvisosRecorridosTelegram: true,
@@ -9719,15 +9720,24 @@ document.getElementById('ah-seccion-guardar').addEventListener('click', function
 
 // --- Dic-2026: recorridos de más (cambiar la actividad del recorrido) ---
 var AHX_DATOS = null;
+var AHX_INTENTO = 0;
 function ahxBuscar_(){
-  var st = document.getElementById('ahx-status'); st.textContent = 'Buscando...';
+  var st = document.getElementById('ahx-status');
+  var intento = ++AHX_INTENTO, vueltas = 0;
+  st.textContent = 'Buscando...';
   document.getElementById('ahx-lista').innerHTML = '';
-  google.script.run.withSuccessHandler(function(r){
+  // Dic-2026: el servidor lo calcula en segundo plano; se pregunta cada 3 s hasta que esté.
+  var preguntar = function(){
+    google.script.run.withSuccessHandler(function(r){
+    if(intento !== AHX_INTENTO) return;
+    if(r && r.success && r.enProceso){ vueltas++; st.textContent = 'Buscando... (' + (vueltas * 3) + ' s, revisando los recorridos de la huerta)'; setTimeout(preguntar, 3000); return; }
     if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo.'; return; }
     AHX_DATOS = r; st.textContent = r.filas.length ? r.filas.length + ' recorrido(s) de más' : 'Sin recorridos de más en esas fechas.';
     ahxPintar_();
-  }).withFailureHandler(function(e){ st.textContent = (e && e.message) || 'No se pudo.'; })
-    .getRecorridosDeMas(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL, document.getElementById('ahx-desde').value, document.getElementById('ahx-hasta').value);
+  }).withFailureHandler(function(e){ if(intento !== AHX_INTENTO) return; vueltas++; if(vueltas < 40){ st.textContent = 'Buscando... (reintentando)'; setTimeout(preguntar, 4000); return; } st.textContent = (e && e.message) || 'No se pudo.'; })
+    .buscarRecorridosDeMas(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL, document.getElementById('ahx-desde').value, document.getElementById('ahx-hasta').value);
+  };
+  preguntar();
 }
 function ahxHoraLocal_(iso){ if(!iso) return ''; var d = new Date(iso); var p = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
 function ahxPintar_(){
@@ -9752,8 +9762,11 @@ function ahxPintar_(){
     b.disabled = true; b.textContent = 'Aplicando...';
     google.script.run.withSuccessHandler(function(x){
       if(!x || !x.success){ b.disabled = false; b.textContent = 'Aplicar'; alert((x && x.error) || 'No se pudo.'); return; }
-      ahxBuscar_();
-      if(typeof ahCargarCuadrosYActividades_ === 'function') ahCargarCuadrosYActividades_(AH_HUERTA_ACTUAL);
+      var tr = b.closest('tr'); if(tr) tr.style.opacity = '.35';
+      b.textContent = 'Cambiado ✓';
+      document.getElementById('ahx-status').textContent = 'Listo: ' + f.operador + ' → "' + act + '". El avance de la huerta se recalcula en unos segundos.';
+      // El servidor recalcula aparte (para contestar rápido): se refresca después.
+      setTimeout(function(){ ahxBuscar_(); if(typeof ahCargarCuadrosYActividades_ === 'function') ahCargarCuadrosYActividades_(AH_HUERTA_ACTUAL); }, 8000);
     }).withFailureHandler(function(e){ b.disabled = false; b.textContent = 'Aplicar'; alert((e && e.message) || 'No se pudo.'); })
       .cambiarActividadRecorrido(ACCESS_CODE, PANEL_USUARIO, f.avanceId, act, desdeTxt ? new Date(desdeTxt).toISOString() : '');
   }); });

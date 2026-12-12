@@ -10106,6 +10106,8 @@ async function eliminarAvanceManual(code, nombreUsuario, id) {
 async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
   const soloCuadro = opciones && Number(opciones.cuadroId) ? Number(opciones.cuadroId) : null;
   const soloHuerta = !soloCuadro && opciones && opciones.huerta ? String(opciones.huerta).trim().toLowerCase() : null;
+  // Dic-2026: solo las actividades de estos trabajos (y solo se leen los recorridos que les sirven).
+  const soloTrabajos = opciones && Array.isArray(opciones.trabajos) && opciones.trabajos.length ? opciones.trabajos : null;
   const [acts] = await pool.query(
     `SELECT a.id, a.huerta, a.trabajo, a.estado, a.creado_en, a.completado_en, a.intervalo_surcos, a.avance_metros, a.avance_pasadas,
             a.avance_id, a.equipo_codigo, a.operador_nombre, c.nombre AS cuadroNombre, c.poligono, c.surcos, c.direccion_surcos
@@ -10114,14 +10116,16 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
      ORDER BY a.huerta, c.nombre, a.id`,
     soloCuadro ? [soloCuadro] : soloHuerta ? [soloHuerta] : []
   );
+  if (soloTrabajos) { const quedan = acts.filter((a) => soloTrabajos.some((t) => mismoTrabajoAvance_(t, a.trabajo))); acts.length = 0; quedan.forEach((a) => acts.push(a)); }
   const sesionesPorHuerta = {};
   async function sesionesDe_(huerta) {
     const clave = (huerta || '').toString().trim().toLowerCase();
     if (sesionesPorHuerta[clave]) return sesionesPorHuerta[clave];
-    const [sesiones] = await pool.query(
+    let [sesiones] = await pool.query(
       'SELECT id, nombre, codigo_unidad, trabajo, fecha_inicio, fecha_fin, manual FROM avance_huerta WHERE LOWER(TRIM(huerta)) = ? ORDER BY fecha_inicio, id',
       [clave]
     );
+    if (soloTrabajos) sesiones = sesiones.filter((x) => x.manual || soloTrabajos.some((t) => mismoTrabajoAvance_(x.trabajo, t)));
     const ids = sesiones.map((x) => x.id);
     // Avance a mano (nov-2026): % por actividad de cada recorrido manual.
     const manuales = sesiones.filter((x) => x.manual).map((x) => x.id);
@@ -10269,66 +10273,94 @@ async function eliminarSeccionHuerta(code, nombreUsuario, id) {
 // la app). Desde aquí se le cambia la actividad al recorrido (completo o
 // desde una hora) y se recalcula el avance de la huerta.
 // ------------------------------------------------------------
-async function getRecorridosDeMas(code, nombreUsuario, huerta, desde, hasta) {
+// Dic-2026 (e253): para no tumbar el servidor (502) con huertas de mucho historial:
+// recorrido por recorrido (sus puntos se leen y se sueltan), tramo por tramo con un
+// filtro rápido por la caja del cuadro, y en segundo plano: el Panel pregunta cada
+// pocos segundos hasta que esté listo.
+const RDM_TRABAJOS_ = new Map(); // clave -> { listo, resultado, error, en }
+function cajaPoligono_(pol) {
+  const lats = pol.map((p) => p.lat), lngs = pol.map((p) => p.lng);
+  const m = 0.0003; // ~30 m de holgura
+  return { a: Math.min(...lats) - m, b: Math.max(...lats) + m, c: Math.min(...lngs) - m, d: Math.max(...lngs) + m };
+}
+function tramoTocaCaja_(pa, pb, k) {
+  return !(Math.max(pa.lat, pb.lat) < k.a || Math.min(pa.lat, pb.lat) > k.b || Math.max(pa.lng, pb.lng) < k.c || Math.min(pa.lng, pb.lng) > k.d);
+}
+async function calcularRecorridosDeMas_(clave, d1, d2) {
+  const lim1 = new Date(d1 + 'T00:00:00-06:00'), lim2 = new Date(d2 + 'T23:59:59-06:00');
+  const [cat] = await pool.query('SELECT DISTINCT trabajo FROM actividades_catalogo ORDER BY trabajo');
+  const actividades = cat.map((c) => c.trabajo);
+  const [acts] = await pool.query(
+    `SELECT a.id, a.trabajo, a.completado_en, a.intervalo_surcos, a.equipo_codigo, a.operador_nombre, c.id AS cuadroId, c.nombre AS cuadro, c.poligono, c.surcos, c.direccion_surcos
+       FROM huerta_actividades a JOIN huerta_cuadros c ON c.id = a.cuadro_id
+      WHERE LOWER(TRIM(a.huerta)) = ? AND a.estado = 'completado' AND a.completado_en IS NOT NULL AND a.completado_en <= ?
+      ORDER BY c.nombre, a.id`, [clave, lim2]);
+  const listas = acts.map((a) => {
+    const pol = parsearPoligono_(a.poligono);
+    return { ...a, necesarias: pasadasNecesarias_(a.surcos, a.intervalo_surcos), pol, caja: pol && pol.length >= 3 ? cajaPoligono_(pol) : null, completo: new Date(a.completado_en) };
+  }).filter((a) => a.necesarias !== null && a.caja);
+  const filas = [];
+  if (!listas.length) return { desde: d1, hasta: d2, filas, actividades };
+  const [sesiones] = await pool.query(
+    `SELECT id, nombre, codigo_unidad, trabajo, fecha_inicio, fecha_fin FROM avance_huerta
+      WHERE LOWER(TRIM(huerta)) = ? AND COALESCE(manual, 0) = 0 AND fecha_inicio <= ? AND COALESCE(fecha_fin, fecha_inicio) >= ?
+      ORDER BY fecha_inicio, id`, [clave, lim2, lim1]);
+  for (const s of sesiones) {
+    const fin = new Date(s.fecha_fin || s.fecha_inicio);
+    const aplican = listas.filter((a) => mismoTrabajoAvance_(s.trabajo, a.trabajo) && fin > a.completo
+      && coincideConAsignado_(a.equipo_codigo, s.codigo_unidad) && coincideConAsignado_(a.operador_nombre, s.nombre));
+    if (!aplican.length) continue;
+    const [pts] = await pool.query('SELECT lat, lng, capturado_en FROM avance_huerta_puntos WHERE avance_id = ? ORDER BY capturado_en, id', [s.id]);
+    const tramos = tramosDeRecorrido_(filtrarSaltosGps_(pts.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), t: new Date(p.capturado_en) }))));
+    for (const a of aplican) {
+      let extra = 0, desdeT = null;
+      for (const [pa, pb] of tramos) {
+        if (pb.t <= a.completo || pb.t < lim1 || pa.t > lim2) continue;
+        if (!tramoTocaCaja_(pa, pb, a.caja)) continue;
+        const tr = avanceDeTramo_(pa, pb, a.pol, a.direccion_surcos);
+        if (tr.pasadas <= 0) continue;
+        extra += tr.pasadas;
+        if (!desdeT) desdeT = pa.t < a.completo ? a.completo : pa.t;
+      }
+      if (extra < 0.5) continue;
+      filas.push({ avanceId: s.id, fecha: isoOrNull(s.fecha_inicio), fin: isoOrNull(s.fecha_fin), operador: s.nombre || '', equipo: s.codigo_unidad || '', trabajo: s.trabajo || '',
+        cuadro: a.cuadro, cuadroId: a.cuadroId, necesarias: Math.round(a.necesarias * 100) / 100, pasadasTotales: Math.round((a.necesarias + extra) * 100) / 100,
+        deMas: Math.round(extra * 100) / 100, desdeHora: isoOrNull(desdeT), completadoEn: isoOrNull(a.completado_en) });
+    }
+    await new Promise((r) => setImmediate(r)); // deja respirar al servidor entre recorridos
+  }
+  filas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)) || x.cuadro.localeCompare(y.cuadro, 'es', { numeric: true }));
+  return { desde: d1, hasta: d2, filas, actividades };
+}
+// En el Panel se llama buscarRecorridosDeMas (no "get..."): así no la contesta la copia sin internet.
+async function buscarRecorridosDeMas(code, nombreUsuario, huerta, desde, hasta) { return getRecorridosDeMas(code, nombreUsuario, huerta, desde, hasta, false); }
+async function getRecorridosDeMas(code, nombreUsuario, huerta, desde, hasta, esperar) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
   const clave = String(huerta || '').trim().toLowerCase();
   if (!clave) return { success: false, error: 'Elige la huerta.' };
   const ymd = (t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) ? t : null;
   const d1 = ymd(desde) || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const d2 = ymd(hasta) || new Date().toISOString().slice(0, 10);
-  const [acts] = await pool.query(
-    `SELECT a.id, a.trabajo, a.creado_en, a.intervalo_surcos, a.equipo_codigo, a.operador_nombre, c.id AS cuadroId, c.nombre AS cuadro, c.poligono, c.surcos, c.direccion_surcos
-       FROM huerta_actividades a JOIN huerta_cuadros c ON c.id = a.cuadro_id
-      WHERE LOWER(TRIM(a.huerta)) = ? ORDER BY c.nombre, a.id`, [clave]);
-  const [sesiones] = await pool.query(
-    "SELECT id, nombre, codigo_unidad, trabajo, fecha_inicio, fecha_fin FROM avance_huerta WHERE LOWER(TRIM(huerta)) = ? AND COALESCE(manual, 0) = 0 ORDER BY fecha_inicio, id", [clave]);
-  const ids = sesiones.map((x) => x.id);
-  const puntos = {};
-  if (ids.length) {
-    const [pts] = await pool.query('SELECT avance_id, lat, lng, capturado_en FROM avance_huerta_puntos WHERE avance_id IN (?) ORDER BY avance_id, capturado_en, id', [ids]);
-    pts.forEach((p) => { (puntos[p.avance_id] = puntos[p.avance_id] || []).push({ lat: Number(p.lat), lng: Number(p.lng), t: new Date(p.capturado_en) }); });
+  const k = clave + '|' + d1 + '|' + d2;
+  for (const [kk, v] of RDM_TRABAJOS_) if (Date.now() - v.en > 10 * 60000) RDM_TRABAJOS_.delete(kk); // limpia viejos
+  let job = RDM_TRABAJOS_.get(k);
+  // Un resultado de hace más de 20 s (o un error) se vuelve a calcular.
+  if (job && job.listo && Date.now() - job.en > 20000) { RDM_TRABAJOS_.delete(k); job = null; }
+  if (!job) {
+    job = { listo: false, en: Date.now() };
+    job.promesa = calcularRecorridosDeMas_(clave, d1, d2)
+      .then((r) => { job.resultado = r; job.listo = true; job.en = Date.now(); })
+      .catch((e) => { job.error = (e && e.message) || String(e); job.listo = true; job.en = Date.now(); });
+    RDM_TRABAJOS_.set(k, job);
   }
-  const ses = sesiones.map((x) => ({ ...x, puntos: filtrarSaltosGps_(puntos[x.id] || []) }));
-  const lim1 = new Date(d1 + 'T00:00:00-06:00'), lim2 = new Date(d2 + 'T23:59:59-06:00');
-  const filas = [];
-  for (const a of acts) {
-    const necesarias = pasadasNecesarias_(a.surcos, a.intervalo_surcos);
-    if (necesarias === null) continue;
-    const poligono = parsearPoligono_(a.poligono);
-    const desdeAct = new Date(a.creado_en);
-    let pasadas = 0;
-    const exceso = {}; // avance_id -> { pasadas, desde }
-    for (const s of ses) {
-      if (!mismoTrabajoAvance_(s.trabajo, a.trabajo)) continue;
-      if (!coincideConAsignado_(a.equipo_codigo, s.codigo_unidad) || !coincideConAsignado_(a.operador_nombre, s.nombre)) continue;
-      for (const [pa, pb] of tramosDeRecorrido_(s.puntos)) {
-        if (pb.t < desdeAct) continue;
-        const tr = avanceDeTramo_(pa, pb, poligono, a.direccion_surcos);
-        if (tr.pasadas <= 0) continue;
-        const antes = pasadas;
-        pasadas += tr.pasadas;
-        const limite = necesarias + margenCompletado_(necesarias);
-        if (pasadas > limite) {
-          const extra = pasadas - Math.max(antes, limite);
-          const e = exceso[s.id] || (exceso[s.id] = { pasadas: 0, desde: pa.t });
-          e.pasadas += extra;
-        }
-      }
-    }
-    for (const [avId, e] of Object.entries(exceso)) {
-      const s = ses.find((x) => String(x.id) === avId);
-      if (!s || e.pasadas < 0.5) continue;
-      const t = new Date(s.fecha_inicio);
-      if (t > lim2 || new Date(s.fecha_fin || s.fecha_inicio) < lim1) continue;
-      filas.push({ avanceId: s.id, fecha: isoOrNull(s.fecha_inicio), fin: isoOrNull(s.fecha_fin), operador: s.nombre || '', equipo: s.codigo_unidad || '', trabajo: s.trabajo || '',
-        cuadro: a.cuadro, cuadroId: a.cuadroId, necesarias: Math.round(necesarias * 100) / 100, pasadasTotales: Math.round(pasadas * 100) / 100,
-        deMas: Math.round(e.pasadas * 100) / 100, desdeHora: isoOrNull(e.desde) });
-    }
-  }
-  filas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)) || x.cuadro.localeCompare(y.cuadro, 'es'));
-  const [cat] = await pool.query('SELECT DISTINCT trabajo FROM actividades_catalogo ORDER BY trabajo').catch(() => [[]]);
-  return { success: true, desde: d1, hasta: d2, filas, actividades: cat.map((c) => c.trabajo) };
+  if (esperar && !job.listo) await job.promesa;
+  if (!job.listo) return { success: true, enProceso: true, desde: d1, hasta: d2 };
+  RDM_TRABAJOS_.delete(k);
+  if (job.error) return { success: false, error: 'No se pudo calcular: ' + job.error };
+  return Object.assign({ success: true }, job.resultado);
 }
+let CAMBIO_ACTIVIDAD_ESPERAR_ = false; // las pruebas lo prenden para esperar el recálculo
+function esperarRecalculoCambioActividad_(v) { CAMBIO_ACTIVIDAD_ESPERAR_ = !!v; }
 // Cambia la actividad de un recorrido (todo, o desde una hora: lo de antes se queda como estaba).
 async function cambiarActividadRecorrido(code, nombreUsuario, avanceId, trabajo, desdeIso) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
@@ -10351,10 +10383,13 @@ async function cambiarActividadRecorrido(code, nombreUsuario, avanceId, trabajo,
   } else {
     await pool.query('UPDATE avance_huerta SET trabajo = ? WHERE id = ?', [nuevo, s.id]);
   }
-  const cambios = await recalcularAvanceActividadesHuerta_(true, { huerta: s.huerta });
   await registrarAuditoria_('avance_huerta', String(s.id), 'cambiar_actividad', nombreUsuario,
     s.huerta + ' · ' + (s.nombre || '') + ' · ' + anterior + ' → ' + nuevo + (idCambiado !== s.id ? ' desde ' + desde.toISOString() : ''));
-  return { success: true, avanceId: idCambiado, partido: idCambiado !== s.id, cambios: cambios.length };
+  // Dic-2026: el recálculo (solo de las 2 actividades) corre aparte para contestar rápido.
+  const recalculo = recalcularAvanceActividadesHuerta_(true, { huerta: s.huerta, trabajos: [anterior, nuevo] })
+    .catch((e) => console.error('[cambiarActividadRecorrido] recálculo:', e && e.message));
+  if (CAMBIO_ACTIVIDAD_ESPERAR_) await recalculo;
+  return { success: true, avanceId: idCambiado, partido: idCambiado !== s.id };
 }
 
 async function getDepartamentosCatalogo(code, nombreUsuario) { return catalogoDepartamentos_.get(code, nombreUsuario); }
@@ -15394,7 +15429,8 @@ module.exports = {
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_,
-  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, cambiarActividadRecorrido,
+  esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
+  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

@@ -12918,6 +12918,8 @@ function renderMovimientos(){
       if(mov) abrirModalMovimiento(mov);
     });
   });
+  // Dic-2026: con solo "Visualizar" en Movimientos tampoco se ven Editar/Eliminar en las filas nuevas.
+  if(!puedeCapturarPestana('movimientos')) tbody.querySelectorAll('.mv-btn-editar, .mv-btn-eliminar').forEach(function(b){ b.style.display = 'none'; });
 
   tbody.querySelectorAll('.mv-btn-eliminar').forEach(function(btn){
     btn.addEventListener('click', function(){

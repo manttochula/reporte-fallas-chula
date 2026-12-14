@@ -2570,6 +2570,32 @@ async function getOrdenesEliminadas(code, nombreUsuario) {
     .sort((a, b) => String(b.eliminadoEn || '').localeCompare(String(a.eliminadoEn || '')));
   return { success: true, ordenes: lista };
 }
+// Dic-2026 (OF-00722 → OF-00729): pasar una solicitud de cotización (con sus
+// respuestas y autorizaciones) a otra orden, p. ej. cuando el preventivo se
+// canceló solo y se volvió a generar con otro folio. No si ya tiene OC.
+async function moverSolicitudAOrden(code, nombreUsuario, solicitudId, ordenNueva) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  ordenNueva = String(ordenNueva || '').trim().toUpperCase();
+  const [[sol]] = await pool.query('SELECT id, folio, orden, estado FROM solicitudes_cotizacion WHERE id = ?', [Number(solicitudId) || 0]);
+  if (!sol) return { success: false, error: 'No se encontró la solicitud.' };
+  if (!ordenNueva) return { success: false, error: 'Escribe el folio de la orden (ej. OF-00729).' };
+  if (sol.orden === ordenNueva) return { success: false, error: 'La solicitud ya es de ' + ordenNueva + '.' };
+  const [[rep]] = await pool.query('SELECT orden, unidad, es_almacen FROM reportes WHERE orden = ?', [ordenNueva]);
+  if (!rep) return { success: false, error: 'No existe la orden ' + ordenNueva + '.' };
+  if (Number(rep.es_almacen)) return { success: false, error: 'No se puede pasar a una orden de almacén.' };
+  const [[oc]] = await pool.query(
+    `SELECT COUNT(*) AS n FROM solicitud_cotizacion_respuesta_items ri
+       JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+      WHERE r.solicitud_id = ? AND (EXISTS (SELECT 1 FROM ordenes_compra_items oi JOIN ordenes_compra o ON o.id = oi.oc_id WHERE oi.respuesta_item_id = ri.id AND o.estado <> 'cancelada')
+                                 OR EXISTS (SELECT 1 FROM oc_exportaciones x WHERE x.respuesta_item_id = ri.id))`, [sol.id]);
+  if (Number(oc.n)) return { success: false, error: 'Esta solicitud ya tiene orden de compra; cancélala antes de cambiarla de orden.' };
+  await pool.query('UPDATE solicitudes_cotizacion SET orden = ? WHERE id = ?', [ordenNueva, sol.id]);
+  const quien = (nombreUsuario || 'Alguien').toString().trim();
+  await agregarObservacionOrden_(ordenNueva, quien + ' pasó a esta orden la cotización ' + sol.folio + (sol.orden ? ' (antes en ' + sol.orden + ')' : '') + '.');
+  if (sol.orden) await agregarObservacionOrden_(sol.orden, quien + ' pasó la cotización ' + sol.folio + ' a la orden ' + ordenNueva + '.');
+  await registrarAuditoria_('solicitudes_cotizacion', sol.folio, 'editar', nombreUsuario, 'Orden ' + (sol.orden || '—') + ' → ' + ordenNueva);
+  return { success: true, orden: ordenNueva, unidad: rep.unidad || '' };
+}
 // Dic-2026 (OF-00722): una orden borrada sin copia (antes de nov-2026 o cancelada
 // sola por el preventivo) se recrea con el mismo folio para que sus
 // cotizaciones/OC vuelvan a tener orden. Unidad: la de la bitácora.
@@ -15776,7 +15802,7 @@ module.exports = {
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
-  recrearOrdenSinCopia, cancelarOrdenesDeServicios_,
+  recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
   getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,

@@ -5782,7 +5782,7 @@ var PANEL_SOLO_EN_LINEA = {
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
   guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
-  recrearOrdenSinCopia: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
+  recrearOrdenSinCopia: true, moverSolicitudAOrden: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
 function panelAbrirDb_(nombre, store, opciones){
@@ -27361,7 +27361,7 @@ function abrirModalVerCotizacion(sol){
       <label>Orden de trabajo relacionada</label>
       <div>${sol.Orden
         ? escapeHtml(sol.Orden) + (sol.OrdenUnidad ? ' — ' + escapeHtml(sol.OrdenUnidad) : '') + (sol.OrdenDescripcion ? '<span class="mnt-subtext">' + escapeHtml(sol.OrdenDescripcion) + '</span>' : '') + ' <button type="button" class="row-view" id="cot-ver-ir-orden" style="margin-left:6px;">Ver orden</button>'
-        : '<span class="mnt-subtext">Sin orden asignada (esta solicitud es de antes de que este dato fuera obligatorio)</span>'}</div>
+        : '<span class="mnt-subtext">Sin orden asignada (esta solicitud es de antes de que este dato fuera obligatorio)</span>'}${puedeCapturarPestana('refacciones') ? ' <button type="button" class="row-view" id="cot-ver-mover-orden" style="margin-left:6px;" title="Pasar esta cotización (con sus precios y autorizaciones) a otra orden">Cambiar de orden</button>' : ''}</div>
     </div>
     <div class="maq-field"><label>Enlace para el proveedor</label><input type="text" readonly value="${escapeHtml(link)}" onclick="this.select();"></div>
     ${sol.Mensaje ? '<div class="maq-field"><label>Mensaje enviado</label><div class="mnt-subtext">' + escapeHtml(sol.Mensaje) + '</div></div>' : ''}
@@ -27448,6 +27448,25 @@ function abrirModalVerCotizacion(sol){
     });
   });
 
+  const moverOrdenBtn = document.getElementById('cot-ver-mover-orden');
+  if(moverOrdenBtn){
+    moverOrdenBtn.addEventListener('click', function(){
+      const nueva = prompt('¿A qué orden pasa la cotización ' + sol.Folio + '? Escribe el folio (ej. OF-00729):', '');
+      if(nueva === null || !nueva.trim()) return;
+      moverOrdenBtn.disabled = true;
+      google.script.run
+        .withSuccessHandler(function(r){
+          moverOrdenBtn.disabled = false;
+          if(!r || !r.success){ alert((r && r.error) || 'No se pudo cambiar de orden.'); return; }
+          cargarSolicitudesCotizacion(function(){
+            const actualizada = ALL_SOLICITUDES_COTIZACION.find(function(s){ return s.Id === sol.Id; });
+            if(actualizada) abrirModalVerCotizacion(actualizada);
+          });
+        })
+        .withFailureHandler(function(e){ moverOrdenBtn.disabled = false; alert((e && e.message) || 'No se pudo cambiar de orden.'); })
+        .moverSolicitudAOrden(ACCESS_CODE, PANEL_USUARIO, sol.Id, nueva.trim());
+    });
+  }
   const irOrdenBtn = document.getElementById('cot-ver-ir-orden');
   if(irOrdenBtn){
     irOrdenBtn.addEventListener('click', function(){

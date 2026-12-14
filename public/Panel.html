@@ -29166,7 +29166,7 @@ function gpsExcelFinde_(formato){
     resumen('Domingo ' + dom.split('-').reverse().join('/'), function(x){ return x.kmDom; }, function(x){ return x.kmDom > 0 || x.segDom > 0; }),
     resumen('Total fin de semana', function(x){ return x.kmTotal; }, function(x){ return x.viajes; }),
   ];
-  var colsRes = [{header:'Día', key:'dia', width:24, pdfWidth:40}, {header:'Se movieron', key:'mov', width:14}, {header:'No se movieron', key:'nomov', width:14}, {header:'Km en total', key:'km', width:14}, {header:'Más de 50 km', key:'mas', width:14}];
+  var colsRes = [{header:'Día', key:'dia', width:24, pdfWidth:40}, {header:'Se movieron', key:'mov', width:14}, {header:'No se movieron', key:'nomov', width:14}, {header:'Km en total', key:'km', width:14}];
   gpsDescargar_(formato, tituloFinde, '', [{ titulo: 'Resumen', columnas: colsRes, filas: filasRes, sinConteo: true }, { titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_S' + (sem.numero || '') + '_' + (sem.anio || '') , { sinLeyenda: true });
 }
 

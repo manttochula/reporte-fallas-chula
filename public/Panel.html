@@ -29154,7 +29154,20 @@ function gpsExcelFinde_(formato){
   // Dic-2026 (Carlos): título solo "USO FIN DE SEMANA" + semana y año, sin leyenda.
   var sem = GPS_FINDE.semana || {};
   var tituloFinde = 'USO FIN DE SEMANA — SEMANA ' + (sem.numero || '') + ' ' + (sem.anio || String(GPS_FINDE.sabado).slice(0, 4));
-  gpsDescargar_(formato, tituloFinde, '', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_S' + (sem.numero || '') + '_' + (sem.anio || '') , { sinLeyenda: true });
+  // Dic-2026 (Carlos): resumen como las tarjetas (con los filtros de empresa/rango), total y por día.
+  var delFiltro = GPS_FINDE.equipos.filter(function(x){ return gpsPasaGen_(x.equipoGps); });
+  var r1 = function(n){ return Math.round(n * 10) / 10; };
+  var resumen = function(nombre, km, mueve){
+    var mov = delFiltro.filter(mueve);
+    return { dia: nombre, mov: mov.length, nomov: delFiltro.length - mov.length, km: r1(mov.reduce(function(a, x){ return a + (km(x) || 0); }, 0)), mas: mov.filter(function(x){ return (km(x) || 0) >= 50; }).length };
+  };
+  var filasRes = [
+    resumen('Sábado ' + GPS_FINDE.sabado.split('-').reverse().join('/'), function(x){ return x.kmSab; }, function(x){ return x.kmSab > 0 || x.segSab > 0; }),
+    resumen('Domingo ' + dom.split('-').reverse().join('/'), function(x){ return x.kmDom; }, function(x){ return x.kmDom > 0 || x.segDom > 0; }),
+    resumen('Total fin de semana', function(x){ return x.kmTotal; }, function(x){ return x.viajes; }),
+  ];
+  var colsRes = [{header:'Día', key:'dia', width:24, pdfWidth:40}, {header:'Se movieron', key:'mov', width:14}, {header:'No se movieron', key:'nomov', width:14}, {header:'Km en total', key:'km', width:14}, {header:'Más de 50 km', key:'mas', width:14}];
+  gpsDescargar_(formato, tituloFinde, '', [{ titulo: 'Resumen', columnas: colsRes, filas: filasRes, sinConteo: true }, { titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_S' + (sem.numero || '') + '_' + (sem.anio || '') , { sinLeyenda: true });
 }
 
 // Dic-2026: los reportes de GPS salen en Excel o en PDF (hoja acostada), con los filtros
@@ -29185,7 +29198,7 @@ function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo, opts){
     var n = sec.columnas.length;
     // En PDF: encabezados cortos y anchos mínimos para que no se partan las palabras.
     var cols = sec.columnas.map(function(c){ return { header: c.pdfHeader || c.header, key: c.key, width: c.pdfWidth || Math.min(28, Math.max(14, c.width || 10)) }; });
-    return { titulo: sec.titulo, columnas: cols, filas: sec.filas, etiqueta: ['registro', 'registros'], fuente: n > 12 ? 6 : n > 8 ? 7 : 8, mensajeVacio: 'Sin registros.' };
+    return { titulo: sec.titulo, columnas: cols, filas: sec.filas, etiqueta: sec.etiqueta || ['registro', 'registros'], sinConteo: !!sec.sinConteo, fuente: n > 12 ? 6 : n > 8 ? 7 : 8, mensajeVacio: 'Sin registros.' };
   });
   gpsPdfSimple_(titulo, opts.sinLeyenda ? '' : subtitulo + ' · Generado el ' + new Date().toLocaleString('es-MX'), secs, archivo);
 }

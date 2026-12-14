@@ -334,7 +334,7 @@ function dibujarSeccion_(doc, seccion) {
     .text(seccion.titulo || '', MARGEN + 8, yBarra + 3, { width: anchoUtil - 90, lineBreak: false });
   doc
     .fillColor('#FFFFFF').font('Helvetica').fontSize(8)
-    .text(totalFilas + ' ' + ((seccion.etiqueta || ['pendiente', 'pendientes'])[totalFilas === 1 ? 0 : 1]), MARGEN, yBarra + 3.5, { width: anchoUtil - 8, align: 'right', lineBreak: false });
+    .text(seccion.sinConteo ? '' : totalFilas + ' ' + ((seccion.etiqueta || ['pendiente', 'pendientes'])[totalFilas === 1 ? 0 : 1]), MARGEN, yBarra + 3.5, { width: anchoUtil - 8, align: 'right', lineBreak: false });
   doc.x = MARGEN;
   doc.y = yBarra + ALTO_BARRA_SECCION + 5;
   doc.fillColor(COLOR_TEXTO);

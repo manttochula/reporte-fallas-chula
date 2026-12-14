@@ -5782,7 +5782,7 @@ var PANEL_SOLO_EN_LINEA = {
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
   guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
-  actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
+  recrearOrdenSinCopia: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
 function panelAbrirDb_(nombre, store, opciones){
@@ -15756,7 +15756,8 @@ function oelPintar_(){
   tb.innerHTML = lista.length ? lista.map(function(o){
     let acc = '';
     if(o.restauradoEn) acc = '<span class="oel-sub" style="color:#2e7d32;">Restaurada por ' + escapeHtml(o.restauradoPor) + ' el ' + escapeHtml(new Date(o.restauradoEn).toLocaleString('es-MX')) + '</span>';
-    else if(!o.copia) acc = '<span class="oel-sub">sin copia</span>';
+    else if(!o.copia && !o.existe && puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'])) acc = '<button type="button" class="row-view oel-recrear" data-orden="' + escapeHtml(o.orden) + '" title="No hay copia: se crea de nuevo con el mismo folio y la unidad, para que sus cotizaciones y OC vuelvan a tener orden">Recrear</button>';
+    else if(!o.copia) acc = '<span class="oel-sub">' + (o.existe ? 'ya existe' : 'sin copia') + '</span>';
     else if(o.existe) acc = '<span class="oel-sub">ya existe otra con ese folio</span>';
     else if(puedeCapturarPestana(OEL_SECCION_[o.seccion] || 'ordenes')) acc = '<button type="button" class="row-view oel-restaurar" data-id="' + o.id + '">Restaurar</button>';
     return '<tr><td><b>' + escapeHtml(o.orden) + '</b></td><td>' + escapeHtml(o.unidad || '—') + (o.huerta ? '<span class="oel-sub">' + escapeHtml(o.huerta) + '</span>' : '') + '</td><td>' + escapeHtml(o.descripcion || '—') + '</td>'
@@ -15786,6 +15787,22 @@ document.getElementById('btn-ordenes-eliminadas').addEventListener('click', func
 document.getElementById('oel-cerrar').addEventListener('click', function(){ document.getElementById('oel-overlay').classList.remove('open'); });
 document.getElementById('oel-buscar').addEventListener('input', oelPintar_);
 document.getElementById('oel-tbody').addEventListener('click', function(e){
+  const rc = e.target.closest('.oel-recrear');
+  if(rc){
+    const orden = rc.dataset.orden;
+    if(!confirm('¿Recrear la orden ' + orden + '? Se crea con el mismo folio y la unidad (no hay copia de sus datos: revisa huerta y descripción después).')) return;
+    rc.disabled = true;
+    google.script.run
+      .withSuccessHandler(function(r){
+        if(!r || !r.success){ rc.disabled = false; alert((r && r.error) || 'No se pudo recrear.'); return; }
+        if(!r.unidadEncontrada) alert('Se recreó ' + orden + ', pero no se encontró la unidad en Maquinaria: asígnala con Editar.');
+        oelCargar_();
+        const rf = document.getElementById('btn-refresh'); if(rf) rf.click();
+      })
+      .withFailureHandler(function(){ rc.disabled = false; alert('No se pudo recrear.'); })
+      .recrearOrdenSinCopia(ACCESS_CODE, PANEL_USUARIO, orden);
+    return;
+  }
   const b = e.target.closest('.oel-restaurar'); if(!b) return;
   const o = OEL_DATOS.find(function(x){ return x.id === Number(b.dataset.id); });
   if(!o || !confirm('¿Restaurar la orden ' + o.orden + ' (' + o.unidad + ')? Regresa como estaba al eliminarla.')) return;

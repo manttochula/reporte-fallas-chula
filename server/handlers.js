@@ -2549,8 +2549,8 @@ async function getOrdenesEliminadas(code, nombreUsuario) {
        FROM ordenes_eliminadas ORDER BY eliminado_en DESC, id DESC LIMIT 1000`);
   // Las que se borraron antes de guardar copia: solo quedó la auditoría (sin restaurar).
   const [aud] = await pool.query(
-    `SELECT a.registro, a.usuario, a.detalle, a.creado_en FROM auditoria a
-      WHERE a.tabla = 'reportes' AND a.accion = 'eliminar'
+    `SELECT a.registro, a.accion, a.usuario, a.detalle, a.creado_en FROM auditoria a
+      WHERE a.tabla = 'reportes' AND a.accion IN ('eliminar', 'auto-cancelar')
         AND NOT EXISTS (SELECT 1 FROM ordenes_eliminadas e WHERE e.orden = a.registro AND ABS(TIMESTAMPDIFF(SECOND, e.eliminado_en, a.creado_en)) < 120)
       ORDER BY a.creado_en DESC LIMIT 1000`);
   const [existen] = await pool.query('SELECT orden FROM reportes WHERE orden IN (?)', [rows.map((r) => r.orden).concat(aud.map((a) => a.registro)).concat([''])]);
@@ -2562,12 +2562,41 @@ async function getOrdenesEliminadas(code, nombreUsuario) {
     .concat(aud.map((a) => {
       const det = String(a.detalle || '');
       const i = det.indexOf(' — ');
-      return { id: null, orden: a.registro, unidad: i >= 0 ? det.slice(0, i) : det, huerta: '', descripcion: i >= 0 ? det.slice(i + 3).replace(/ · Motivo: .*$/, '') : '', seccion: '',
-        motivo: (/ · Motivo: (.*)$/.exec(det) || [])[1] || '', eliminadoPor: a.usuario || '', eliminadoEn: isoOrNull(a.creado_en), restauradoPor: '', restauradoEn: null, existe: vivas.has(a.registro), copia: false };
+      const auto = a.accion === 'auto-cancelar';
+      return { id: null, orden: a.registro, unidad: i >= 0 ? det.slice(0, i) : det, huerta: '', descripcion: auto ? '(servicio preventivo)' : (i >= 0 ? det.slice(i + 3).replace(/ · Motivo: .*$/, '') : ''), seccion: '',
+        motivo: auto ? (i >= 0 ? det.slice(i + 3) : 'Se canceló sola') : ((/ · Motivo: (.*)$/.exec(det) || [])[1] || ''), eliminadoPor: a.usuario || '', eliminadoEn: isoOrNull(a.creado_en), restauradoPor: '', restauradoEn: null, existe: vivas.has(a.registro), copia: false };
     }))
     .filter((x) => !x.huerta || huertaPermitida_(huertasRestringidas, x.huerta))
     .sort((a, b) => String(b.eliminadoEn || '').localeCompare(String(a.eliminadoEn || '')));
   return { success: true, ordenes: lista };
+}
+// Dic-2026 (OF-00722): una orden borrada sin copia (antes de nov-2026 o cancelada
+// sola por el preventivo) se recrea con el mismo folio para que sus
+// cotizaciones/OC vuelvan a tener orden. Unidad: la de la bitácora.
+async function recrearOrdenSinCopia(code, nombreUsuario, orden) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISOS_ORDENES_, 'capturar');
+  orden = String(orden || '').trim();
+  const [ya] = await pool.query('SELECT id FROM reportes WHERE orden = ?', [orden]);
+  if (ya.length) return { success: false, error: 'La orden ' + orden + ' ya existe.' };
+  const [aud] = await pool.query("SELECT accion, detalle, creado_en FROM auditoria WHERE tabla = 'reportes' AND registro = ? AND accion IN ('eliminar', 'auto-cancelar') ORDER BY id DESC LIMIT 1", [orden]);
+  if (!aud.length) return { success: false, error: 'No hay registro de que se haya eliminado la orden ' + orden + '.' };
+  const det = String(aud[0].detalle || '');
+  const i = det.indexOf(' — ');
+  const unidadTxt = (i >= 0 ? det.slice(0, i) : det).trim();
+  const [mq] = await pool.query('SELECT codigo_unidad, unidad FROM maquinaria WHERE TRIM(unidad) = ? OR codigo_unidad = ? LIMIT 1', [unidadTxt, unidadTxt]);
+  const cod = mq.length ? mq[0].codigo_unidad : '';
+  const [ult] = cod ? await pool.query("SELECT huerta FROM reportes WHERE codigo_unidad = ? AND huerta IS NOT NULL AND huerta <> '' ORDER BY fecha DESC LIMIT 1", [cod]) : [[]];
+  const [sol] = await pool.query('SELECT MIN(creado_en) AS f FROM solicitudes_cotizacion WHERE orden = ?', [orden]);
+  const fecha = (sol[0] && sol[0].f) || aud[0].creado_en || new Date();
+  const fTxt = new Date(aud[0].creado_en).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' });
+  const descripcion = aud[0].accion === 'auto-cancelar'
+    ? 'SERVICIO PREVENTIVO (orden recreada: se había cancelado sola el ' + fTxt + ')'
+    : ((i >= 0 ? det.slice(i + 3).replace(/ · Motivo: .*$/, '') : '') || 'Orden recreada') + ' (recreada)';
+  await pool.query('INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [orden, cod, mq.length ? mq[0].unidad : unidadTxt, (ult[0] && ult[0].huerta) || '', descripcion, (nombreUsuario || '').toString().trim() || 'Desconocido', fecha]);
+  await agregarObservacionOrden_(orden, (nombreUsuario || 'Alguien') + ' recreó esta orden (se había ' + (aud[0].accion === 'auto-cancelar' ? 'cancelado sola' : 'eliminado') + ' sin copia). Revisa huerta y descripción.');
+  await registrarAuditoria_('reportes', orden, 'recrear', nombreUsuario, unidadTxt);
+  return { success: true, orden, unidadEncontrada: !!cod };
 }
 // Las fechas del JSON vienen como texto ISO: se regresan a Date para que mysql2 las guarde igual.
 function valorRestaurar_(v) { return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v) ? new Date(v) : (v && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v); }
@@ -11917,6 +11946,15 @@ async function partidasPendientesOcProveedor_(orden, proveedorId, solicitudId) {
 }
 
 // Unidad, huerta, empresa y cuenta (por tipo de unidad) de una orden.
+// Dic-2026: si la orden de la cotización ya no existe, decir si se eliminó
+// (quién, cuándo, motivo) para restaurarla desde Órdenes → Órdenes eliminadas.
+async function motivoOrdenNoEncontrada_(orden) {
+  const [el] = await pool.query('SELECT eliminado_por, eliminado_en, motivo FROM ordenes_eliminadas WHERE orden = ? AND restaurado_en IS NULL ORDER BY id DESC LIMIT 1', [orden]);
+  if (!el.length) return 'No se encontró la orden ' + orden + '.';
+  const f = el[0].eliminado_en ? new Date(el[0].eliminado_en).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }) : '';
+  return 'La orden ' + orden + ' fue eliminada' + (el[0].eliminado_por ? ' por ' + el[0].eliminado_por : '') + (f ? ' el ' + f : '') + (el[0].motivo ? ' (motivo: ' + el[0].motivo + ')' : '')
+    + '. Para generar la OC, restáurala en Órdenes → 🗑 Órdenes eliminadas.';
+}
 async function contextoOrdenOc_(orden) {
   const [rows] = await pool.query(
     `SELECT rep.orden, rep.unidad, rep.codigo_unidad, rep.huerta, COALESCE(mq.empresa_id, rep.almacen_empresa_id) AS empresa_id, mq.tipo_unidad,
@@ -11968,7 +12006,7 @@ async function getOcsProveedorDeOrden(code, nombreUsuario, orden) {
 async function prepararOcProveedor(code, nombreUsuario, orden, proveedorId, solicitudId) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
   const ctx = await contextoOrdenOc_(orden);
-  if (!ctx) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
+  if (!ctx) return { success: false, error: await motivoOrdenNoEncontrada_(orden) };
   const partidas = await partidasPendientesOcProveedor_(orden, proveedorId, solicitudId);
   const [provRows] = await pool.query('SELECT id, nombre, correo, telefono, rfc, domicilio FROM proveedores WHERE id = ?', [Number(proveedorId)]);
   if (!provRows.length) return { success: false, error: 'No se encontró el proveedor.' };
@@ -14083,17 +14121,43 @@ async function revisarYGenerarOrdenesPreventivasAutomaticas_() {
 // botón "Generar orden". Lo usan tanto la revisión periódica (para TODOS
 // los equipos) como la cancelación puntual tras corregir una lectura (para
 // un solo equipo) — ver las dos funciones de abajo.
+async function ordenPreventivaConAvance_(orden, fechaAtencion) {
+  if (fechaAtencion) return true;
+  const [[r]] = await pool.query(
+    `SELECT (SELECT COUNT(*) FROM solicitudes_cotizacion WHERE orden = ? AND estado <> 'cancelada')
+          + (SELECT COUNT(*) FROM ordenes_compra WHERE orden = ? AND estado <> 'cancelada')
+          + (SELECT COUNT(*) FROM reportes_refacciones_necesarias WHERE orden = ?) AS n`, [orden, orden, orden]);
+  return Number(r.n) > 0;
+}
+async function guardarCopiaOrdenEliminada_(orden, eliminadoPor, motivo) {
+  const [repTodo] = await pool.query('SELECT * FROM reportes WHERE orden = ?', [orden]);
+  if (!repTodo.length) return;
+  const [mantTodo] = await pool.query('SELECT * FROM mantenimiento_ordenes WHERE orden = ?', [orden]);
+  const [fotosTodo] = await pool.query('SELECT * FROM reportes_fotos WHERE orden = ?', [orden]);
+  const r = repTodo[0];
+  await pool.query('INSERT INTO ordenes_eliminadas (orden, unidad, huerta, descripcion, seccion, motivo, datos, eliminado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [orden, r.unidad || null, r.huerta || null, r.descripcion || null, seccionDeFila_(r), motivo || null,
+      JSON.stringify({ reportes: repTodo, mantenimiento_ordenes: mantTodo, reportes_fotos: fotosTodo }), eliminadoPor || 'Desconocido']);
+}
 async function cancelarOrdenesDeServicios_(serviciosYaNoVencidos, nombreUsuario) {
   for (const s of serviciosYaNoVencidos) {
     try {
       const [abiertas] = await pool.query(
-        `SELECT rep.orden, rep.unidad, rep.descripcion
+        `SELECT rep.orden, rep.unidad, rep.descripcion, rep.fecha_atencion
          FROM mantenimiento_ordenes mo
          INNER JOIN reportes rep ON rep.orden = mo.orden
          WHERE mo.regla_id = ? AND mo.codigo_unidad = ? AND rep.fecha_salida IS NULL`,
         [s.ReglaId, s.CodigoUnidad]
       );
       for (const o of abiertas) {
+        // Dic-2026 (OF-00722): no se cancela sola una orden que ya tiene trabajo
+        // (cotizaciones, OC, refacciones o fecha de atención); y si se cancela,
+        // queda copia en Órdenes eliminadas para poder restaurarla.
+        if (await ordenPreventivaConAvance_(o.orden, o.fecha_atencion)) {
+          console.log(`[preventivo-auto] Orden ${o.orden} ya no está vencida pero tiene cotizaciones/OC/refacciones o atención: no se cancela.`);
+          continue;
+        }
+        await guardarCopiaOrdenEliminada_(o.orden, nombreUsuario || 'Sistema (automático)', 'Se canceló sola: la lectura ya no marca este servicio como vencido ni próximo a vencer.');
         await pool.query('DELETE FROM mantenimiento_ordenes WHERE orden = ?', [o.orden]);
         await pool.query('DELETE FROM reportes_fotos WHERE orden = ?', [o.orden]);
         await pool.query('DELETE FROM reportes WHERE orden = ?', [o.orden]);
@@ -15712,6 +15776,7 @@ module.exports = {
   getDepartamentosCatalogo,
   guardarPausasAgente, pausaVigenteAgente_, normalizarPausasAgente_,
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
+  recrearOrdenSinCopia, cancelarOrdenesDeServicios_,
   getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,

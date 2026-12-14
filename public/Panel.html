@@ -132,6 +132,18 @@
   .panel-tab.active{ background: var(--amber); color:#1C1E1F; border-color: var(--amber); }
   .panel-tab .t{ min-width:0; overflow-wrap:anywhere; }
   .panel-tab.active .ic{ background: rgba(28,30,31,0.15); }
+  .ll-badge{ display:inline-block; background:var(--danger); color:#fff; border-radius:10px; padding:0 7px; font-size:11px; margin-left:4px; vertical-align:middle; }
+  .ll-subnav{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
+  .ll-subnav button{ background:var(--panel); border:1px solid var(--line); color:inherit; border-radius:8px; padding:8px 14px; cursor:pointer; font-family:'Oswald',sans-serif; font-size:14px; }
+  .ll-subnav button.active{ background:var(--amber); border-color:var(--amber); color:#1C1E1F; }
+  .ll-chip{ display:inline-block; border-radius:5px; padding:1px 6px; margin:1px 2px; font-size:11.5px; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+  .ll-chip.cambio{ background:rgba(220,60,60,0.18); color:var(--danger); border-color:var(--danger); }
+  .ll-chip.voltear{ background:rgba(232,135,30,0.2); color:var(--amber); border-color:var(--amber); }
+  .ll-chip.proximo{ background:rgba(230,200,40,0.18); color:#c9a400; border-color:#c9a400; }
+  .ll-chip.ok{ background:rgba(60,170,90,0.15); color:var(--ok); }
+  .ll-chip.sin, .ll-chip.sinlectura, .ll-chip.sintope{ background:rgba(140,140,140,0.15); color:var(--text-dim); }
+  #ll-tbody tr, #ll-gasto-tbody tr{ cursor:pointer; }
+  .ll-num{ text-align:right; white-space:nowrap; }
 
   .usr-form{ display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
   /* Nov-2026: tablero de diesel por huerta (como la hoja "Control de diesel") */
@@ -1611,6 +1623,7 @@
     </div>
     <div class="panel-tabs">
       <div class="panel-tab active" id="ptab-ordenes"><span class="ic">🛠️</span><span class="t">Órdenes</span></div>
+      <div class="panel-tab" id="ptab-llantas"><span class="ic">🛞</span><span class="t">Llantas <span class="ll-badge" id="ll-badge" style="display:none;"></span></span></div>
       <div class="panel-tab" id="ptab-diesel"><span class="ic">🚜</span><span class="t">Combustible Agrícola</span></div>
       <div class="panel-tab" id="ptab-combustible-automotriz"><span class="ic">⛽</span><span class="t">Combustible Automotriz</span></div>
       <div class="panel-tab" id="ptab-combustible-general"><span class="ic">📊</span><span class="t">Combustible General</span></div>
@@ -2115,6 +2128,7 @@
             <button type="button" class="row-view" id="ord-accion-ver-llantas" disabled>Ver</button>
             <button type="button" class="row-view ord-btn-editar" id="ord-accion-editar-llantas" disabled>Editar</button>
             <button type="button" class="row-view ord-btn-eliminar" id="ord-accion-eliminar-llantas" disabled>Eliminar</button>
+            <button type="button" class="row-view" id="ord-accion-montaje-llantas" disabled title="Registrar montaje o volteo de llantas de la unidad de esta orden">🛞 Montaje</button>
             <span class="ord-accion-status" id="ord-accion-status-llantas"></span>
           </div>
         </div>
@@ -5179,6 +5193,108 @@
       </div>
     </div>
 
+    <!-- Llantas (dic-2026, Carlos). Ver getLlantas en handlers.js. -->
+    <div id="pview-llantas" style="display:none;">
+      <div class="ll-subnav" id="ll-subnav">
+        <button type="button" data-sub="ordenes" class="active">🛠️ Órdenes de llantas</button>
+        <button type="button" data-sub="montaje">🛞 Montaje y avisos</button>
+        <button type="button" data-sub="gasto">💲 Gasto</button>
+        <button type="button" data-sub="topes">⚙️ Topes por tipo</button>
+      </div>
+      <div id="ll-sub-ordenes"></div>
+      <div id="ll-sub-montaje" style="display:none;">
+        <div class="seg-tarjetas" id="ll-tarjetas"></div>
+        <div class="toolbar">
+          <input type="text" id="ll-buscar" placeholder="Buscar unidad...">
+          <select id="ll-tipo"><option value="">Todos los tipos</option></select>
+          <select id="ll-estado">
+            <option value="">Todos los estados</option>
+            <option value="cambio">Toca cambio</option>
+            <option value="voltear">Toca voltear</option>
+            <option value="proximo">Próximas</option>
+            <option value="sin">Sin montaje registrado</option>
+            <option value="sinlectura">Sin lectura</option>
+          </select>
+          <button class="export-btn" id="ll-actualizar">Actualizar</button>
+        </div>
+        <div class="seg-sub" style="margin:2px 0 8px;">Los km/horas se toman de la lectura actual de la unidad (diésel, combustible automotriz o lectura manual). Se marca <b>Próximo</b> al llegar al 90% del tope. Clic en una unidad para registrar montaje o volteo.</div>
+        <div class="seg-status" id="ll-status"></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Unidad</th><th>Tipo</th><th class="ll-num">Lectura actual</th><th class="ll-num">Voltear cada</th><th class="ll-num">Cambiar a</th><th>Posiciones</th></tr></thead>
+          <tbody id="ll-tbody"></tbody>
+        </table></div>
+      </div>
+      <div id="ll-sub-gasto" style="display:none;">
+        <div class="seg-tarjetas" id="ll-gasto-tarjetas"></div>
+        <div class="toolbar">
+          <input type="text" id="ll-gasto-buscar" placeholder="Buscar unidad...">
+          <select id="ll-gasto-tipo"><option value="">Todos los tipos</option></select>
+          <span class="toolbar-date-group">
+            <label class="toolbar-date-label" for="ll-gasto-desde">Desde</label><input type="date" id="ll-gasto-desde">
+            <label class="toolbar-date-label" for="ll-gasto-hasta">hasta</label><input type="date" id="ll-gasto-hasta">
+          </span>
+          <button class="export-btn" id="ll-gasto-aplicar">Aplicar</button>
+        </div>
+        <div class="seg-sub" style="margin:2px 0 8px;">Gasto de órdenes = facturas de las órdenes de Llantas y Ponches ya convertidas a gasto + lo cargado del almacén. Montajes sin orden = costo capturado en montajes que no van ligados a una orden.</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Órdenes</th><th class="ll-num">Gasto órdenes</th><th class="ll-num">Montajes</th><th class="ll-num">Volteos</th><th class="ll-num">Montajes sin orden</th><th class="ll-num">Total</th></tr></thead>
+          <tbody id="ll-gasto-tbody"></tbody>
+          <tfoot id="ll-gasto-tfoot"></tfoot>
+        </table></div>
+      </div>
+      <div id="ll-sub-topes" style="display:none;">
+        <div class="seg-sub" style="margin:2px 0 8px;">Por tipo de unidad (de Maquinaria): posiciones de llanta separadas por coma (ej. <b>DI, DD, TII, TIE, TDI, TDE, REF</b>), si se mide en km u horas, cada cuánto se voltean y a cuánto se cambian (desde que se montó). Cada unidad puede tener su propio ajuste desde su ventana.</div>
+        <div class="seg-status" id="ll-topes-status"></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Tipo de unidad</th><th class="ll-num">Unidades</th><th>Posiciones</th><th>Medida</th><th>Voltear cada</th><th>Cambiar a</th><th></th></tr></thead>
+          <tbody id="ll-topes-tbody"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="ll-overlay">
+      <div class="maq-modal" style="max-width:980px;">
+        <button class="maq-modal-close" id="ll-cerrar">&times;</button>
+        <h3 id="ll-m-titulo">Llantas</h3>
+        <div class="seg-sub" id="ll-m-sub" style="margin-bottom:10px;"></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th><input type="checkbox" id="ll-m-todas" style="width:auto;" title="Marcar todas"></th><th>Posición</th><th>Llanta</th><th>Montada</th><th class="ll-num">Desde montaje</th><th class="ll-num">Desde volteo</th><th>Estado</th></tr></thead>
+          <tbody id="ll-m-pos"></tbody>
+        </table></div>
+        <div id="ll-m-form">
+          <div class="avance-paso" style="margin:12px 0 6px;">Registrar en las posiciones marcadas</div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Qué se hizo *</label><select id="ll-f-tipo"><option value="montaje">Montaje (llanta nueva)</option><option value="volteo">Volteo / rotación</option></select></div>
+            <div class="maq-field"><label>Fecha *</label><input type="date" id="ll-f-fecha"></div>
+            <div class="maq-field"><label id="ll-f-lectura-lbl">Lectura (km/horas) *</label><input type="number" id="ll-f-lectura" min="0" step="0.1"></div>
+          </div>
+          <div class="maq-field-row ll-solo-montaje">
+            <div class="maq-field"><label>Marca</label><input type="text" id="ll-f-marca" maxlength="100"></div>
+            <div class="maq-field"><label>Medida</label><input type="text" id="ll-f-medida" maxlength="50" placeholder="Ej. 265/70 R17"></div>
+            <div class="maq-field"><label>Costo por llanta</label><input type="number" id="ll-f-costo" min="0" step="0.01" placeholder="Solo si no va en una orden"></div>
+          </div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Orden de llantas</label><select id="ll-f-orden"><option value="">— Sin orden —</option></select></div>
+            <div class="maq-field"><label>Notas</label><input type="text" id="ll-f-notas" maxlength="255"></div>
+          </div>
+          <div class="maq-modal-actions"><button class="maq-save-btn" id="ll-f-guardar">Registrar</button></div>
+          <div class="maq-modal-status" id="ll-f-status"></div>
+          <div class="avance-paso" style="margin:14px 0 6px;">Ajuste solo para esta unidad <span class="seg-sub" style="font-weight:400;">(vacío = usa el de su tipo)</span></div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Posiciones</label><input type="text" id="ll-a-pos" placeholder=""></div>
+            <div class="maq-field"><label>Voltear cada</label><input type="number" id="ll-a-voltear" min="0" step="1"></div>
+            <div class="maq-field"><label>Cambiar a</label><input type="number" id="ll-a-cambio" min="0" step="1"></div>
+          </div>
+          <div class="maq-modal-actions"><button class="seg-btn-claro" id="ll-a-guardar">Guardar ajuste</button></div>
+          <div class="maq-modal-status" id="ll-a-status"></div>
+        </div>
+        <div class="avance-paso" style="margin:14px 0 6px;">Órdenes de llantas de la unidad</div>
+        <div class="table-wrap" style="max-height:200px;overflow:auto;"><table><thead><tr><th>Orden</th><th>Fecha</th><th>Descripción</th><th class="ll-num">Gasto</th></tr></thead><tbody id="ll-m-ordenes"></tbody></table></div>
+        <div class="avance-paso" style="margin:14px 0 6px;">Historial</div>
+        <div class="table-wrap" style="max-height:260px;overflow:auto;"><table><thead><tr><th>Fecha</th><th>Posición</th><th>Qué</th><th class="ll-num">Lectura</th><th>Llanta</th><th class="ll-num">Costo</th><th>Orden</th><th>Notas</th><th>Por</th><th></th></tr></thead><tbody id="ll-m-hist"></tbody></table></div>
+      </div>
+    </div>
+
     <div class="maq-modal-overlay" id="ver-overlay">
       <div class="maq-modal" style="max-width:640px;">
         <button class="maq-modal-close" id="ver-cerrar">&times;</button>
@@ -6037,7 +6153,8 @@ function aplicarPermisosPanelUI(){
     // La pestaña se muestra si el usuario puede ver CUALQUIERA de las tres
     // secciones -- cuál(es) de las tres tablas se muestran ya dentro de la
     // pestaña se resuelve aparte, en aplicarVisibilidadSeccionesOrdenes_.
-    [['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'], ptabOrdenes, pviewOrdenes],
+    [['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_terceros', 'ordenes_agencia'], ptabOrdenes, pviewOrdenes],
+    ['ordenes_llantas', ptabLlantas, pviewLlantas],
     ['diesel', ptabDiesel, pviewDiesel],
     ['combustible_automotriz', ptabCombustibleAutomotriz, pviewCombustibleAutomotriz],
     // "Combustible General" (diesel + gasolina juntos) no es una pestaña con
@@ -6091,7 +6208,7 @@ function aplicarPermisosPanelUI(){
   if(aviso) aviso.remove();
   if(tabsWrap) tabsWrap.style.display = '';
 
-  if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'])){
+  if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_terceros', 'ordenes_agencia'])){
     // La pestaña por defecto (Órdenes) no está permitida para este usuario:
     // activamos la primera pestaña a la que sí tenga acceso.
     primeraVisible[1].click();
@@ -6334,6 +6451,7 @@ function iniciarPanel(nombre){
 
   aplicarPermisosPanelUI();
   aplicarRestriccionHuertasOrdenesUI_();
+  setTimeout(cargarAvisosLlantas_, 1500);
 
   if(!puedeVerPestana('ordenes')){
     // aplicarPermisosPanelUI() ya activó otra pestaña y disparó su propia
@@ -7272,6 +7390,8 @@ function aplicarSeleccionOrden_(){
     });
     document.getElementById('ord-accion-label' + suf).textContent = etiqueta;
   });
+  const llMontBtn = document.getElementById('ord-accion-montaje-llantas');
+  if(llMontBtn) llMontBtn.disabled = !registro || !registro.CodigoUnidad || seccionDeOrden_(registro) !== 'llantas';
 }
 
 function seleccionarFilaOrden_(e){
@@ -8436,6 +8556,7 @@ const ptabAvanceHuerta = document.getElementById('ptab-avancehuerta');
 const ptabOperadores = document.getElementById('ptab-operadores');
 const ptabUsuarios = document.getElementById('ptab-usuarios');
 const ptabIndicadores = document.getElementById('ptab-indicadores');
+const ptabLlantas = document.getElementById('ptab-llantas');
 const pviewOrdenes = document.getElementById('pview-ordenes');
 const pviewDiesel = document.getElementById('pview-diesel');
 const pviewCombustibleAutomotriz = document.getElementById('pview-combustible-automotriz');
@@ -8454,6 +8575,7 @@ const pviewAvanceHuerta = document.getElementById('pview-avancehuerta');
 const pviewOperadores = document.getElementById('pview-operadores');
 const pviewUsuarios = document.getElementById('pview-usuarios');
 const pviewIndicadores = document.getElementById('pview-indicadores');
+const pviewLlantas = document.getElementById('pview-llantas');
 let USUARIOS_CARGADOS = false;
 let DIESEL_CARGADO = false;
 let CA_CARGADO = false;
@@ -8467,8 +8589,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabOrdenes, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabIndicadores, ptabOperadores, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewOrdenes, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewIndicadores, pviewOperadores, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabIndicadores, ptabOperadores, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewIndicadores, pviewOperadores, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -29599,6 +29721,280 @@ document.getElementById('gps-hor-guardar').addEventListener('click', function(){
     alert('Horario guardado.'); GPS_SAL = null; gpsCargarZonas_(); gpsCargarSalidas_();
   });
 });
+
+// ---------------------------------------------------------------
+// Llantas (dic-2026, Carlos): pestaña propia. Las órdenes de Llantas y Ponches
+// se mueven aquí (el mismo bloque #ord-llantas-wrap de Órdenes), más montaje
+// por posición, gasto y topes por tipo. Ver getLlantas en handlers.js.
+// ---------------------------------------------------------------
+var LL_DATOS = null, LL_SUB = 'ordenes', LL_UNIDAD = null, LL_UNIDAD_DET = null;
+(function moverOrdenesLlantas_(){
+  var wrap = document.getElementById('ord-llantas-wrap');
+  var dest = document.getElementById('ll-sub-ordenes');
+  if(wrap && dest) dest.appendChild(wrap);
+})();
+var LL_ESTADO_TXT = { cambio: 'Toca cambio', voltear: 'Toca voltear', proximo: 'Próximo', ok: 'Bien', sin: 'Sin montaje', sinlectura: 'Sin lectura', sintope: 'Sin tope' };
+function llPuede_(){ return puedeCapturarPestana('ordenes_llantas'); }
+function llNum_(n, dec){ if(n === null || n === undefined || n === '') return '—'; return Number(n).toLocaleString('es-MX', { maximumFractionDigits: dec === undefined ? 1 : dec }); }
+function llMed_(u){ return u && u.medida === 'horas' ? 'h' : 'km'; }
+function llStatus_(id, msg, err){ var el = document.getElementById(id); if(!el) return; el.textContent = msg || ''; el.className = (el.className.indexOf('maq-modal-status') !== -1 ? 'maq-modal-status' : 'seg-status') + (msg ? ' show' : '') + (err ? ' err' : ''); }
+
+ptabLlantas.addEventListener('click', function(){
+  activarPanelTab(ptabLlantas, pviewLlantas);
+  if(!ALL_RECORDS.length){
+    google.script.run.withSuccessHandler(function(records){ ALL_RECORDS = records || []; renderTable(); }).getReportesTaller(ACCESS_CODE, PANEL_USUARIO);
+  }
+  if(!LL_DATOS) cargarLlantas_();
+});
+document.getElementById('ll-subnav').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-sub]'); if(!b) return;
+  llMostrarSub_(b.dataset.sub);
+});
+function llMostrarSub_(sub){
+  LL_SUB = sub;
+  document.querySelectorAll('#ll-subnav button').forEach(function(x){ x.classList.toggle('active', x.dataset.sub === sub); });
+  ['ordenes', 'montaje', 'gasto', 'topes'].forEach(function(k){ document.getElementById('ll-sub-' + k).style.display = k === sub ? '' : 'none'; });
+  if(sub !== 'ordenes' && !LL_DATOS) cargarLlantas_();
+}
+
+function cargarLlantas_(cb){
+  llStatus_('ll-status', 'Cargando llantas...');
+  google.script.run
+    .withSuccessHandler(function(r){
+      if(!r || !r.success){ llStatus_('ll-status', (r && r.error) || 'No se pudo cargar.', true); return; }
+      LL_DATOS = r;
+      llStatus_('ll-status', '');
+      llPoblarTipos_();
+      renderLlantas_();
+      if(cb) cb();
+    })
+    .withFailureHandler(function(e){ llStatus_('ll-status', (e && e.message) || 'No se pudo cargar.', true); })
+    .getLlantas(ACCESS_CODE, PANEL_USUARIO, { desde: document.getElementById('ll-gasto-desde').value, hasta: document.getElementById('ll-gasto-hasta').value });
+}
+function llPoblarTipos_(){
+  ['ll-tipo', 'll-gasto-tipo'].forEach(function(id){
+    var sel = document.getElementById(id), v = sel.value;
+    var tipos = {}; LL_DATOS.unidades.forEach(function(u){ if(u.tipoUnidad) tipos[u.tipoUnidad] = true; });
+    sel.innerHTML = '<option value="">Todos los tipos</option>' + Object.keys(tipos).sort().map(function(t){ return '<option>' + escapeHtml(t) + '</option>'; }).join('');
+    sel.value = v;
+  });
+}
+function llBadge_(){
+  var b = document.getElementById('ll-badge'); if(!b || !LL_DATOS) return;
+  var n = LL_DATOS.avisos.filter(function(a){ return a.estado === 'cambio' || a.estado === 'voltear'; }).length;
+  b.textContent = n; b.style.display = n ? '' : 'none';
+  b.title = n + ' posiciones de llanta por voltear o cambiar';
+}
+function renderLlantas_(){
+  if(!LL_DATOS) return;
+  llBadge_();
+  renderLlMontaje_(); renderLlGasto_(); renderLlTopes_();
+}
+function llCuentaPos_(est){ var n = 0; LL_DATOS.unidades.forEach(function(u){ u.posiciones.forEach(function(p){ if(p.estado === est) n++; }); }); return n; }
+function renderLlMontaje_(){
+  var d = LL_DATOS;
+  var tarjeta = function(n, t, cls, filtro){ return '<div class="seg-tarjeta ' + cls + '" data-filtro="' + filtro + '"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
+  document.getElementById('ll-tarjetas').innerHTML =
+    tarjeta(llCuentaPos_('cambio'), 'Llantas que toca cambiar', 'rojo', 'cambio')
+    + tarjeta(llCuentaPos_('voltear'), 'Llantas que toca voltear', 'ambar', 'voltear')
+    + tarjeta(llCuentaPos_('proximo'), 'Próximas (90% del tope)', '', 'proximo')
+    + tarjeta(llCuentaPos_('sin'), 'Posiciones sin montaje registrado', '', 'sin')
+    + tarjeta(d.unidades.length, 'Unidades', 'verde', '');
+  var q = (document.getElementById('ll-buscar').value || '').trim().toLowerCase();
+  var tipo = document.getElementById('ll-tipo').value;
+  var est = document.getElementById('ll-estado').value;
+  var filas = d.unidades.filter(function(u){
+    if(tipo && u.tipoUnidad !== tipo) return false;
+    if(est && !u.posiciones.some(function(p){ return p.estado === est; })) return false;
+    if(q && (u.codigoUnidad + ' ' + u.unidad + ' ' + u.empresa).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  });
+  var peso = { cambio: 5, voltear: 4, proximo: 3, sinlectura: 2, sin: 1, sintope: 1, ok: 0 };
+  filas.sort(function(a, b){ return (peso[b.estado] || 0) - (peso[a.estado] || 0) || a.codigoUnidad.localeCompare(b.codigoUnidad); });
+  document.getElementById('ll-tbody').innerHTML = filas.length ? filas.map(function(u){
+    var m = llMed_(u);
+    var chips = u.posiciones.length ? u.posiciones.map(function(p){
+      var tip = LL_ESTADO_TXT[p.estado] + (p.desdeMontaje !== null ? ' · ' + llNum_(p.desdeMontaje) + ' ' + m + ' desde montaje' : '') + (p.desdeVolteo !== null && p.ultimoVolteo ? ' · ' + llNum_(p.desdeVolteo) + ' ' + m + ' desde volteo' : '');
+      return '<span class="ll-chip ' + p.estado + '" title="' + escapeHtml(tip) + '">' + escapeHtml(p.posicion) + (p.estado === 'cambio' || p.estado === 'voltear' || p.estado === 'proximo' ? ' · ' + LL_ESTADO_TXT[p.estado] : '') + '</span>';
+    }).join('') : '<span class="seg-sub">Sin posiciones (configura los topes de su tipo)</span>';
+    return '<tr data-cod="' + escapeHtml(u.codigoUnidad) + '"><td><b>' + escapeHtml(u.codigoUnidad) + '</b> ' + escapeHtml(u.unidad || '') + (u.baja ? ' <span class="seg-sub">(baja)</span>' : '') + '</td>'
+      + '<td>' + escapeHtml(u.tipoUnidad || '—') + '</td>'
+      + '<td class="ll-num">' + (u.lecturaActual === null ? '—' : llNum_(u.lecturaActual) + ' ' + m) + (u.lecturaFecha ? '<div class="seg-sub">' + escapeHtml(u.lecturaFecha) + '</div>' : '') + '</td>'
+      + '<td class="ll-num">' + (u.topeVoltear ? llNum_(u.topeVoltear, 0) + ' ' + m : '—') + '</td>'
+      + '<td class="ll-num">' + (u.topeCambio ? llNum_(u.topeCambio, 0) + ' ' + m : '—') + '</td>'
+      + '<td>' + chips + '</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="seg-sub" style="padding:14px;">Sin unidades. Configura posiciones y topes en "Topes por tipo".</td></tr>';
+}
+document.getElementById('ll-tarjetas').addEventListener('click', function(e){
+  var t = e.target.closest('.seg-tarjeta'); if(!t) return;
+  document.getElementById('ll-estado').value = t.dataset.filtro || '';
+  renderLlMontaje_();
+});
+['ll-buscar', 'll-tipo', 'll-estado'].forEach(function(id){ document.getElementById(id).addEventListener(id === 'll-buscar' ? 'input' : 'change', renderLlMontaje_); });
+document.getElementById('ll-actualizar').addEventListener('click', function(){ cargarLlantas_(); });
+document.getElementById('ll-tbody').addEventListener('click', function(e){
+  var tr = e.target.closest('tr[data-cod]'); if(tr) abrirLlUnidad_(tr.dataset.cod);
+});
+
+function renderLlGasto_(){
+  var d = LL_DATOS;
+  var q = (document.getElementById('ll-gasto-buscar').value || '').trim().toLowerCase();
+  var tipo = document.getElementById('ll-gasto-tipo').value;
+  var filas = d.unidades.filter(function(u){
+    if(tipo && u.tipoUnidad !== tipo) return false;
+    if(q && (u.codigoUnidad + ' ' + u.unidad + ' ' + u.empresa).toLowerCase().indexOf(q) === -1) return false;
+    return u.gasto.ordenes || u.gasto.montajes || u.gasto.volteos;
+  });
+  filas.sort(function(a, b){ return b.gasto.total - a.gasto.total; });
+  var tot = { ordenes: 0, gastoOrdenes: 0, montajes: 0, volteos: 0, gastoMontajes: 0, total: 0 };
+  filas.forEach(function(u){ Object.keys(tot).forEach(function(k){ tot[k] += u.gasto[k] || 0; }); });
+  var rango = (d.desde || d.hasta) ? ((d.desde || '…') + ' a ' + (d.hasta || 'hoy')) : 'todo el historial';
+  var tarjeta = function(n, t){ return '<div class="seg-tarjeta"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
+  document.getElementById('ll-gasto-tarjetas').innerHTML = tarjeta(segMoney_(tot.total), 'Gasto en llantas · ' + rango) + tarjeta(tot.ordenes, 'Órdenes de llantas') + tarjeta(tot.montajes, 'Llantas montadas') + tarjeta(tot.volteos, 'Volteos');
+  document.getElementById('ll-gasto-tbody').innerHTML = filas.length ? filas.map(function(u){
+    var g = u.gasto;
+    return '<tr data-cod="' + escapeHtml(u.codigoUnidad) + '"><td><b>' + escapeHtml(u.codigoUnidad) + '</b> ' + escapeHtml(u.unidad || '') + '</td><td>' + escapeHtml(u.tipoUnidad || '—') + '</td><td>' + escapeHtml(u.empresa || '') + '</td>'
+      + '<td class="ll-num">' + g.ordenes + '</td><td class="ll-num">' + segMoney_(g.gastoOrdenes) + '</td><td class="ll-num">' + g.montajes + '</td><td class="ll-num">' + g.volteos + '</td><td class="ll-num">' + segMoney_(g.gastoMontajes) + '</td><td class="ll-num"><b>' + segMoney_(g.total) + '</b></td></tr>';
+  }).join('') : '<tr><td colspan="9" class="seg-sub" style="padding:14px;">Sin gasto en el periodo.</td></tr>';
+  document.getElementById('ll-gasto-tfoot').innerHTML = filas.length ? '<tr><td colspan="3"><b>Total</b></td><td class="ll-num"><b>' + tot.ordenes + '</b></td><td class="ll-num"><b>' + segMoney_(tot.gastoOrdenes) + '</b></td><td class="ll-num"><b>' + tot.montajes + '</b></td><td class="ll-num"><b>' + tot.volteos + '</b></td><td class="ll-num"><b>' + segMoney_(tot.gastoMontajes) + '</b></td><td class="ll-num"><b>' + segMoney_(tot.total) + '</b></td></tr>' : '';
+}
+['ll-gasto-buscar', 'll-gasto-tipo'].forEach(function(id){ document.getElementById(id).addEventListener(id === 'll-gasto-buscar' ? 'input' : 'change', renderLlGasto_); });
+document.getElementById('ll-gasto-aplicar').addEventListener('click', function(){ cargarLlantas_(); });
+document.getElementById('ll-gasto-tbody').addEventListener('click', function(e){
+  var tr = e.target.closest('tr[data-cod]'); if(tr) abrirLlUnidad_(tr.dataset.cod);
+});
+
+function renderLlTopes_(){
+  var puede = llPuede_();
+  var dis = puede ? '' : ' disabled';
+  document.getElementById('ll-topes-tbody').innerHTML = LL_DATOS.tipos.length ? LL_DATOS.tipos.map(function(t, i){
+    return '<tr data-i="' + i + '"><td><b>' + escapeHtml(t.tipoUnidad) + '</b></td><td class="ll-num">' + t.unidades + '</td>'
+      + '<td><input type="text" class="ll-t-pos" value="' + escapeHtml(t.posiciones.join(', ')) + '" placeholder="DI, DD, TI, TD"' + dis + ' style="min-width:220px;"></td>'
+      + '<td><select class="ll-t-med"' + dis + '><option value="km"' + (t.medida !== 'horas' ? ' selected' : '') + '>km</option><option value="horas"' + (t.medida === 'horas' ? ' selected' : '') + '>horas</option></select></td>'
+      + '<td><input type="number" class="ll-t-volt" min="0" step="1" value="' + (t.topeVoltear === null ? '' : t.topeVoltear) + '"' + dis + ' style="width:110px;"></td>'
+      + '<td><input type="number" class="ll-t-camb" min="0" step="1" value="' + (t.topeCambio === null ? '' : t.topeCambio) + '"' + dis + ' style="width:110px;"></td>'
+      + '<td>' + (puede ? '<button type="button" class="seg-btn-claro ll-t-guardar">Guardar</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:14px;">No hay tipos de unidad en Maquinaria.</td></tr>';
+}
+document.getElementById('ll-topes-tbody').addEventListener('click', function(e){
+  var b = e.target.closest('.ll-t-guardar'); if(!b) return;
+  var tr = b.closest('tr'); var t = LL_DATOS.tipos[Number(tr.dataset.i)];
+  var datos = { tipoUnidad: t.tipoUnidad, posiciones: tr.querySelector('.ll-t-pos').value, medida: tr.querySelector('.ll-t-med').value, topeVoltear: tr.querySelector('.ll-t-volt').value, topeCambio: tr.querySelector('.ll-t-camb').value };
+  b.disabled = true;
+  google.script.run
+    .withSuccessHandler(function(){ b.disabled = false; llStatus_('ll-topes-status', 'Guardado: ' + t.tipoUnidad); cargarLlantas_(); })
+    .withFailureHandler(function(err){ b.disabled = false; llStatus_('ll-topes-status', (err && err.message) || 'No se pudo guardar.', true); })
+    .guardarLlantasTipo(ACCESS_CODE, PANEL_USUARIO, datos);
+});
+
+// ---- Ventana de la unidad ----
+function abrirLlUnidad_(cod, ordenPre){
+  var abrir = function(){
+    LL_UNIDAD = LL_DATOS.unidades.find(function(u){ return u.codigoUnidad === cod; }) || { codigoUnidad: cod, unidad: '', tipoUnidad: '', medida: 'km', lecturaActual: null, posiciones: [], ajuste: null, topeVoltear: null, topeCambio: null };
+    renderLlModal_(ordenPre);
+    if(!LL_UNIDAD.posiciones.length) alertaLl_('Esta unidad no tiene posiciones de llanta. Captúralas en "Ajuste solo para esta unidad" o en "Topes por tipo".');
+    document.getElementById('ll-overlay').classList.add('open');
+    google.script.run.withSuccessHandler(function(r){ if(r && r.success){ LL_UNIDAD_DET = r; renderLlModalDet_(ordenPre); } }).getLlantasUnidad(ACCESS_CODE, PANEL_USUARIO, cod);
+  };
+  if(LL_DATOS) abrir(); else cargarLlantas_(abrir);
+}
+function alertaLl_(msg){ llStatus_('ll-f-status', msg, true); }
+function renderLlModal_(ordenPre){
+  var u = LL_UNIDAD, m = llMed_(u);
+  LL_UNIDAD_DET = null;
+  document.getElementById('ll-m-titulo').textContent = '🛞 ' + u.codigoUnidad + ' ' + (u.unidad || '');
+  document.getElementById('ll-m-sub').textContent = (u.tipoUnidad || 'Sin tipo') + ' · Lectura actual: ' + (u.lecturaActual === null ? 'sin lectura' : llNum_(u.lecturaActual) + ' ' + m + (u.lecturaFecha ? ' (' + u.lecturaFecha + ')' : ''))
+    + ' · Voltear cada ' + (u.topeVoltear ? llNum_(u.topeVoltear, 0) + ' ' + m : '—') + ' · Cambiar a ' + (u.topeCambio ? llNum_(u.topeCambio, 0) + ' ' + m : '—');
+  document.getElementById('ll-m-pos').innerHTML = u.posiciones.length ? u.posiciones.map(function(p){
+    var mon = p.montaje;
+    return '<tr><td><input type="checkbox" class="ll-m-chk" value="' + escapeHtml(p.posicion) + '" style="width:auto;"></td><td><b>' + escapeHtml(p.posicion) + '</b></td>'
+      + '<td>' + (mon ? escapeHtml([mon.marca, mon.medidaLlanta].filter(Boolean).join(' · ') || '—') : '—') + '</td>'
+      + '<td>' + (mon ? escapeHtml(mon.fecha) + ' · ' + llNum_(mon.lectura) + ' ' + m + (p.volteos ? '<div class="seg-sub">' + p.volteos + ' volteo(s), último ' + escapeHtml(p.ultimoVolteo.fecha) + '</div>' : '') : '<span class="seg-sub">Sin registro</span>') + '</td>'
+      + '<td class="ll-num">' + (p.desdeMontaje === null ? '—' : llNum_(p.desdeMontaje) + ' ' + m) + (p.faltaCambio !== null && p.faltaCambio > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaCambio) + '</div>' : '') + '</td>'
+      + '<td class="ll-num">' + (p.desdeVolteo === null ? '—' : llNum_(p.desdeVolteo) + ' ' + m) + (p.faltaVoltear !== null && p.faltaVoltear > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaVoltear) + '</div>' : '') + '</td>'
+      + '<td><span class="ll-chip ' + p.estado + '">' + LL_ESTADO_TXT[p.estado] + '</span></td></tr>';
+  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:10px;">Sin posiciones. Captura abajo las posiciones de esta unidad o las de su tipo en "Topes por tipo".</td></tr>';
+  document.getElementById('ll-m-todas').checked = false;
+  var puede = llPuede_();
+  document.getElementById('ll-m-form').style.display = puede ? '' : 'none';
+  document.getElementById('ll-f-tipo').value = 'montaje';
+  document.getElementById('ll-f-fecha').value = (typeof fechaHoyLocal_ === 'function') ? fechaHoyLocal_() : new Date().toLocaleDateString('en-CA');
+  document.getElementById('ll-f-lectura').value = u.lecturaActual === null ? '' : u.lecturaActual;
+  document.getElementById('ll-f-lectura-lbl').textContent = 'Lectura (' + (u.medida === 'horas' ? 'horas' : 'km') + ') *';
+  ['ll-f-marca', 'll-f-medida', 'll-f-costo', 'll-f-notas'].forEach(function(id){ document.getElementById(id).value = ''; });
+  document.getElementById('ll-f-orden').innerHTML = '<option value="">— Sin orden —</option>' + (ordenPre ? '<option selected>' + escapeHtml(ordenPre) + '</option>' : '');
+  llToggleTipo_();
+  var a = u.ajuste || {};
+  document.getElementById('ll-a-pos').value = a.posiciones || '';
+  document.getElementById('ll-a-pos').placeholder = u.posiciones.map(function(p){ return p.posicion; }).join(', ') || 'DI, DD, TI, TD';
+  document.getElementById('ll-a-voltear').value = a.topeVoltear === null || a.topeVoltear === undefined ? '' : a.topeVoltear;
+  document.getElementById('ll-a-cambio').value = a.topeCambio === null || a.topeCambio === undefined ? '' : a.topeCambio;
+  llStatus_('ll-f-status', ''); llStatus_('ll-a-status', '');
+  document.getElementById('ll-m-hist').innerHTML = '<tr><td colspan="10" class="seg-sub">Cargando...</td></tr>';
+  document.getElementById('ll-m-ordenes').innerHTML = '';
+}
+function renderLlModalDet_(ordenPre){
+  var d = LL_UNIDAD_DET, m = llMed_(LL_UNIDAD), puede = llPuede_();
+  var sel = document.getElementById('ll-f-orden'), v = sel.value || ordenPre || '';
+  sel.innerHTML = '<option value="">— Sin orden —</option>' + d.ordenes.map(function(o){ return '<option value="' + escapeHtml(o.orden) + '">' + escapeHtml(o.orden + ' · ' + o.fecha + ' · ' + (o.descripcion || '').slice(0, 50)) + '</option>'; }).join('');
+  sel.value = v;
+  document.getElementById('ll-m-ordenes').innerHTML = d.ordenes.length ? d.ordenes.map(function(o){
+    return '<tr><td>' + escapeHtml(o.orden) + '</td><td>' + escapeHtml(o.fecha) + '</td><td>' + escapeHtml(o.descripcion) + '</td><td class="ll-num" title="' + escapeHtml(o.costoDetalle) + '">' + segMoney_(o.costo) + '</td></tr>';
+  }).join('') : '<tr><td colspan="4" class="seg-sub">Sin órdenes de llantas.</td></tr>';
+  document.getElementById('ll-m-hist').innerHTML = d.eventos.length ? d.eventos.map(function(e){
+    return '<tr><td>' + escapeHtml(e.fecha) + '</td><td>' + escapeHtml(e.posicion) + '</td><td>' + (e.tipo === 'montaje' ? 'Montaje' : 'Volteo') + '</td><td class="ll-num">' + llNum_(e.lectura) + ' ' + m + '</td>'
+      + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
+      + '<td>' + (puede ? '<button type="button" class="seg-quitar ll-h-borrar" data-id="' + e.id + '" title="Borrar registro">✕</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="10" class="seg-sub">Sin registros.</td></tr>';
+}
+function llToggleTipo_(){
+  var mont = document.getElementById('ll-f-tipo').value === 'montaje';
+  document.querySelectorAll('#ll-m-form .ll-solo-montaje').forEach(function(x){ x.style.display = mont ? '' : 'none'; });
+}
+document.getElementById('ll-f-tipo').addEventListener('change', llToggleTipo_);
+document.getElementById('ll-m-todas').addEventListener('change', function(){ var c = this.checked; document.querySelectorAll('#ll-m-pos .ll-m-chk').forEach(function(x){ x.checked = c; }); });
+document.getElementById('ll-cerrar').addEventListener('click', function(){ document.getElementById('ll-overlay').classList.remove('open'); });
+function llRecargarModal_(){
+  var cod = LL_UNIDAD.codigoUnidad, ord = document.getElementById('ll-f-orden').value;
+  cargarLlantas_(function(){ abrirLlUnidad_(cod, ord); });
+}
+document.getElementById('ll-f-guardar').addEventListener('click', function(){
+  var pos = Array.prototype.map.call(document.querySelectorAll('#ll-m-pos .ll-m-chk:checked'), function(x){ return x.value; });
+  if(!pos.length){ llStatus_('ll-f-status', 'Marca las posiciones (casilla a la izquierda).', true); return; }
+  var datos = { codigoUnidad: LL_UNIDAD.codigoUnidad, posiciones: pos, tipo: document.getElementById('ll-f-tipo').value, fecha: document.getElementById('ll-f-fecha').value,
+    lectura: document.getElementById('ll-f-lectura').value, marca: document.getElementById('ll-f-marca').value, medidaLlanta: document.getElementById('ll-f-medida').value,
+    costo: document.getElementById('ll-f-costo').value, orden: document.getElementById('ll-f-orden').value, notas: document.getElementById('ll-f-notas').value };
+  var b = this; b.disabled = true; llStatus_('ll-f-status', 'Guardando...');
+  google.script.run
+    .withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ llStatus_('ll-f-status', (r && r.error) || 'No se pudo guardar.', true); return; } llRecargarModal_(); })
+    .withFailureHandler(function(err){ b.disabled = false; llStatus_('ll-f-status', (err && err.message) || 'No se pudo guardar.', true); })
+    .registrarLlantasEvento(ACCESS_CODE, PANEL_USUARIO, datos);
+});
+document.getElementById('ll-a-guardar').addEventListener('click', function(){
+  var datos = { codigoUnidad: LL_UNIDAD.codigoUnidad, posiciones: document.getElementById('ll-a-pos').value, topeVoltear: document.getElementById('ll-a-voltear').value, topeCambio: document.getElementById('ll-a-cambio').value };
+  var b = this; b.disabled = true;
+  google.script.run
+    .withSuccessHandler(function(){ b.disabled = false; llRecargarModal_(); })
+    .withFailureHandler(function(err){ b.disabled = false; llStatus_('ll-a-status', (err && err.message) || 'No se pudo guardar.', true); })
+    .guardarLlantasUnidad(ACCESS_CODE, PANEL_USUARIO, datos);
+});
+document.getElementById('ll-m-hist').addEventListener('click', function(e){
+  var b = e.target.closest('.ll-h-borrar'); if(!b) return;
+  if(!confirm('¿Borrar este registro de llanta?')) return;
+  google.script.run.withSuccessHandler(function(){ llRecargarModal_(); })
+    .withFailureHandler(function(err){ llStatus_('ll-f-status', (err && err.message) || 'No se pudo borrar.', true); })
+    .eliminarLlantasEvento(ACCESS_CODE, PANEL_USUARIO, Number(b.dataset.id));
+});
+document.getElementById('ord-accion-montaje-llantas').addEventListener('click', function(){
+  var r = ordenSeleccionada ? ALL_RECORDS.find(function(x){ return x.Orden === ordenSeleccionada; }) : null;
+  if(!r || !r.CodigoUnidad) return;
+  abrirLlUnidad_(r.CodigoUnidad, r.Orden);
+});
+// Aviso en la pestaña al entrar al Panel.
+function cargarAvisosLlantas_(){
+  if(!puedeVerPestana('ordenes_llantas') || LL_DATOS) return;
+  google.script.run.withSuccessHandler(function(r){ if(r && r.success && !LL_DATOS){ LL_DATOS = r; llPoblarTipos_(); renderLlantas_(); } }).getLlantas(ACCESS_CODE, PANEL_USUARIO, {});
+}
 </script>
 </body>
 </html>

@@ -4339,3 +4339,46 @@ PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'stock_consumos' AND column_name = 'arrastrado_en');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE stock_consumos ADD COLUMN arrastrado_en VARCHAR(20) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): pestaña Llantas. Montaje por posición, topes para
+-- voltear y cambiar (km u horas de la unidad) por tipo de unidad con ajuste
+-- por unidad, y avisos.
+--   llantas_tipos: topes y posiciones por maquinaria.tipo_unidad.
+--   llantas_unidades: ajuste por unidad (NULL = el de su tipo).
+--   llantas_eventos: 'montaje' (llanta nueva en esa posición) o 'volteo'.
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS llantas_tipos (
+  tipo_unidad   VARCHAR(50)  NOT NULL PRIMARY KEY,
+  posiciones    VARCHAR(500) DEFAULT NULL,      -- separadas por coma
+  medida        VARCHAR(10)  NOT NULL DEFAULT 'km',   -- 'km' | 'horas'
+  tope_voltear  DECIMAL(12,2) DEFAULT NULL,
+  tope_cambio   DECIMAL(12,2) DEFAULT NULL,
+  actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS llantas_unidades (
+  codigo_unidad VARCHAR(50)  NOT NULL PRIMARY KEY,
+  posiciones    VARCHAR(500) DEFAULT NULL,
+  tope_voltear  DECIMAL(12,2) DEFAULT NULL,
+  tope_cambio   DECIMAL(12,2) DEFAULT NULL,
+  actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS llantas_eventos (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  codigo_unidad VARCHAR(50)  NOT NULL,
+  posicion      VARCHAR(50)  NOT NULL,
+  tipo          VARCHAR(10)  NOT NULL,          -- 'montaje' | 'volteo'
+  fecha         DATE         NOT NULL,
+  lectura       DECIMAL(12,2) DEFAULT NULL,     -- km u horas de la unidad
+  marca         VARCHAR(100) DEFAULT NULL,
+  medida_llanta VARCHAR(50)  DEFAULT NULL,
+  costo         DECIMAL(12,2) DEFAULT NULL,     -- solo cuenta si no va ligada a una orden
+  orden         VARCHAR(20)  DEFAULT NULL,
+  notas         VARCHAR(255) DEFAULT NULL,
+  creado_por    VARCHAR(255) DEFAULT NULL,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_le_unidad (codigo_unidad, posicion, fecha),
+  INDEX idx_le_orden (orden)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -29151,7 +29151,10 @@ function gpsExcelFinde_(formato){
     {header:'Km recorridos sábado', key:'sab', width:12, pdfHeader:'Km sáb.'}, {header:'Activo después de las ' + hTxt + ' (sábado)', key:'tardeSab', width:20, pdfHeader:'Activo desp. ' + hTxt + ' (sáb.)'}, {header:'Km después de las ' + hTxt + ' (sábado)', key:'kmTardeSab', width:14, pdfHeader:'Km desp. ' + hTxt + ' (sáb.)'}, {header:'Duración del viaje (sábado)', key:'durSab', width:14, pdfHeader:'Duración (sáb.)', pdfWidth:18},
     {header:'Km recorridos domingo', key:'dom', width:12, pdfHeader:'Km dom.'}, {header:'Activo después de las ' + hTxt + ' (domingo)', key:'tardeDom', width:20, pdfHeader:'Activo desp. ' + hTxt + ' (dom.)'}, {header:'Km después de las ' + hTxt + ' (domingo)', key:'kmTardeDom', width:14, pdfHeader:'Km desp. ' + hTxt + ' (dom.)'}, {header:'Duración del viaje (domingo)', key:'durDom', width:14, pdfHeader:'Duración (dom.)', pdfWidth:18},
     {header:'Total km', key:'total', width:10}, {header:'Viajes', key:'viajes', width:8}, {header:'Primer movimiento', key:'primero', width:19, pdfHeader:'Primer mov.'}, {header:'Último movimiento', key:'ultimo', width:19, pdfHeader:'Último mov.'}, {header:'Lugares', key:'lugares', width:60}];
-  gpsDescargar_(formato, 'Uso fin de semana ' + GPS_FINDE.sabado, 'USO DE FIN DE SEMANA (sábado y domingo, PosiTrace)', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_' + GPS_FINDE.sabado);
+  // Dic-2026 (Carlos): título solo "USO FIN DE SEMANA" + semana y año, sin leyenda.
+  var sem = GPS_FINDE.semana || {};
+  var tituloFinde = 'USO FIN DE SEMANA — SEMANA ' + (sem.numero || '') + ' ' + (sem.anio || String(GPS_FINDE.sabado).slice(0, 4));
+  gpsDescargar_(formato, tituloFinde, '', [{ titulo: 'Fin de semana', columnas: cols, filas: filas, autoFiltro: true }], 'gps_fin_de_semana_S' + (sem.numero || '') + '_' + (sem.anio || '') , { sinLeyenda: true });
 }
 
 // Dic-2026: los reportes de GPS salen en Excel o en PDF (hoja acostada), con los filtros
@@ -29169,12 +29172,13 @@ function gpsTextoFiltros_(){
 // En el fin de semana tampoco van los lugares; en Recorridos/Salidas/Uso el
 // lugar al que llegó sí se queda (es lo principal de esos reportes).
 var GPS_COLS_OCULTAS = ['unidad', 'empresa', 'rango', 'viajes', 'primero', 'ultimo'];
-function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo){
+function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo, opts){
+  opts = opts || {};
   secciones = secciones.map(function(sec){
     var ocultas = GPS_COLS_OCULTAS.concat(sec.titulo === 'Fin de semana' ? ['lugares'] : []);
     return Object.assign({}, sec, { columnas: sec.columnas.filter(function(c){ return ocultas.indexOf(c.key) === -1; }) });
   });
-  var fil = gpsTextoFiltros_();
+  var fil = opts.sinLeyenda ? '' : gpsTextoFiltros_();
   subtitulo = subtitulo + (fil ? ' · ' + fil : '');
   if(formato !== 'pdf'){ descargarComoExcel_(titulo, subtitulo, secciones, archivo); return; }
   var secs = secciones.map(function(sec){
@@ -29183,7 +29187,7 @@ function gpsDescargar_(formato, titulo, subtitulo, secciones, archivo){
     var cols = sec.columnas.map(function(c){ return { header: c.pdfHeader || c.header, key: c.key, width: c.pdfWidth || Math.min(28, Math.max(14, c.width || 10)) }; });
     return { titulo: sec.titulo, columnas: cols, filas: sec.filas, etiqueta: ['registro', 'registros'], fuente: n > 12 ? 6 : n > 8 ? 7 : 8, mensajeVacio: 'Sin registros.' };
   });
-  gpsPdfSimple_(titulo, subtitulo + ' · Generado el ' + new Date().toLocaleString('es-MX'), secs, archivo);
+  gpsPdfSimple_(titulo, opts.sinLeyenda ? '' : subtitulo + ' · Generado el ' + new Date().toLocaleString('es-MX'), secs, archivo);
 }
 async function gpsPdfSimple_(titulo, subtitulo, secciones, archivo){
   try{

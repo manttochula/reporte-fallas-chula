@@ -367,7 +367,7 @@ async function construirPdfReporteSimple({ titulo, subtitulo, secciones, horizon
       doc.on('error', reject);
 
       doc.font('Helvetica-Bold').fontSize(15).fillColor(COLOR_TEXTO).text(titulo || 'Reporte');
-      doc.font('Helvetica').fontSize(8.5).fillColor(COLOR_TEXTO_SUAVE).text(subtitulo || '');
+      if (subtitulo) doc.font('Helvetica').fontSize(8.5).fillColor(COLOR_TEXTO_SUAVE).text(subtitulo);
       doc.moveDown(0.4);
       doc.x = MARGEN;
       doc.moveTo(MARGEN, doc.y).lineTo(doc.page.width - MARGEN, doc.y).strokeColor(COLOR_BORDE).stroke();

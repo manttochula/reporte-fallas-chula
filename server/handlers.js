@@ -16074,7 +16074,17 @@ async function calcularFindeGps_(sabado, hora) {
     return Object.assign(x, { kmSab: Math.round(x.kmSab * 10) / 10, kmDom: Math.round(x.kmDom * 10) / 10,
       kmTardeSab: Math.round(x.kmTardeSab * 10) / 10, kmTardeDom: Math.round(x.kmTardeDom * 10) / 10, kmTotal: Math.round((x.kmSab + x.kmDom) * 10) / 10, lugares });
   }).sort((a, b) => b.kmTotal - a.kmTotal || a.equipoGps.localeCompare(b.equipoGps, 'es'));
-  return { success: true, sabado, hora: corte, hayDatos: cubre.n > 0, equipos: lista };
+  // Dic-2026: semana del catálogo (S50-2026) para el título del reporte; si no está, la ISO.
+  const [sem] = await pool.query('SELECT codigo FROM semanas WHERE ? BETWEEN fecha_inicio AND fecha_fin LIMIT 1', [sabado]);
+  let semana = null;
+  const mm = sem.length ? /^S(\d+)-(\d{4})$/.exec(sem[0].codigo) : null;
+  if (mm) semana = { numero: Number(mm[1]), anio: Number(mm[2]) };
+  else {
+    const d = new Date(sabado + 'T12:00:00Z'); const dia = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - dia);
+    const ini = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    semana = { numero: Math.ceil(((d - ini) / 86400000 + 1) / 7), anio: d.getUTCFullYear() };
+  }
+  return { success: true, sabado, hora: corte, hayDatos: cubre.n > 0, equipos: lista, semana };
 }
 
 // ---------- Zonas (límites de huertas) y salidas ----------

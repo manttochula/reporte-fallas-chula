@@ -5826,6 +5826,7 @@
     <button class="modal-close" id="modal-close">&times;</button>
     <h2 id="modal-title"></h2>
     <div class="sub" id="modal-sub"></div>
+    <button type="button" class="row-view" id="modal-ir-orden" style="display:none;margin:6px 0 4px;">Ir a la orden →</button>
     <div id="modal-media"></div>
     <div class="modal-fotos-extra" id="modal-fotos-extra"></div>
     <div class="modal-fotos-extra-acciones" id="modal-fotos-extra-acciones">
@@ -8098,6 +8099,7 @@ document.getElementById('modal-mas-fotos-input').addEventListener('change', asyn
 function abrirModal(orden){
   const r = ALL_RECORDS.find(x => x.Orden === orden);
   if(!r) return;
+  document.getElementById('modal-ir-orden').style.display = 'none';
   modalOrden = orden;
   modalEvidenciaData = null;
   modalFotoOriginalData = null;
@@ -30345,12 +30347,28 @@ document.getElementById('pview-inicio').addEventListener('change', function(e){
     .withFailureHandler(function(err){ sel.disabled = false; alert((err && err.message) || 'No se pudo guardar.'); })
     .guardarParoOrden(ACCESS_CODE, PANEL_USUARIO, sel.dataset.orden, sel.value);
 });
+// Dic-2026 (Carlos): desde Inicio se abre la vista previa de la orden sin salir
+// de Inicio; el botón "Ir a la orden" lleva a Órdenes (o Llantas) con la fila marcada.
 function iniAbrirOrden_(orden){
   if(!orden) return;
-  var r = ALL_RECORDS.find(function(x){ return x.Orden === orden; });
-  if(r && seccionDeOrden_(r) === 'llantas') activarPanelTab(ptabLlantas, pviewLlantas); else activarPanelTab(ptabOrdenes, pviewOrdenes);
-  abrirModal(orden);
+  var abrir = function(){
+    if(!ALL_RECORDS.some(function(x){ return x.Orden === orden; })){ alert('No se pudo abrir la orden ' + orden + ' (¿no tienes permiso de verla?).'); return; }
+    abrirModal(orden);
+    var b = document.getElementById('modal-ir-orden');
+    b.dataset.orden = orden; b.style.display = '';
+  };
+  if(ALL_RECORDS.some(function(x){ return x.Orden === orden; })) abrir();
+  else google.script.run.withSuccessHandler(function(records){ ALL_RECORDS = records || []; renderTable(); abrir(); }).withFailureHandler(abrir).getReportesTaller(ACCESS_CODE, PANEL_USUARIO);
 }
+function iniIrAOrden_(orden){
+  var r = ALL_RECORDS.find(function(x){ return x.Orden === orden; }); if(!r) return;
+  document.getElementById('modal-close').click();
+  if(seccionDeOrden_(r) === 'llantas'){ activarPanelTab(ptabLlantas, pviewLlantas); llMostrarSub_('ordenes'); } else activarPanelTab(ptabOrdenes, pviewOrdenes);
+  ordenSeleccionada = orden; aplicarSeleccionOrden_();
+  var tr = document.querySelector('tr[data-orden="' + orden.replace(/"/g, '') + '"]');
+  if(tr && tr.offsetParent !== null) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+document.getElementById('modal-ir-orden').addEventListener('click', function(){ iniIrAOrden_(this.dataset.orden); });
 function renderInicio_(){
   var d = INI_DATOS; if(!d) return;
   var q = (document.getElementById('ini-buscar').value || '').trim().toLowerCase();

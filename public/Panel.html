@@ -190,6 +190,7 @@
   .ini-paro{ margin-top:6px; width:100%; font-size:12px; padding:3px 6px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; }
   .ini-falla.uso{ background:rgba(232,135,30,.12); border-color:rgba(232,135,30,.5); } .ini-falla.uso b{ color:var(--amber); }
   .ini-eq .nm{ font-weight:600; line-height:1.25; }
+  .ini-eq .lec{ font-size:11.5px; color:var(--text-dim); margin-top:2px; font-family:'IBM Plex Mono',monospace; }
   .ini-eq .st{ font-size:12px; margin-top:4px; color:var(--ok); } .ini-eq.falla .st{ color:#e0766b; }
   .ini-eq .tg{ display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
   .ini-tag{ font-size:10.5px; border-radius:5px; padding:1px 6px; background:rgba(76,141,174,.2); color:#8fbfe0; }
@@ -30438,6 +30439,7 @@ function renderInicio_(){
           + h.unidades.map(function(u){
             var o = u.ordenes[0];
             return '<div class="ini-eq ' + (u.estado === 'falla' ? (u.paro === 'uso' ? 'falla uso' : 'falla') : '') + '"' + (o ? ' data-orden="' + escapeHtml(o.orden) + '"' : '') + ' title="' + escapeHtml(u.tipo + (u.empresa ? ' · ' + u.empresa : '') + (o ? '\n' + u.ordenes.map(function(x){ return x.orden + ': ' + x.descripcion; }).join('\n') : '')) + '"><div class="nm">' + escapeHtml(u.unidad) + '</div>'
+              + (u.lectura !== null ? '<div class="lec" title="' + (u.lecturaUnidad === 'km' ? 'Kilometraje' : 'Horómetro') + ' vigente' + (u.lecturaFecha ? ' (' + escapeHtml(u.lecturaFecha) + ')' : '') + '">⏱ ' + Number(u.lectura).toLocaleString('es-MX', { maximumFractionDigits: 1 }) + ' ' + u.lecturaUnidad + (u.lecturaFecha ? ' · ' + escapeHtml(u.lecturaFecha.slice(8, 10) + '/' + u.lecturaFecha.slice(5, 7)) : '') + '</div>' : '')
               + '<div class="st"><span class="ini-dot" style="background:currentColor"></span>' + (u.estado === 'falla' ? iniParoTxt_(u) + ' · ' + escapeHtml(o.orden) + (o.atendida ? ' (en proceso)' : '') : 'Operando') + '</div>'
               + (u.estado === 'falla' && iniPuedeParo_(u) ? '<select class="ini-paro" data-orden="' + escapeHtml(o.orden) + '" title="¿El equipo está parado por la falla?"><option value=""' + (!o.paro ? ' selected' : '') + '>¿Parado o en uso?</option><option value="total"' + (o.paro === 'total' ? ' selected' : '') + '>Paro total</option><option value="uso"' + (o.paro === 'uso' ? ' selected' : '') + '>En uso con falla</option></select>' : '')
               + '<div class="tg">' + iniTags_(u) + '</div></div>';

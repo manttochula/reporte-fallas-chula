@@ -15904,6 +15904,9 @@ async function getPanelInicio(code, nombreUsuario) {
 
   const abiertaPor = {};
   abiertas.forEach((o) => { (abiertaPor[o.codigo_unidad] || (abiertaPor[o.codigo_unidad] = [])).push(o); });
+  // Dic-2026: horómetro (o km en automotriz) vigente de cada equipo.
+  let lecturas = {};
+  try { lecturas = await getLecturasActualesPorEquipo_(); } catch (e) { console.error('[inicio] lecturas', e); }
   const unidades = maq.map((m) => {
     const ords = abiertaPor[m.codigo_unidad] || [];
     const g = gpsMap[m.codigo_unidad] || '';
@@ -15917,6 +15920,9 @@ async function getPanelInicio(code, nombreUsuario) {
       ordenes: ords.map((o) => ({ orden: o.orden, descripcion: String(o.descripcion || '').split('\n')[0].slice(0, 140), atendida: !!o.fecha_atencion, paro: o.paro_equipo || '', fecha: o.fecha ? ahoraMexico_(new Date(o.fecha)).slice(0, 10) : '' })),
       pm: pm[m.codigo_unidad] || [], llantas: llantas[m.codigo_unidad] || '',
       gps: g ? (g.slice(0, 10) === hoy ? 'hoy' : g.slice(0, 10) === ayer ? 'ayer' : '') : '', gpsUltimo: g,
+      lectura: lecturas[m.codigo_unidad] && lecturas[m.codigo_unidad].lecturaActual !== null && lecturas[m.codigo_unidad].lecturaActual !== undefined ? Number(lecturas[m.codigo_unidad].lecturaActual) : null,
+      lecturaFecha: lecturas[m.codigo_unidad] && lecturas[m.codigo_unidad].lecturaActualFecha ? ahoraMexico_(new Date(lecturas[m.codigo_unidad].lecturaActualFecha)).slice(0, 10) : '',
+      lecturaUnidad: Number(m.usa_gasolina) ? 'km' : 'h',
     };
   });
   const nombresArea = { CAMPO: 'Campo', COSECHA: 'Cosecha', PREPARACION: 'Preparación', OTROS: 'Sin departamento', AUTOMOTRIZ: 'Automotriz' };

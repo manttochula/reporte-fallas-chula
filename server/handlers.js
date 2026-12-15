@@ -15882,7 +15882,13 @@ async function getPanelInicio(code, nombreUsuario) {
   const ayer = sumarDias_(hoy, -1);
   const [hoyRows] = await pool.query(
     'SELECT orden, codigo_unidad, unidad, descripcion, fecha FROM reportes WHERE fecha >= DATE_SUB(NOW(), INTERVAL 2 DAY) AND COALESCE(es_almacen, 0) = 0 ORDER BY fecha DESC');
-  const fallasHoy = hoyRows.filter((r) => r.fecha && ahoraMexico_(new Date(r.fecha)).slice(0, 10) === hoy);
+  // Dic-2026 (Carlos): las órdenes de preventivo (de una regla de mantenimiento, de
+  // llantas automáticas o de agencia) van en su propio apartado, no como fallas.
+  const [prevRows] = await pool.query(
+    `SELECT orden, 'preventivo' AS t FROM mantenimiento_ordenes UNION SELECT orden, 'llantas' FROM llantas_ordenes
+     UNION SELECT orden, 'preventivo' FROM reportes WHERE es_agencia = 1 AND fecha_salida IS NULL`);
+  const tipoPrev = {}; prevRows.forEach((x) => { if (!tipoPrev[x.orden]) tipoPrev[x.orden] = x.t; });
+  const fallasHoy = hoyRows.filter((r) => r.fecha && !tipoPrev[r.orden] && ahoraMexico_(new Date(r.fecha)).slice(0, 10) === hoy);
   // Preventivos vencidos o por vencer.
   const pm = {};
   try {
@@ -15908,13 +15914,16 @@ async function getPanelInicio(code, nombreUsuario) {
   let lecturas = {};
   try { lecturas = await getLecturasActualesPorEquipo_(); } catch (e) { console.error('[inicio] lecturas', e); }
   const unidades = maq.map((m) => {
-    const ords = abiertaPor[m.codigo_unidad] || [];
+    const todas = abiertaPor[m.codigo_unidad] || [];
+    const ords = todas.filter((o) => !tipoPrev[o.orden]);
+    const prevs = todas.filter((o) => tipoPrev[o.orden]);
     const g = gpsMap[m.codigo_unidad] || '';
     const area = Number(m.usa_gasolina) ? 'AUTOMOTRIZ' : (AREAS_INICIO_[String(m.departamento || '').toUpperCase()] ? String(m.departamento).toUpperCase() : 'OTROS');
     return {
       codigoUnidad: m.codigo_unidad, unidad: m.unidad || m.codigo_unidad, tipo: m.tipo_unidad || 'Sin tipo', empresa: m.empresa || '',
       area, huerta: ubic[m.codigo_unidad] || huertaRep[m.codigo_unidad] || 'Sin ubicación',
-      estado: ords.length ? 'falla' : 'operando',
+      estado: ords.length ? 'falla' : prevs.length ? 'preventivo' : 'operando',
+      preventivos: prevs.map((o) => ({ orden: o.orden, tipo: tipoPrev[o.orden], descripcion: String(o.descripcion || '').split('\n')[0].slice(0, 140), atendida: !!o.fecha_atencion })),
       // Dic-2026: paro total / en uso con la falla (lo que digan las órdenes abiertas; paro manda).
       paro: ords.some((o) => o.paro_equipo === 'total') ? 'total' : ords.some((o) => o.paro_equipo === 'uso') ? 'uso' : '',
       ordenes: ords.map((o) => ({ orden: o.orden, descripcion: String(o.descripcion || '').split('\n')[0].slice(0, 140), atendida: !!o.fecha_atencion, paro: o.paro_equipo || '', fecha: o.fecha ? ahoraMexico_(new Date(o.fecha)).slice(0, 10) : '' })),

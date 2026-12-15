@@ -4382,3 +4382,34 @@ CREATE TABLE IF NOT EXISTS llantas_eventos (
   INDEX idx_le_unidad (codigo_unidad, posicion, fecha),
   INDEX idx_le_orden (orden)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026 (Carlos): llantas por MODELO como los preventivos, con la llanta
+-- del catálogo por posición, y órdenes automáticas al llegar al tope.
+CREATE TABLE IF NOT EXISTS llantas_modelos (
+  modelo_id     INT NOT NULL PRIMARY KEY,
+  posiciones    VARCHAR(500) DEFAULT NULL,
+  medida        VARCHAR(10)  NOT NULL DEFAULT 'km',
+  tope_voltear  DECIMAL(12,2) DEFAULT NULL,
+  tope_cambio   DECIMAL(12,2) DEFAULT NULL,
+  actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS llantas_modelo_refacciones (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  modelo_id     INT NOT NULL,
+  refaccion_id  INT NOT NULL,
+  cantidad      DECIMAL(10,2) NOT NULL DEFAULT 1,   -- por posición
+  posiciones    VARCHAR(500) DEFAULT NULL,          -- vacío = todas
+  INDEX idx_lmr_modelo (modelo_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS llantas_ordenes (
+  orden         VARCHAR(20) NOT NULL PRIMARY KEY,
+  codigo_unidad VARCHAR(50) NOT NULL,
+  cambio        VARCHAR(500) DEFAULT NULL,
+  volteo        VARCHAR(500) DEFAULT NULL,
+  lectura       DECIMAL(12,2) DEFAULT NULL,
+  procesada     TINYINT(1) NOT NULL DEFAULT 0,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_lo_unidad (codigo_unidad)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

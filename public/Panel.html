@@ -5199,7 +5199,7 @@
         <button type="button" data-sub="ordenes" class="active">🛠️ Órdenes de llantas</button>
         <button type="button" data-sub="montaje">🛞 Montaje y avisos</button>
         <button type="button" data-sub="gasto">💲 Gasto</button>
-        <button type="button" data-sub="topes">⚙️ Topes por tipo</button>
+        <button type="button" data-sub="topes">⚙️ Llantas por modelo</button>
       </div>
       <div id="ll-sub-ordenes"></div>
       <div id="ll-sub-montaje" style="display:none;">
@@ -5220,7 +5220,7 @@
         <div class="seg-sub" style="margin:2px 0 8px;">Los km/horas se toman de la lectura actual de la unidad (diésel, combustible automotriz o lectura manual). Se marca <b>Próximo</b> al llegar al 90% del tope. Clic en una unidad para registrar montaje o volteo.</div>
         <div class="seg-status" id="ll-status"></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Tipo</th><th class="ll-num">Lectura actual</th><th class="ll-num">Voltear cada</th><th class="ll-num">Cambiar a</th><th>Posiciones</th></tr></thead>
+          <thead><tr><th>Unidad</th><th>Modelo</th><th class="ll-num">Lectura actual</th><th class="ll-num">Voltear cada</th><th class="ll-num">Cambiar a</th><th>Posiciones</th></tr></thead>
           <tbody id="ll-tbody"></tbody>
         </table></div>
       </div>
@@ -5243,12 +5243,33 @@
         </table></div>
       </div>
       <div id="ll-sub-topes" style="display:none;">
-        <div class="seg-sub" style="margin:2px 0 8px;">Por tipo de unidad (de Maquinaria): posiciones de llanta separadas por coma (ej. <b>DI, DD, TII, TIE, TDI, TDE, REF</b>), si se mide en km u horas, cada cuánto se voltean y a cuánto se cambian (desde que se montó). Cada unidad puede tener su propio ajuste desde su ventana.</div>
+        <div class="seg-sub" style="margin:2px 0 8px;">Como en Preventivos: a cada <b>modelo</b> le das sus posiciones de llanta (ej. <b>DI, DD, TI, TD</b>), si se mide en km u horas, cada cuánto se voltean, a cuánto se cambian (desde que se montaron) y <b>qué llanta lleva</b> (del catálogo de Refacciones). Todas sus unidades salen solas en Montaje y, al llegar al tope, se genera sola una orden de Llantas con las llantas como piezas para pedir la cotización. Al cerrar esa orden se registra el montaje o volteo.</div>
+        <div class="toolbar"><input type="text" id="ll-mod-buscar" placeholder="Buscar marca o modelo..."><label class="seg-sub" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="ll-mod-solo" style="width:auto;"> Solo configurados</label></div>
         <div class="seg-status" id="ll-topes-status"></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Tipo de unidad</th><th class="ll-num">Unidades</th><th>Posiciones</th><th>Medida</th><th>Voltear cada</th><th>Cambiar a</th><th></th></tr></thead>
+          <thead><tr><th>Modelo</th><th class="ll-num">Unidades</th><th>Posiciones</th><th class="ll-num">Voltear cada</th><th class="ll-num">Cambiar a</th><th>Llanta(s)</th><th></th></tr></thead>
           <tbody id="ll-topes-tbody"></tbody>
         </table></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="ll-mod-overlay">
+      <div class="maq-modal" style="max-width:860px;">
+        <button class="maq-modal-close" id="ll-mod-cerrar">&times;</button>
+        <h3 id="ll-mod-titulo">Llantas del modelo</h3>
+        <div class="seg-sub" id="ll-mod-sub" style="margin-bottom:10px;"></div>
+        <div class="maq-field-row">
+          <div class="maq-field" style="flex:2;"><label>Posiciones *</label><input type="text" id="ll-mod-pos" placeholder="DI, DD, TI, TD"></div>
+          <div class="maq-field"><label>Se mide en</label><select id="ll-mod-medida"><option value="km">km</option><option value="horas">horas</option></select></div>
+          <div class="maq-field"><label>Voltear cada</label><input type="number" id="ll-mod-voltear" min="0" step="1"></div>
+          <div class="maq-field"><label>Cambiar a</label><input type="number" id="ll-mod-cambio" min="0" step="1"></div>
+        </div>
+        <div class="avance-paso" style="margin:10px 0 6px;">Llanta(s) que lleva <span class="seg-sub" style="font-weight:400;">(se piden en la orden al cambiar; posiciones vacías = todas)</span></div>
+        <datalist id="ll-mod-refs"></datalist>
+        <div class="table-wrap"><table><thead><tr><th>Llanta (catálogo de Refacciones)</th><th style="width:110px;">Cant. por posición</th><th style="width:170px;">Posiciones</th><th></th></tr></thead><tbody id="ll-mod-llantas"></tbody></table></div>
+        <button type="button" class="seg-btn-claro" id="ll-mod-agregar" style="margin-top:6px;">+ Agregar llanta</button>
+        <div class="maq-modal-actions"><button class="seg-quitar" id="ll-mod-quitar" style="margin-right:auto;">Quitar configuración</button><button class="maq-save-btn" id="ll-mod-guardar">Guardar</button></div>
+        <div class="maq-modal-status" id="ll-mod-status"></div>
       </div>
     </div>
 
@@ -5256,7 +5277,8 @@
       <div class="maq-modal" style="max-width:980px;">
         <button class="maq-modal-close" id="ll-cerrar">&times;</button>
         <h3 id="ll-m-titulo">Llantas</h3>
-        <div class="seg-sub" id="ll-m-sub" style="margin-bottom:10px;"></div>
+        <div class="seg-sub" id="ll-m-sub" style="margin-bottom:6px;"></div>
+        <div id="ll-m-orden" style="margin-bottom:10px;"></div>
         <div class="table-wrap"><table>
           <thead><tr><th><input type="checkbox" id="ll-m-todas" style="width:auto;" title="Marcar todas"></th><th>Posición</th><th>Llanta</th><th>Montada</th><th class="ll-num">Desde montaje</th><th class="ll-num">Desde volteo</th><th>Estado</th></tr></thead>
           <tbody id="ll-m-pos"></tbody>
@@ -5782,7 +5804,7 @@ var PANEL_SOLO_EN_LINEA = {
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
   guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
-  recrearOrdenSinCopia: true, moverSolicitudAOrden: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
+  recrearOrdenSinCopia: true, moverSolicitudAOrden: true, guardarLlantasModelo: true, generarOrdenLlantas: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
 function panelAbrirDb_(nombre, store, opciones){
@@ -29852,11 +29874,12 @@ function renderLlMontaje_(){
     + tarjeta(llCuentaPos_('voltear'), 'Llantas que toca voltear', 'ambar', 'voltear')
     + tarjeta(llCuentaPos_('proximo'), 'Próximas (90% del tope)', '', 'proximo')
     + tarjeta(llCuentaPos_('sin'), 'Posiciones sin montaje registrado', '', 'sin')
-    + tarjeta(d.unidades.length, 'Unidades', 'verde', '');
+    + tarjeta(d.unidades.filter(function(u){ return u.posiciones.length; }).length, 'Unidades con llantas configuradas', 'verde', '');
   var q = (document.getElementById('ll-buscar').value || '').trim().toLowerCase();
   var tipo = document.getElementById('ll-tipo').value;
   var est = document.getElementById('ll-estado').value;
   var filas = d.unidades.filter(function(u){
+    if(!u.posiciones.length) return false;
     if(tipo && u.tipoUnidad !== tipo) return false;
     if(est && !u.posiciones.some(function(p){ return p.estado === est; })) return false;
     if(q && (u.codigoUnidad + ' ' + u.unidad + ' ' + u.empresa).toLowerCase().indexOf(q) === -1) return false;
@@ -29869,14 +29892,14 @@ function renderLlMontaje_(){
     var chips = u.posiciones.length ? u.posiciones.map(function(p){
       var tip = LL_ESTADO_TXT[p.estado] + (p.desdeMontaje !== null ? ' · ' + llNum_(p.desdeMontaje) + ' ' + m + ' desde montaje' : '') + (p.desdeVolteo !== null && p.ultimoVolteo ? ' · ' + llNum_(p.desdeVolteo) + ' ' + m + ' desde volteo' : '');
       return '<span class="ll-chip ' + p.estado + '" title="' + escapeHtml(tip) + '">' + escapeHtml(p.posicion) + (p.estado === 'cambio' || p.estado === 'voltear' || p.estado === 'proximo' ? ' · ' + LL_ESTADO_TXT[p.estado] : '') + '</span>';
-    }).join('') : '<span class="seg-sub">Sin posiciones (configura los topes de su tipo)</span>';
+    }).join('') : '<span class="seg-sub">Sin posiciones</span>';
     return '<tr data-cod="' + escapeHtml(u.codigoUnidad) + '"><td><b>' + escapeHtml(u.codigoUnidad) + '</b> ' + escapeHtml(u.unidad || '') + (u.baja ? ' <span class="seg-sub">(baja)</span>' : '') + '</td>'
-      + '<td>' + escapeHtml(u.tipoUnidad || '—') + '</td>'
+      + '<td>' + escapeHtml(u.modelo || u.tipoUnidad || '—') + '</td>'
       + '<td class="ll-num">' + (u.lecturaActual === null ? '—' : llNum_(u.lecturaActual) + ' ' + m) + (u.lecturaFecha ? '<div class="seg-sub">' + escapeHtml(u.lecturaFecha) + '</div>' : '') + '</td>'
       + '<td class="ll-num">' + (u.topeVoltear ? llNum_(u.topeVoltear, 0) + ' ' + m : '—') + '</td>'
       + '<td class="ll-num">' + (u.topeCambio ? llNum_(u.topeCambio, 0) + ' ' + m : '—') + '</td>'
-      + '<td>' + chips + '</td></tr>';
-  }).join('') : '<tr><td colspan="6" class="seg-sub" style="padding:14px;">Sin unidades. Configura posiciones y topes en "Topes por tipo".</td></tr>';
+      + '<td>' + chips + (u.ordenAbierta ? ' <span class="ll-chip proximo" title="Orden de llantas abierta">' + escapeHtml(u.ordenAbierta.orden) + '</span>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="seg-sub" style="padding:14px;">Sin unidades. Configura los modelos en "Llantas por modelo".</td></tr>';
 }
 document.getElementById('ll-tarjetas').addEventListener('click', function(e){
   var t = e.target.closest('.seg-tarjeta'); if(!t) return;
@@ -29917,27 +29940,70 @@ document.getElementById('ll-gasto-tbody').addEventListener('click', function(e){
   var tr = e.target.closest('tr[data-cod]'); if(tr) abrirLlUnidad_(tr.dataset.cod);
 });
 
+var LL_MOD = null;
 function renderLlTopes_(){
   var puede = llPuede_();
-  var dis = puede ? '' : ' disabled';
-  document.getElementById('ll-topes-tbody').innerHTML = LL_DATOS.tipos.length ? LL_DATOS.tipos.map(function(t, i){
-    return '<tr data-i="' + i + '"><td><b>' + escapeHtml(t.tipoUnidad) + '</b></td><td class="ll-num">' + t.unidades + '</td>'
-      + '<td><input type="text" class="ll-t-pos" value="' + escapeHtml(t.posiciones.join(', ')) + '" placeholder="DI, DD, TI, TD"' + dis + ' style="min-width:220px;"></td>'
-      + '<td><select class="ll-t-med"' + dis + '><option value="km"' + (t.medida !== 'horas' ? ' selected' : '') + '>km</option><option value="horas"' + (t.medida === 'horas' ? ' selected' : '') + '>horas</option></select></td>'
-      + '<td><input type="number" class="ll-t-volt" min="0" step="1" value="' + (t.topeVoltear === null ? '' : t.topeVoltear) + '"' + dis + ' style="width:110px;"></td>'
-      + '<td><input type="number" class="ll-t-camb" min="0" step="1" value="' + (t.topeCambio === null ? '' : t.topeCambio) + '"' + dis + ' style="width:110px;"></td>'
-      + '<td>' + (puede ? '<button type="button" class="seg-btn-claro ll-t-guardar">Guardar</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:14px;">No hay tipos de unidad en Maquinaria.</td></tr>';
+  var q = (document.getElementById('ll-mod-buscar').value || '').trim().toLowerCase();
+  var solo = document.getElementById('ll-mod-solo').checked;
+  var lista = LL_DATOS.modelos.filter(function(m){ return (!solo || m.configurado) && (!q || (m.marca + ' ' + m.modelo).toLowerCase().indexOf(q) !== -1); });
+  document.getElementById('ll-topes-tbody').innerHTML = lista.length ? lista.map(function(m){
+    var med = m.medida === 'horas' ? 'h' : 'km';
+    return '<tr data-id="' + m.modeloId + '"><td><b>' + escapeHtml(m.marca) + '</b> ' + escapeHtml(m.modelo) + '</td><td class="ll-num">' + m.unidades + '</td>'
+      + '<td>' + (m.posiciones.length ? escapeHtml(m.posiciones.join(', ')) : '<span class="seg-sub">Sin configurar</span>') + '</td>'
+      + '<td class="ll-num">' + (m.topeVoltear ? llNum_(m.topeVoltear, 0) + ' ' + med : '—') + '</td><td class="ll-num">' + (m.topeCambio ? llNum_(m.topeCambio, 0) + ' ' + med : '—') + '</td>'
+      + '<td>' + (m.llantas.length ? m.llantas.map(function(l){ return escapeHtml(l.descripcion) + ' <span class="seg-sub">×' + l.cantidad + (l.posiciones.length ? ' · ' + escapeHtml(l.posiciones.join(', ')) : '') + '</span>'; }).join('<br>') : '<span class="seg-sub">—</span>') + '</td>'
+      + '<td>' + (puede ? '<button type="button" class="seg-btn-claro ll-mod-editar">' + (m.configurado ? 'Editar' : 'Configurar') + '</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:14px;">Sin modelos. Asigna marca y modelo a las unidades en Maquinaria.</td></tr>';
+}
+['ll-mod-buscar', 'll-mod-solo'].forEach(function(id){ document.getElementById(id).addEventListener(id === 'll-mod-buscar' ? 'input' : 'change', function(){ if(LL_DATOS) renderLlTopes_(); }); });
+function llRefTxt_(r){ return r.descripcion + (r.noParte ? ' · ' + r.noParte : '') + ' [' + r.id + ']'; }
+function llFilaLlanta_(l){
+  var r = l && l.refaccionId ? (LL_DATOS.refacciones.find(function(x){ return x.id === l.refaccionId; }) || { id: l.refaccionId, descripcion: l.descripcion, noParte: l.noParte }) : null;
+  return '<tr><td><input type="text" class="ll-mod-ref" list="ll-mod-refs" placeholder="Escribe para buscar..." value="' + (r ? escapeHtml(llRefTxt_(r)) : '') + '" style="width:100%;"></td>'
+    + '<td><input type="number" class="ll-mod-cant" min="0.01" step="1" value="' + (l ? l.cantidad : 1) + '" style="width:90px;"></td>'
+    + '<td><input type="text" class="ll-mod-lpos" value="' + (l ? escapeHtml(l.posiciones.join(', ')) : '') + '" placeholder="todas"></td>'
+    + '<td><button type="button" class="seg-quitar ll-mod-quitar-fila" title="Quitar">✕</button></td></tr>';
 }
 document.getElementById('ll-topes-tbody').addEventListener('click', function(e){
-  var b = e.target.closest('.ll-t-guardar'); if(!b) return;
-  var tr = b.closest('tr'); var t = LL_DATOS.tipos[Number(tr.dataset.i)];
-  var datos = { tipoUnidad: t.tipoUnidad, posiciones: tr.querySelector('.ll-t-pos').value, medida: tr.querySelector('.ll-t-med').value, topeVoltear: tr.querySelector('.ll-t-volt').value, topeCambio: tr.querySelector('.ll-t-camb').value };
-  b.disabled = true;
+  var b = e.target.closest('.ll-mod-editar'); if(!b) return;
+  var m = LL_DATOS.modelos.find(function(x){ return x.modeloId === Number(b.closest('tr').dataset.id); }); if(!m) return;
+  LL_MOD = m;
+  document.getElementById('ll-mod-titulo').textContent = '🛞 ' + m.marca + ' ' + m.modelo;
+  document.getElementById('ll-mod-sub').textContent = m.unidades + ' unidad(es) activas de este modelo.';
+  document.getElementById('ll-mod-pos').value = m.posiciones.join(', ');
+  document.getElementById('ll-mod-medida').value = m.medida === 'horas' ? 'horas' : 'km';
+  document.getElementById('ll-mod-voltear').value = m.topeVoltear === null ? '' : m.topeVoltear;
+  document.getElementById('ll-mod-cambio').value = m.topeCambio === null ? '' : m.topeCambio;
+  var dl = document.getElementById('ll-mod-refs');
+  if(!dl.dataset.lleno){ dl.innerHTML = LL_DATOS.refacciones.map(function(r){ return '<option value="' + escapeHtml(llRefTxt_(r)) + '"></option>'; }).join(''); dl.dataset.lleno = '1'; }
+  document.getElementById('ll-mod-llantas').innerHTML = m.llantas.length ? m.llantas.map(llFilaLlanta_).join('') : llFilaLlanta_(null);
+  llStatus_('ll-mod-status', '');
+  document.getElementById('ll-mod-overlay').classList.add('open');
+});
+document.getElementById('ll-mod-agregar').addEventListener('click', function(){ document.getElementById('ll-mod-llantas').insertAdjacentHTML('beforeend', llFilaLlanta_(null)); });
+document.getElementById('ll-mod-llantas').addEventListener('click', function(e){ var b = e.target.closest('.ll-mod-quitar-fila'); if(b) b.closest('tr').remove(); });
+document.getElementById('ll-mod-cerrar').addEventListener('click', function(){ document.getElementById('ll-mod-overlay').classList.remove('open'); });
+function llGuardarModelo_(datos){
   google.script.run
-    .withSuccessHandler(function(){ b.disabled = false; llStatus_('ll-topes-status', 'Guardado: ' + t.tipoUnidad); cargarLlantas_(); })
-    .withFailureHandler(function(err){ b.disabled = false; llStatus_('ll-topes-status', (err && err.message) || 'No se pudo guardar.', true); })
-    .guardarLlantasTipo(ACCESS_CODE, PANEL_USUARIO, datos);
+    .withSuccessHandler(function(r){ if(!r || !r.success){ llStatus_('ll-mod-status', (r && r.error) || 'No se pudo guardar.', true); return; } document.getElementById('ll-mod-overlay').classList.remove('open'); llStatus_('ll-topes-status', 'Guardado: ' + LL_MOD.marca + ' ' + LL_MOD.modelo); cargarLlantas_(); })
+    .withFailureHandler(function(err){ llStatus_('ll-mod-status', (err && err.message) || 'No se pudo guardar.', true); })
+    .guardarLlantasModelo(ACCESS_CODE, PANEL_USUARIO, datos);
+}
+document.getElementById('ll-mod-guardar').addEventListener('click', function(){
+  var llantas = [], error = '';
+  document.querySelectorAll('#ll-mod-llantas tr').forEach(function(tr){
+    var txt = tr.querySelector('.ll-mod-ref').value.trim(); if(!txt) return;
+    var m = /\[(\d+)\]\s*$/.exec(txt);
+    if(!m){ error = 'Elige la llanta de la lista (escribe y selecciónala): ' + txt; return; }
+    llantas.push({ refaccionId: Number(m[1]), cantidad: tr.querySelector('.ll-mod-cant').value, posiciones: tr.querySelector('.ll-mod-lpos').value });
+  });
+  if(error){ llStatus_('ll-mod-status', error, true); return; }
+  llGuardarModelo_({ modeloId: LL_MOD.modeloId, posiciones: document.getElementById('ll-mod-pos').value, medida: document.getElementById('ll-mod-medida').value,
+    topeVoltear: document.getElementById('ll-mod-voltear').value, topeCambio: document.getElementById('ll-mod-cambio').value, llantas: llantas });
+});
+document.getElementById('ll-mod-quitar').addEventListener('click', function(){
+  if(!confirm('¿Quitar la configuración de llantas de ' + LL_MOD.marca + ' ' + LL_MOD.modelo + '? Sus unidades dejan de salir en Montaje (el historial se queda).')) return;
+  llGuardarModelo_({ modeloId: LL_MOD.modeloId, posiciones: '', topeVoltear: '', topeCambio: '', llantas: [] });
 });
 
 // ---- Ventana de la unidad ----
@@ -29945,7 +30011,7 @@ function abrirLlUnidad_(cod, ordenPre){
   var abrir = function(){
     LL_UNIDAD = LL_DATOS.unidades.find(function(u){ return u.codigoUnidad === cod; }) || { codigoUnidad: cod, unidad: '', tipoUnidad: '', medida: 'km', lecturaActual: null, posiciones: [], ajuste: null, topeVoltear: null, topeCambio: null };
     renderLlModal_(ordenPre);
-    if(!LL_UNIDAD.posiciones.length) alertaLl_('Esta unidad no tiene posiciones de llanta. Captúralas en "Ajuste solo para esta unidad" o en "Topes por tipo".');
+    if(!LL_UNIDAD.posiciones.length) alertaLl_('Esta unidad no tiene posiciones de llanta. Configura su modelo en "Llantas por modelo" o captura su ajuste abajo.');
     document.getElementById('ll-overlay').classList.add('open');
     google.script.run.withSuccessHandler(function(r){ if(r && r.success){ LL_UNIDAD_DET = r; renderLlModalDet_(ordenPre); } }).getLlantasUnidad(ACCESS_CODE, PANEL_USUARIO, cod);
   };
@@ -29956,8 +30022,19 @@ function renderLlModal_(ordenPre){
   var u = LL_UNIDAD, m = llMed_(u);
   LL_UNIDAD_DET = null;
   document.getElementById('ll-m-titulo').textContent = '🛞 ' + u.codigoUnidad + ' ' + (u.unidad || '');
-  document.getElementById('ll-m-sub').textContent = (u.tipoUnidad || 'Sin tipo') + ' · Lectura actual: ' + (u.lecturaActual === null ? 'sin lectura' : llNum_(u.lecturaActual) + ' ' + m + (u.lecturaFecha ? ' (' + u.lecturaFecha + ')' : ''))
+  document.getElementById('ll-m-sub').textContent = (u.modelo || u.tipoUnidad || 'Sin modelo') + (u.origenConfig === 'unidad' ? ' (ajuste de la unidad)' : u.origenConfig === 'tipo' ? ' (config. por tipo)' : '') + ' · Lectura actual: ' + (u.lecturaActual === null ? 'sin lectura' : llNum_(u.lecturaActual) + ' ' + m + (u.lecturaFecha ? ' (' + u.lecturaFecha + ')' : ''))
     + ' · Voltear cada ' + (u.topeVoltear ? llNum_(u.topeVoltear, 0) + ' ' + m : '—') + ' · Cambiar a ' + (u.topeCambio ? llNum_(u.topeCambio, 0) + ' ' + m : '—');
+  var hayTope = u.posiciones.some(function(p){ return p.estado === 'cambio' || p.estado === 'voltear'; });
+  document.getElementById('ll-m-orden').innerHTML = (u.llantas && u.llantas.length ? '<div class="seg-sub">Llanta(s) del modelo: ' + u.llantas.map(function(l){ return escapeHtml(l.descripcion) + (l.posiciones.length ? ' (' + escapeHtml(l.posiciones.join(', ')) + ')' : ''); }).join(' · ') + '</div>' : '')
+    + (u.ordenAbierta ? '<div style="margin-top:4px;"><span class="ll-chip proximo">Orden de llantas abierta: ' + escapeHtml(u.ordenAbierta.orden) + '</span> <span class="seg-sub">' + (u.ordenAbierta.cambio.length ? 'cambio ' + escapeHtml(u.ordenAbierta.cambio.join(', ')) : '') + (u.ordenAbierta.volteo.length ? ' · voltear ' + escapeHtml(u.ordenAbierta.volteo.join(', ')) : '') + ' — al cerrarla se registra solo.</span></div>'
+      : (hayTope && llPuede_() ? '<button type="button" class="maq-save-btn" id="ll-m-generar" style="width:auto;padding:6px 14px;margin-top:6px;">Generar orden de llantas ahora</button> <span class="seg-sub">(el sistema también la genera solo en la siguiente revisión)</span>' : ''));
+  var gen = document.getElementById('ll-m-generar');
+  if(gen) gen.addEventListener('click', function(){
+    gen.disabled = true;
+    google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ gen.disabled = false; alertaLl_((r && r.error) || 'No se pudo generar.'); return; } llRecargarModal_(); const rf = document.getElementById('btn-refresh'); if(rf) rf.click(); })
+      .withFailureHandler(function(e){ gen.disabled = false; alertaLl_((e && e.message) || 'No se pudo generar.'); })
+      .generarOrdenLlantas(ACCESS_CODE, PANEL_USUARIO, u.codigoUnidad);
+  });
   document.getElementById('ll-m-pos').innerHTML = u.posiciones.length ? u.posiciones.map(function(p){
     var mon = p.montaje;
     return '<tr><td><input type="checkbox" class="ll-m-chk" value="' + escapeHtml(p.posicion) + '" style="width:auto;"></td><td><b>' + escapeHtml(p.posicion) + '</b></td>'
@@ -29966,7 +30043,7 @@ function renderLlModal_(ordenPre){
       + '<td class="ll-num">' + (p.desdeMontaje === null ? '—' : llNum_(p.desdeMontaje) + ' ' + m) + (p.faltaCambio !== null && p.faltaCambio > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaCambio) + '</div>' : '') + '</td>'
       + '<td class="ll-num">' + (p.desdeVolteo === null ? '—' : llNum_(p.desdeVolteo) + ' ' + m) + (p.faltaVoltear !== null && p.faltaVoltear > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaVoltear) + '</div>' : '') + '</td>'
       + '<td><span class="ll-chip ' + p.estado + '">' + LL_ESTADO_TXT[p.estado] + '</span></td></tr>';
-  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:10px;">Sin posiciones. Captura abajo las posiciones de esta unidad o las de su tipo en "Topes por tipo".</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="seg-sub" style="padding:10px;">Sin posiciones. Configura su modelo en "Llantas por modelo" o captura abajo las de esta unidad.</td></tr>';
   document.getElementById('ll-m-todas').checked = false;
   var puede = llPuede_();
   document.getElementById('ll-m-form').style.display = puede ? '' : 'none';

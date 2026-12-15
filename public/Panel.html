@@ -132,6 +132,72 @@
   .panel-tab.active{ background: var(--amber); color:#1C1E1F; border-color: var(--amber); }
   .panel-tab .t{ min-width:0; overflow-wrap:anywhere; }
   .panel-tab.active .ic{ background: rgba(28,30,31,0.15); }
+  /* Inicio (dic-2026): panel general de equipos */
+  .ini-head{ display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:10px; margin:0 0 14px; }
+  .ini-head h2{ font-family:'Oswald',sans-serif; font-size:28px; margin:0; letter-spacing:.01em; }
+  .ini-head h2 span{ color:var(--amber); }
+  .ini-head .sub{ color:var(--text-dim); font-size:13px; }
+  .ini-kpis{ display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; margin-bottom:22px; }
+  .ini-kpi{ background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:10px; padding:14px 16px; cursor:default; }
+  .ini-kpi[data-filtro]{ cursor:pointer; } .ini-kpi[data-filtro]:hover{ border-color:var(--amber); }
+  .ini-kpi .t{ font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-dim); font-weight:600; }
+  .ini-kpi .n{ font-family:'Oswald',sans-serif; font-size:38px; line-height:1.1; margin:6px 0 2px; }
+  .ini-kpi .s{ font-size:12px; color:var(--text-dim); }
+  .ini-kpi.verde{ border-left-color:var(--ok); } .ini-kpi.rojo{ border-left-color:var(--danger); } .ini-kpi.rojo .n{ color:var(--danger); }
+  .ini-kpi.ambar{ border-left-color:var(--amber); } .ini-kpi.azul{ border-left-color:var(--steel); }
+  .ini-sec{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:22px 0 10px; }
+  .ini-sec h3{ font-family:'Oswald',sans-serif; font-size:20px; margin:0; padding-left:10px; border-left:4px solid var(--ok); }
+  .ini-sec h3.rojo{ border-left-color:var(--danger); }
+  .ini-leyenda{ display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--text-dim); }
+  .ini-leyenda i, .ini-dot{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .ini-areas{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
+  .ini-area{ background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:10px; padding:14px 16px; cursor:pointer; }
+  .ini-area:hover{ border-color:var(--amber); }
+  .ini-area.parcial{ border-left-color:var(--amber); } .ini-area.mal{ border-left-color:var(--danger); }
+  .ini-area h4{ font-family:'Oswald',sans-serif; font-size:19px; margin:0 0 6px; }
+  .ini-estado{ font-family:'Oswald',sans-serif; font-size:16px; letter-spacing:.02em; color:var(--ok); }
+  .ini-area.parcial .ini-estado{ color:var(--amber); } .ini-area.mal .ini-estado{ color:var(--danger); }
+  .ini-chips{ display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+  .ini-chip{ font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; border-radius:12px; padding:2px 9px; background:rgba(95,163,106,.15); color:var(--ok); }
+  .ini-chip.falla{ background:rgba(194,75,63,.18); color:#e0766b; } .ini-chip.parcial{ background:rgba(232,135,30,.18); color:var(--amber); }
+  .ini-pm{ margin-top:10px; font-size:12.5px; color:#8fbfe0; background:rgba(76,141,174,.15); border-radius:7px; padding:6px 10px; }
+  .ini-fallas{ display:flex; flex-wrap:wrap; gap:8px; }
+  .ini-falla{ background:rgba(194,75,63,.12); border:1px solid rgba(194,75,63,.5); border-radius:8px; padding:7px 12px; font-size:13px; cursor:pointer; }
+  .ini-falla b{ color:#e0766b; }
+  .ini-graf{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; }
+  .ini-caja{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-height:120px; }
+  .ini-caja h4{ font-family:'Oswald',sans-serif; font-size:17px; margin:0 0 12px; } .ini-caja h4 span{ font-family:Inter,sans-serif; font-size:12px; color:var(--text-dim); font-weight:400; margin-left:6px; }
+  .ini-dona{ display:flex; align-items:center; gap:22px; flex-wrap:wrap; }
+  .ini-dona .d{ width:150px; height:150px; border-radius:50%; position:relative; flex:none; }
+  .ini-dona .d::after{ content:''; position:absolute; inset:22px; border-radius:50%; background:var(--panel); }
+  .ini-dona .c{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:1; }
+  .ini-dona .c b{ font-family:'Oswald',sans-serif; font-size:28px; } .ini-dona .c small{ font-size:10.5px; color:var(--text-dim); letter-spacing:.06em; }
+  .ini-barras{ display:grid; grid-template-columns:minmax(90px,140px) 1fr 34px; gap:6px 10px; align-items:center; font-size:12.5px; max-height:330px; overflow:auto; }
+  .ini-barra{ display:flex; height:12px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,.05); }
+  .ini-barra span{ display:block; height:100%; }
+  .ini-lista-hoy{ font-size:13px; } .ini-lista-hoy div{ padding:5px 0; border-bottom:1px solid var(--line); cursor:pointer; }
+  .ini-vacio{ color:var(--text-dim); text-align:center; padding:28px 0; font-size:13px; }
+  .ini-bloque{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-top:14px; }
+  .ini-bloque-h{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+  .ini-bloque-h h4{ font-family:'Oswald',sans-serif; font-size:21px; margin:0; }
+  .ini-cnt{ background:rgba(255,255,255,.07); border-radius:12px; padding:2px 10px; font-size:12px; color:var(--text-dim); }
+  .ini-grupo-h{ display:flex; align-items:center; gap:8px; margin:12px 0 8px; flex-wrap:wrap; }
+  .ini-grupo-h h5{ font-family:'Oswald',sans-serif; font-size:16px; margin:0; }
+  .ini-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:8px; }
+  .ini-eq{ background:var(--panel-2); border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:8px; padding:9px 11px; font-size:13px; }
+  .ini-eq.falla{ border-left-color:var(--danger); cursor:pointer; }
+  .ini-eq.uso{ border-left-color:var(--amber); } .ini-eq.uso .st{ color:var(--amber) !important; }
+  .ini-paro{ margin-top:6px; width:100%; font-size:12px; padding:3px 6px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; }
+  .ini-falla.uso{ background:rgba(232,135,30,.12); border-color:rgba(232,135,30,.5); } .ini-falla.uso b{ color:var(--amber); }
+  .ini-eq .nm{ font-weight:600; line-height:1.25; }
+  .ini-eq .st{ font-size:12px; margin-top:4px; color:var(--ok); } .ini-eq.falla .st{ color:#e0766b; }
+  .ini-eq .tg{ display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .ini-tag{ font-size:10.5px; border-radius:5px; padding:1px 6px; background:rgba(76,141,174,.2); color:#8fbfe0; }
+  .ini-tag.ll{ background:rgba(232,135,30,.18); color:var(--amber); } .ini-tag.gps{ background:rgba(95,163,106,.15); color:var(--ok); }
+  .ini-filtros{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .ini-filtros button{ background:var(--panel); border:1px solid var(--line); color:inherit; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  .ini-filtros button.active{ background:var(--amber); border-color:var(--amber); color:#1C1E1F; }
+  @media (max-width:600px){ .ini-kpi .n{ font-size:30px; } .ini-grid{ grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); } }
   .ll-badge{ display:inline-block; background:var(--danger); color:#fff; border-radius:10px; padding:0 7px; font-size:11px; margin-left:4px; vertical-align:middle; }
   .ll-subnav{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
   .ll-subnav button{ background:var(--panel); border:1px solid var(--line); color:inherit; border-radius:8px; padding:8px 14px; cursor:pointer; font-family:'Oswald',sans-serif; font-size:14px; }
@@ -1622,6 +1688,7 @@
       </div>
     </div>
     <div class="panel-tabs">
+      <div class="panel-tab" id="ptab-inicio" style="display:none;"><span class="ic">🏠</span><span class="t">Inicio</span></div>
       <div class="panel-tab active" id="ptab-ordenes"><span class="ic">🛠️</span><span class="t">Órdenes</span></div>
       <div class="panel-tab" id="ptab-llantas"><span class="ic">🛞</span><span class="t">Llantas <span class="ll-badge" id="ll-badge" style="display:none;"></span></span></div>
       <div class="panel-tab" id="ptab-diesel"><span class="ic">🚜</span><span class="t">Combustible Agrícola</span></div>
@@ -1788,6 +1855,25 @@
         <div class="maq-modal-status" id="ord-semana-status"></div>
         <button type="button" class="maq-save-btn" id="ord-semana-guardar">Marcar en proceso</button>
       </div>
+    </div>
+
+    <!-- Inicio (dic-2026, Carlos). Ver getPanelInicio en handlers.js. -->
+    <div id="pview-inicio" style="display:none;">
+      <div class="ini-head">
+        <div><h2>Panel <span>general</span></h2><div class="sub">Estado de todos los equipos: órdenes abiertas, preventivos, llantas y GPS.</div></div>
+        <div class="ini-filtros"><span class="sub" id="ini-actualizado"></span><input type="text" id="ini-buscar" placeholder="Buscar equipo..." style="min-width:180px;"><button type="button" id="ini-solo-falla">Solo en falla</button><button type="button" id="ini-actualizar">⟳ Actualizar</button></div>
+      </div>
+      <div class="seg-status" id="ini-status"></div>
+      <div class="ini-kpis" id="ini-kpis"></div>
+      <div class="ini-sec"><h3>Operación por área</h3><div class="ini-leyenda"><span><i style="background:var(--ok)"></i>Operando</span><span><i style="background:var(--amber)"></i>En uso con falla</span><span><i style="background:var(--danger)"></i>Paro total</span><span><i style="background:var(--steel)"></i>Preventivo pendiente</span></div></div>
+      <div class="ini-areas" id="ini-areas"></div>
+      <div id="ini-fallas-wrap"><div class="ini-sec"><h3 class="rojo">Equipos en falla</h3></div><div class="ini-fallas" id="ini-fallas"></div></div>
+      <div class="ini-graf" style="margin-top:18px;">
+        <div class="ini-caja"><h4>Distribución de estados</h4><div class="ini-dona" id="ini-dona"></div></div>
+        <div class="ini-caja"><h4>Estado por tipo de equipo</h4><div class="ini-barras" id="ini-barras"></div></div>
+        <div class="ini-caja"><h4>Fallas reportadas hoy</h4><div class="ini-lista-hoy" id="ini-hoy"></div></div>
+      </div>
+      <div id="ini-bloques"></div>
     </div>
 
     <div id="pview-ordenes">
@@ -3044,6 +3130,7 @@
           <div class="maq-field"><label>Unidad</label><input type="text" id="oed-f-unidad" disabled></div>
         </div>
         <div class="maq-field"><label>Descripción *</label><textarea id="oed-f-descripcion" rows="3"></textarea></div>
+        <div class="maq-field"><label>¿El equipo está parado por la falla?</label><select id="oed-f-paro"><option value="">Sin indicar</option><option value="total">Paro total</option><option value="uso">En uso con la falla</option></select></div>
         <div class="maq-field-row">
           <div class="maq-field"><label>Reportó *</label><input type="text" id="oed-f-nombre"></div>
           <div class="maq-field"><label>Fecha del reporte *</label><input type="datetime-local" id="oed-f-fecha"></div>
@@ -3121,6 +3208,7 @@
           <div class="maq-field"><label>Huerta / ubicación *</label><select id="orn-f-huerta"></select></div>
         </div>
         <div class="maq-field"><label>Descripción *</label><textarea id="orn-f-descripcion" rows="3" placeholder="Describe la falla o el trabajo a realizar..."></textarea></div>
+        <div class="maq-field"><label>¿El equipo está parado por la falla?</label><select id="orn-f-paro"><option value="">Sin indicar</option><option value="total">Paro total</option><option value="uso">En uso con la falla</option></select></div>
         <div class="maq-field-row">
           <div class="maq-field"><label>Reportó *</label><input type="text" id="orn-f-nombre"></div>
           <div class="maq-field"><label>Fecha del reporte *</label><input type="datetime-local" id="orn-f-fecha"></div>
@@ -5244,12 +5332,23 @@
       </div>
       <div id="ll-sub-topes" style="display:none;">
         <div class="seg-sub" style="margin:2px 0 8px;">Como en Preventivos: a cada <b>modelo</b> le das sus posiciones de llanta (ej. <b>DI, DD, TI, TD</b>), si se mide en km u horas, cada cuánto se voltean, a cuánto se cambian (desde que se montaron) y <b>qué llanta lleva</b> (del catálogo de Refacciones). Todas sus unidades salen solas en Montaje y, al llegar al tope, se genera sola una orden de Llantas con las llantas como piezas para pedir la cotización. Al cerrar esa orden se registra el montaje o volteo.</div>
-        <div class="toolbar"><input type="text" id="ll-mod-buscar" placeholder="Buscar marca o modelo..."><label class="seg-sub" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="ll-mod-solo" style="width:auto;"> Solo configurados</label></div>
+        <div class="toolbar"><input type="text" id="ll-mod-buscar" placeholder="Buscar marca o modelo..."><label class="seg-sub" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="ll-mod-solo" style="width:auto;"> Solo configurados</label><button class="export-btn" id="ll-imp-btn" title="Excel con columnas MODELO, DELANTERA y TRASERA">⬆ Importar catálogo de medidas</button><input type="file" id="ll-imp-file" accept=".xlsx" style="display:none;"></div>
         <div class="seg-status" id="ll-topes-status"></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Modelo</th><th class="ll-num">Unidades</th><th>Posiciones</th><th class="ll-num">Voltear cada</th><th class="ll-num">Cambiar a</th><th>Llanta(s)</th><th></th></tr></thead>
           <tbody id="ll-topes-tbody"></tbody>
         </table></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="ll-imp-overlay">
+      <div class="maq-modal" style="max-width:980px;">
+        <button class="maq-modal-close" id="ll-imp-cerrar">&times;</button>
+        <h3>Importar catálogo de medidas de llantas</h3>
+        <div class="seg-sub" style="margin-bottom:8px;">Marca a qué modelo del sistema le toca cada renglón (se proponen por nombre). Al cargar: posiciones <b>DI, DD</b> con la delantera y <b>TI, TD</b> con la trasera (implementos: <b>IZQ, DER</b>), y la llanta "LLANTA &lt;medida&gt;" del catálogo de Refacciones (se da de alta si no existe). Los topes se capturan después en cada modelo.</div>
+        <div class="table-wrap" style="max-height:55vh;overflow:auto;"><table><thead><tr><th>Renglón del Excel</th><th>Delantera</th><th>Trasera</th><th>Modelo(s) del sistema</th></tr></thead><tbody id="ll-imp-tbody"></tbody></table></div>
+        <div class="maq-modal-actions"><button class="maq-save-btn" id="ll-imp-cargar">Cargar seleccionados</button></div>
+        <div class="maq-modal-status" id="ll-imp-status"></div>
       </div>
     </div>
 
@@ -5804,7 +5903,7 @@ var PANEL_SOLO_EN_LINEA = {
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
   guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
-  recrearOrdenSinCopia: true, moverSolicitudAOrden: true, guardarLlantasModelo: true, generarOrdenLlantas: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
+  recrearOrdenSinCopia: true, moverSolicitudAOrden: true, guardarLlantasModelo: true, generarOrdenLlantas: true, guardarParoOrden: true, importarCatalogoLlantas: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
 function panelAbrirDb_(nombre, store, opciones){
@@ -6172,6 +6271,7 @@ function puedeCapturarMaquinariaOCatalogo(){
 // la interfaz no muestre botones que de todos modos el servidor rechazaría.
 function aplicarPermisosPanelUI(){
   const mapa = [
+    [PERMISOS_INICIO_UI, ptabInicio, pviewInicio],
     // La pestaña se muestra si el usuario puede ver CUALQUIERA de las tres
     // secciones -- cuál(es) de las tres tablas se muestran ya dentro de la
     // pestaña se resuelve aparte, en aplicarVisibilidadSeccionesOrdenes_.
@@ -6230,7 +6330,11 @@ function aplicarPermisosPanelUI(){
   if(aviso) aviso.remove();
   if(tabsWrap) tabsWrap.style.display = '';
 
-  if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_terceros', 'ordenes_agencia'])){
+  if(puedeVerPestana(PERMISOS_INICIO_UI) && !INICIO_ABIERTO_UNA_VEZ){
+    // Dic-2026: al entrar se abre Inicio (panel general de equipos).
+    INICIO_ABIERTO_UNA_VEZ = true;
+    ptabInicio.click();
+  } else if(!puedeVerPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_terceros', 'ordenes_agencia'])){
     // La pestaña por defecto (Órdenes) no está permitida para este usuario:
     // activamos la primera pestaña a la que sí tenga acceso.
     primeraVisible[1].click();
@@ -8579,6 +8683,7 @@ const ptabOperadores = document.getElementById('ptab-operadores');
 const ptabUsuarios = document.getElementById('ptab-usuarios');
 const ptabIndicadores = document.getElementById('ptab-indicadores');
 const ptabLlantas = document.getElementById('ptab-llantas');
+const ptabInicio = document.getElementById('ptab-inicio');
 const pviewOrdenes = document.getElementById('pview-ordenes');
 const pviewDiesel = document.getElementById('pview-diesel');
 const pviewCombustibleAutomotriz = document.getElementById('pview-combustible-automotriz');
@@ -8598,6 +8703,7 @@ const pviewOperadores = document.getElementById('pview-operadores');
 const pviewUsuarios = document.getElementById('pview-usuarios');
 const pviewIndicadores = document.getElementById('pview-indicadores');
 const pviewLlantas = document.getElementById('pview-llantas');
+const pviewInicio = document.getElementById('pview-inicio');
 let USUARIOS_CARGADOS = false;
 let DIESEL_CARGADO = false;
 let CA_CARGADO = false;
@@ -8611,8 +8717,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabIndicadores, ptabOperadores, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewIndicadores, pviewOperadores, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabIndicadores, ptabOperadores, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewIndicadores, pviewOperadores, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -14727,6 +14833,7 @@ function abrirModalEditarOrdenConDatosFrescos_(orden){
   document.getElementById('oed-f-huerta').value = r.Huerta || '';
   document.getElementById('oed-f-unidad').value = r.Unidad || r.CodigoUnidad || '';
   document.getElementById('oed-f-descripcion').value = r.Descripcion || '';
+  document.getElementById('oed-f-paro').value = r.ParoEquipo || '';
   document.getElementById('oed-f-nombre').value = r.Nombre || '';
   document.getElementById('oed-f-fecha').value = dateTimeInputValue(r.Fecha);
   document.getElementById('oed-f-fecha-atencion').value = dateInputValue(r.FechaAtencion);
@@ -14915,6 +15022,7 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
     atendioPor: atendioPor,
     trabajoRealizado: trabajoRealizado,
     nota: nota,
+    paro: document.getElementById('oed-f-paro').value,
   };
 
   btn.disabled = true;
@@ -14935,6 +15043,7 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
       statusEl.className = 'maq-modal-status show ok';
       document.getElementById('btn-refresh').click();
       MAQUINARIA_CARGADA = false; // la huerta/reportes abiertos de la orden pudo cambiar
+      INI_DATOS = null; if(pviewInicio.style.display === 'block') cargarInicio_();
       setTimeout(cerrarModalEditarOrden, 600);
     })
     .withFailureHandler(function(){
@@ -15043,6 +15152,7 @@ function abrirModalNuevaOrden(seccionPreferida){
   document.getElementById('orn-unit-select').classList.remove('selected');
   document.getElementById('orn-f-huerta').value = '';
   document.getElementById('orn-f-descripcion').value = '';
+  document.getElementById('orn-f-paro').value = '';
   document.getElementById('orn-f-nombre').value = PANEL_USUARIO || '';
   document.getElementById('orn-f-fecha').value = dateTimeInputValue(new Date());
   document.getElementById('orn-f-foto').value = '';
@@ -15186,6 +15296,7 @@ document.getElementById('orn-btn-save').addEventListener('click', async function
     esLlantas: esLlantas,
     esTerceros: esTerceros,
     esAgencia: esAgencia,
+    paro: document.getElementById('orn-f-paro').value,
   };
 
   google.script.run
@@ -15200,6 +15311,7 @@ document.getElementById('orn-btn-save').addEventListener('click', async function
       statusEl.textContent = 'Orden ' + result.orden + ' creada correctamente.';
       statusEl.className = 'maq-modal-status show ok';
       document.getElementById('btn-refresh').click();
+      INI_DATOS = null;
       setTimeout(cerrarModalNuevaOrden, 800);
     })
     .withFailureHandler(function(){
@@ -29980,6 +30092,49 @@ document.getElementById('ll-topes-tbody').addEventListener('click', function(e){
   llStatus_('ll-mod-status', '');
   document.getElementById('ll-mod-overlay').classList.add('open');
 });
+var LL_IMP_ARCHIVO = null, LL_IMP_FILAS = [];
+document.getElementById('ll-imp-btn').addEventListener('click', function(){ document.getElementById('ll-imp-file').value = ''; document.getElementById('ll-imp-file').click(); });
+document.getElementById('ll-imp-cerrar').addEventListener('click', function(){ document.getElementById('ll-imp-overlay').classList.remove('open'); });
+document.getElementById('ll-imp-file').addEventListener('change', function(){
+  var f = this.files && this.files[0]; if(!f) return;
+  var rd = new FileReader();
+  rd.onload = function(){
+    LL_IMP_ARCHIVO = rd.result;
+    llStatus_('ll-topes-status', 'Leyendo el catálogo...');
+    google.script.run
+      .withSuccessHandler(function(r){
+        if(!r || !r.success){ llStatus_('ll-topes-status', (r && r.error) || 'No se pudo leer.', true); return; }
+        llStatus_('ll-topes-status', '');
+        LL_IMP_FILAS = r.filas;
+        document.getElementById('ll-imp-tbody').innerHTML = r.filas.map(function(x){
+          return '<tr><td><b>' + escapeHtml(x.nombre) + '</b>' + (x.implemento ? ' <span class="seg-sub">(implemento)</span>' : '') + '</td><td>' + escapeHtml(x.delantera || '—') + '</td><td>' + escapeHtml(x.trasera || '—') + '</td><td>'
+            + (x.modelos.length ? x.modelos.map(function(m){ return '<label style="display:block;font-size:12.5px;"><input type="checkbox" class="ll-imp-chk" data-fila="' + x.fila + '" value="' + m.modeloId + '" style="width:auto;"' + (x.modelos.length <= 3 && !m.configurado ? ' checked' : '') + '> ' + escapeHtml(m.marca + ' ' + m.modelo) + ' <span class="seg-sub">(' + m.unidades + ' unid.' + (m.configurado ? ', ya configurado' : '') + ')</span></label>'; }).join('') : '<span class="seg-sub">No encontré ese modelo en Maquinaria</span>')
+            + '</td></tr>';
+        }).join('');
+        llStatus_('ll-imp-status', '');
+        document.getElementById('ll-imp-overlay').classList.add('open');
+      })
+      .withFailureHandler(function(e){ llStatus_('ll-topes-status', (e && e.message) || 'No se pudo leer.', true); })
+      .importarCatalogoLlantas(ACCESS_CODE, PANEL_USUARIO, LL_IMP_ARCHIVO, null);
+  };
+  rd.readAsDataURL(f);
+});
+document.getElementById('ll-imp-cargar').addEventListener('click', function(){
+  var sel = Array.prototype.map.call(document.querySelectorAll('#ll-imp-tbody .ll-imp-chk:checked'), function(c){ return { fila: Number(c.dataset.fila), modeloId: Number(c.value) }; });
+  if(!sel.length){ llStatus_('ll-imp-status', 'Marca al menos un modelo.', true); return; }
+  var b = this; b.disabled = true; llStatus_('ll-imp-status', 'Cargando...');
+  google.script.run
+    .withSuccessHandler(function(r){
+      b.disabled = false;
+      if(!r || !r.success){ llStatus_('ll-imp-status', (r && r.error) || 'No se pudo cargar.', true); return; }
+      document.getElementById('ll-imp-overlay').classList.remove('open');
+      llStatus_('ll-topes-status', 'Listo: ' + r.cargados + ' modelo(s) con su llanta' + (r.llantasNuevas ? ' · ' + r.llantasNuevas + ' llanta(s) nueva(s) en Refacciones' : '') + '. Captura los topes de cada modelo.');
+      var dl = document.getElementById('ll-mod-refs'); if(dl) dl.dataset.lleno = '';
+      cargarLlantas_();
+    })
+    .withFailureHandler(function(e){ b.disabled = false; llStatus_('ll-imp-status', (e && e.message) || 'No se pudo cargar.', true); })
+    .importarCatalogoLlantas(ACCESS_CODE, PANEL_USUARIO, LL_IMP_ARCHIVO, sel);
+});
 document.getElementById('ll-mod-agregar').addEventListener('click', function(){ document.getElementById('ll-mod-llantas').insertAdjacentHTML('beforeend', llFilaLlanta_(null)); });
 document.getElementById('ll-mod-llantas').addEventListener('click', function(e){ var b = e.target.closest('.ll-mod-quitar-fila'); if(b) b.closest('tr').remove(); });
 document.getElementById('ll-mod-cerrar').addEventListener('click', function(){ document.getElementById('ll-mod-overlay').classList.remove('open'); });
@@ -30125,6 +30280,159 @@ function cargarAvisosLlantas_(){
   if(!puedeVerPestana('ordenes_llantas') || LL_DATOS) return;
   google.script.run.withSuccessHandler(function(r){ if(r && r.success && !LL_DATOS){ LL_DATOS = r; llPoblarTipos_(); renderLlantas_(); } }).getLlantas(ACCESS_CODE, PANEL_USUARIO, {});
 }
+
+// ---------------------------------------------------------------
+// Inicio (dic-2026, Carlos): panel general de equipos. Ver getPanelInicio.
+// ---------------------------------------------------------------
+var PERMISOS_INICIO_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'maquinaria', 'mantenimiento', 'servicios_automotrices', 'indicadores'];
+var INICIO_ABIERTO_UNA_VEZ = false, INI_DATOS = null, INI_SOLO_FALLA = false, INI_CARGANDO = false;
+ptabInicio.addEventListener('click', function(){
+  activarPanelTab(ptabInicio, pviewInicio);
+  if(!INI_DATOS) cargarInicio_();
+});
+function cargarInicio_(){
+  if(INI_CARGANDO) return;
+  INI_CARGANDO = true;
+  var st = document.getElementById('ini-status');
+  st.textContent = INI_DATOS ? '' : 'Cargando...'; st.className = 'seg-status' + (INI_DATOS ? '' : ' show');
+  google.script.run
+    .withSuccessHandler(function(r){
+      INI_CARGANDO = false;
+      if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo cargar.'; st.className = 'seg-status show err'; return; }
+      st.textContent = ''; st.className = 'seg-status';
+      INI_DATOS = r; renderInicio_();
+    })
+    .withFailureHandler(function(e){ INI_CARGANDO = false; st.textContent = (e && e.message) || 'No se pudo cargar.'; st.className = 'seg-status show err'; })
+    .getPanelInicio(ACCESS_CODE, PANEL_USUARIO);
+}
+document.getElementById('ini-actualizar').addEventListener('click', cargarInicio_);
+document.getElementById('ini-solo-falla').addEventListener('click', function(){ INI_SOLO_FALLA = !INI_SOLO_FALLA; this.classList.toggle('active', INI_SOLO_FALLA); renderInicio_(); });
+document.getElementById('ini-buscar').addEventListener('input', function(){ renderInicio_(); });
+function iniParado_(u){ return u.estado === 'falla' && u.paro !== 'uso'; }
+function iniEstadoGrupo_(lista){
+  var f = lista.filter(iniParado_).length;
+  var uso = lista.filter(function(u){ return u.estado === 'falla' && u.paro === 'uso'; }).length;
+  if(!f && uso) return { cls: 'parcial', txt: 'FUNCIONANDO · ' + uso + ' CON FALLA', chip: 'parcial' };
+  if(!f) return { cls: '', txt: 'EQUIPO FUNCIONANDO', chip: '' };
+  if(f === lista.length) return { cls: 'mal', txt: 'TODO EN FALLA', chip: 'falla' };
+  return { cls: 'parcial', txt: (lista.length - f) + ' DE ' + lista.length + ' FUNCIONANDO', chip: 'parcial' };
+}
+function iniAgrupar_(lista, campo){
+  var g = {};
+  lista.forEach(function(u){ (g[u[campo]] || (g[u[campo]] = [])).push(u); });
+  return Object.keys(g).sort(function(a, b){ return (a === 'Sin ubicación') - (b === 'Sin ubicación') || a.localeCompare(b); }).map(function(k){ return { nombre: k, unidades: g[k] }; });
+}
+function iniTags_(u){
+  return (u.pm.length ? '<span class="ini-tag" title="' + escapeHtml(u.pm.join(' · ')) + '">Preventivo pendiente</span>' : '')
+    + (u.llantas ? '<span class="ini-tag ll" title="Llantas: ' + escapeHtml(u.llantas) + '">Llantas</span>' : '')
+    + (u.gps ? '<span class="ini-tag gps" title="Último movimiento GPS: ' + escapeHtml(u.gpsUltimo) + '">📍 GPS ' + u.gps + '</span>' : '');
+}
+function iniParoTxt_(u){ return u.paro === 'total' ? 'Paro total' : u.paro === 'uso' ? 'En uso con falla' : 'En falla'; }
+function iniPuedeParo_(u){
+  var o = u.ordenes[0]; var r = o ? ALL_RECORDS.find(function(x){ return x.Orden === o.orden; }) : null;
+  return r ? puedeCapturarPestana(permisoDeSeccionOrden_(seccionDeOrden_(r))) : puedeCapturarPestana(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia']);
+}
+document.getElementById('pview-inicio').addEventListener('change', function(e){
+  var sel = e.target.closest('.ini-paro'); if(!sel) return;
+  sel.disabled = true;
+  google.script.run
+    .withSuccessHandler(function(r){
+      if(!r || !r.success){ sel.disabled = false; alert((r && r.error) || 'No se pudo guardar.'); return; }
+      INI_DATOS.unidades.forEach(function(u){ u.ordenes.forEach(function(o){ if(o.orden === sel.dataset.orden) o.paro = r.paro; });
+        if(u.estado === 'falla') u.paro = u.ordenes.some(function(o){ return o.paro === 'total'; }) ? 'total' : u.ordenes.some(function(o){ return o.paro === 'uso'; }) ? 'uso' : ''; });
+      renderInicio_();
+    })
+    .withFailureHandler(function(err){ sel.disabled = false; alert((err && err.message) || 'No se pudo guardar.'); })
+    .guardarParoOrden(ACCESS_CODE, PANEL_USUARIO, sel.dataset.orden, sel.value);
+});
+function iniAbrirOrden_(orden){
+  if(!orden) return;
+  var r = ALL_RECORDS.find(function(x){ return x.Orden === orden; });
+  if(r && seccionDeOrden_(r) === 'llantas') activarPanelTab(ptabLlantas, pviewLlantas); else activarPanelTab(ptabOrdenes, pviewOrdenes);
+  abrirModal(orden);
+}
+function renderInicio_(){
+  var d = INI_DATOS; if(!d) return;
+  var q = (document.getElementById('ini-buscar').value || '').trim().toLowerCase();
+  var todas = d.unidades;
+  var vis = todas.filter(function(u){ return (!INI_SOLO_FALLA || u.estado === 'falla') && (!q || (u.unidad + ' ' + u.codigoUnidad + ' ' + u.huerta + ' ' + u.tipo).toLowerCase().indexOf(q) !== -1); });
+  var enFalla = todas.filter(function(u){ return u.estado === 'falla'; });
+  var enUso = enFalla.filter(function(u){ return u.paro === 'uso'; }).length;
+  var paroTot = enFalla.filter(function(u){ return u.paro === 'total'; }).length;
+  var sinIndicar = enFalla.length - enUso - paroTot;
+  var parados = paroTot + sinIndicar;
+  var conPm = todas.filter(function(u){ return u.pm.length; }).length;
+  var conLl = todas.filter(function(u){ return u.llantas; }).length;
+  var gpsHoy = todas.filter(function(u){ return u.gps === 'hoy' || u.gps === 'ayer'; }).length;
+  var disp = todas.length ? Math.round((todas.length - parados) * 100 / todas.length) : 0;
+  document.getElementById('ini-actualizado').textContent = 'Actualizado ' + String(d.generado).slice(11, 16);
+  var k = function(t, n, s, cls, filtro){ return '<div class="ini-kpi ' + cls + '"' + (filtro ? ' data-filtro="' + filtro + '"' : '') + '><div class="t">' + t + '</div><div class="n">' + n + '</div><div class="s">' + s + '</div></div>'; };
+  document.getElementById('ini-kpis').innerHTML =
+    k('Equipos', todas.length, 'activos en Maquinaria', '', '')
+    + k('Operando', todas.length - enFalla.length, 'sin orden abierta', 'verde', '')
+    + k('En uso con falla', enUso, 'trabajando con orden abierta', enUso ? 'ambar' : 'verde', 'falla')
+    + k('Paro total', parados, sinIndicar ? paroTot + ' en paro · ' + sinIndicar + ' sin indicar' : 'parados por la falla', parados ? 'rojo' : 'verde', 'falla')
+    + k('Disponibilidad', disp + '<small style="font-size:18px;"> %</small>', 'equipos trabajando ahora', disp >= 90 ? 'verde' : 'ambar', '')
+    + k('Fallas hoy', d.fallasHoy.length, 'órdenes reportadas hoy', d.fallasHoy.length ? 'ambar' : 'verde', '')
+    + k('Preventivos', conPm, 'equipos con preventivo pendiente', 'azul', '')
+    + k('Llantas', conLl, 'por voltear o cambiar', conLl ? 'ambar' : 'verde', '')
+    + k('GPS', gpsHoy, 'se movieron hoy o ayer', 'verde', '');
+  // Áreas
+  document.getElementById('ini-areas').innerHTML = d.areas.map(function(a){
+    var lista = todas.filter(function(u){ return u.area === a.clave; });
+    var e = iniEstadoGrupo_(lista);
+    var pm = lista.filter(function(u){ return u.pm.length; }).length;
+    var huertas = iniAgrupar_(lista, 'huerta');
+    return '<div class="ini-area ' + e.cls + '" data-area="' + a.clave + '"><h4>' + escapeHtml(a.nombre) + ' <span class="ini-cnt">' + lista.length + '</span></h4>'
+      + '<div class="ini-estado"><span class="ini-dot" style="background:currentColor"></span>' + e.txt + '</div>'
+      + '<div class="ini-chips">' + huertas.map(function(h){ var eh = iniEstadoGrupo_(h.unidades); return '<span class="ini-chip ' + eh.chip + '">' + escapeHtml(h.nombre) + '</span>'; }).join('') + '</div>'
+      + (pm ? '<div class="ini-pm">🔧 ' + pm + ' equipo(s) con preventivo pendiente</div>' : '') + '</div>';
+  }).join('') || '<div class="ini-vacio">Sin equipos.</div>';
+  // Fallas
+  document.getElementById('ini-fallas-wrap').style.display = enFalla.length ? '' : 'none';
+  document.getElementById('ini-fallas').innerHTML = enFalla.map(function(u){
+    var o = u.ordenes[0];
+    return '<div class="ini-falla' + (u.paro === 'uso' ? ' uso' : '') + '" data-orden="' + escapeHtml(o.orden) + '" title="' + escapeHtml(u.ordenes.map(function(x){ return x.orden + ': ' + x.descripcion; }).join('\n')) + '"><span class="ini-dot" style="background:' + (u.paro === 'uso' ? 'var(--amber)' : 'var(--danger)') + '"></span>' + iniParoTxt_(u) + ' · ' + escapeHtml(u.unidad) + ' · ' + escapeHtml(u.huerta) + ' — <b>' + escapeHtml(o.descripcion || o.orden) + '</b>' + (u.ordenes.length > 1 ? ' <span class="ini-cnt">+' + (u.ordenes.length - 1) + '</span>' : '') + '</div>';
+  }).join('');
+  // Dona
+  var pct = todas.length ? (todas.length - enFalla.length) / todas.length * 100 : 0;
+  var pct2 = todas.length ? (todas.length - parados) / todas.length * 100 : 0;
+  document.getElementById('ini-dona').innerHTML = '<div class="d" style="background:conic-gradient(var(--ok) 0 ' + pct + '%, var(--amber) ' + pct + '% ' + pct2 + '%, var(--danger) ' + pct2 + '% 100%);"><div class="c"><b>' + disp + '%</b><small>TRABAJANDO</small></div></div>'
+    + '<div class="ini-leyenda" style="flex-direction:column;gap:8px;font-size:13px;"><span><i style="background:var(--ok)"></i>Operando: ' + (todas.length - enFalla.length) + '</span><span><i style="background:var(--amber)"></i>En uso con falla: ' + enUso + '</span><span><i style="background:var(--danger)"></i>Paro total: ' + parados + (sinIndicar ? ' (' + sinIndicar + ' sin indicar)' : '') + '</span><span><i style="background:var(--steel)"></i>Preventivo pendiente: ' + conPm + '</span></div>';
+  // Barras por tipo
+  var tipos = iniAgrupar_(todas, 'tipo').sort(function(a, b){ return b.unidades.length - a.unidades.length; });
+  var max = Math.max.apply(null, tipos.map(function(t){ return t.unidades.length; }).concat([1]));
+  document.getElementById('ini-barras').innerHTML = tipos.map(function(t){
+    var f = t.unidades.filter(iniParado_).length, us = t.unidades.filter(function(u){ return u.estado === 'falla' && u.paro === 'uso'; }).length, ok = t.unidades.length - f - us;
+    return '<div>' + escapeHtml(t.nombre) + '</div><div class="ini-barra" title="' + ok + ' operando · ' + us + ' en uso con falla · ' + f + ' en paro"><span style="width:' + (ok * 100 / max) + '%;background:var(--ok)"></span><span style="width:' + (us * 100 / max) + '%;background:var(--amber)"></span><span style="width:' + (f * 100 / max) + '%;background:var(--danger)"></span></div><div style="text-align:right;color:var(--text-dim);">' + t.unidades.length + '</div>';
+  }).join('');
+  document.getElementById('ini-hoy').innerHTML = d.fallasHoy.length ? d.fallasHoy.map(function(f){ return '<div data-orden="' + escapeHtml(f.orden) + '"><b>' + escapeHtml(f.unidad) + '</b> · ' + escapeHtml(f.descripcion) + ' <span class="seg-sub">' + escapeHtml(f.orden) + '</span></div>'; }).join('') : '<div class="ini-vacio">📭<br>Sin fallas registradas hoy</div>';
+  // Bloques por área → huerta → equipos
+  document.getElementById('ini-bloques').innerHTML = d.areas.map(function(a){
+    var lista = vis.filter(function(u){ return u.area === a.clave; });
+    if(!lista.length) return '';
+    var total = todas.filter(function(u){ return u.area === a.clave; });
+    var e = iniEstadoGrupo_(total);
+    return '<div class="ini-bloque" id="ini-bloque-' + a.clave + '"><div class="ini-bloque-h"><h4>' + escapeHtml(a.nombre) + '</h4><span class="ini-cnt">' + total.length + ' equipos</span><span class="ini-chip ' + e.chip + '">' + e.txt + '</span></div>'
+      + iniAgrupar_(lista, 'huerta').map(function(h){
+        var eh = iniEstadoGrupo_(h.unidades);
+        return '<div class="ini-grupo-h"><h5>' + escapeHtml(h.nombre) + '</h5><span class="ini-cnt">' + h.unidades.length + '</span><span class="ini-chip ' + eh.chip + '">' + eh.txt + '</span></div><div class="ini-grid">'
+          + h.unidades.map(function(u){
+            var o = u.ordenes[0];
+            return '<div class="ini-eq ' + (u.estado === 'falla' ? (u.paro === 'uso' ? 'falla uso' : 'falla') : '') + '"' + (o ? ' data-orden="' + escapeHtml(o.orden) + '"' : '') + ' title="' + escapeHtml(u.tipo + (u.empresa ? ' · ' + u.empresa : '') + (o ? '\n' + u.ordenes.map(function(x){ return x.orden + ': ' + x.descripcion; }).join('\n') : '')) + '"><div class="nm">' + escapeHtml(u.unidad) + '</div>'
+              + '<div class="st"><span class="ini-dot" style="background:currentColor"></span>' + (u.estado === 'falla' ? iniParoTxt_(u) + ' · ' + escapeHtml(o.orden) + (o.atendida ? ' (en proceso)' : '') : 'Operando') + '</div>'
+              + (u.estado === 'falla' && iniPuedeParo_(u) ? '<select class="ini-paro" data-orden="' + escapeHtml(o.orden) + '" title="¿El equipo está parado por la falla?"><option value=""' + (!o.paro ? ' selected' : '') + '>¿Parado o en uso?</option><option value="total"' + (o.paro === 'total' ? ' selected' : '') + '>Paro total</option><option value="uso"' + (o.paro === 'uso' ? ' selected' : '') + '>En uso con falla</option></select>' : '')
+              + '<div class="tg">' + iniTags_(u) + '</div></div>';
+          }).join('') + '</div>';
+      }).join('') + '</div>';
+  }).join('') || '<div class="ini-vacio">Nada coincide con la búsqueda.</div>';
+}
+document.getElementById('pview-inicio').addEventListener('click', function(e){
+  if(e.target.closest('select')) return;
+  var o = e.target.closest('[data-orden]'); if(o){ iniAbrirOrden_(o.dataset.orden); return; }
+  var a = e.target.closest('.ini-area'); if(a){ var b = document.getElementById('ini-bloque-' + a.dataset.area); if(b) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  var kf = e.target.closest('.ini-kpi[data-filtro="falla"]'); if(kf){ INI_SOLO_FALLA = true; document.getElementById('ini-solo-falla').classList.add('active'); renderInicio_(); }
+});
 </script>
 </body>
 </html>

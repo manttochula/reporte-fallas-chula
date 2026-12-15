@@ -4413,3 +4413,9 @@ CREATE TABLE IF NOT EXISTS llantas_ordenes (
   creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_lo_unidad (codigo_unidad)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026 (Carlos): en Inicio, si el equipo con orden abierta está en paro total
+-- por la falla o sigue en uso con la falla. NULL = no se ha dicho.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'paro_equipo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN paro_equipo VARCHAR(10) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

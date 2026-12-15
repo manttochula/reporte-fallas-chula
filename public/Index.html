@@ -800,6 +800,14 @@
         <textarea id="f-desc" placeholder="Describe qué está pasando con la unidad..."></textarea>
       </div>
       <div class="field">
+        <label>¿El equipo está parado por la falla?</label>
+        <select id="f-paro">
+          <option value="">Sin indicar</option>
+          <option value="total">Paro total (no se puede usar)</option>
+          <option value="uso">En uso con la falla (sigue trabajando)</option>
+        </select>
+      </div>
+      <div class="field">
         <label>Foto o video de la falla <span class="req">*</span></label>
         <div class="media-actions" id="media-actions">
           <div class="media-btn" id="btn-take-photo">
@@ -3421,6 +3429,7 @@ function limpiarFormularioReporte_(){
   unitSelectWrap.classList.remove('selected');
   document.getElementById('f-huerta').value = '';
   document.getElementById('f-desc').value = '';
+  document.getElementById('f-paro').value = '';
   fotoDataUrl = null;
   fotoTipo = null;
   photoBox.classList.remove('has-photo');
@@ -3453,6 +3462,7 @@ document.getElementById('btn-submit').onclick = () => {
     unidadLabel: unidadSeleccionada.l,
     huerta: huerta,
     descripcion: desc,
+    paro: document.getElementById('f-paro').value,
     nombre: nombre,
     foto: fotoDataUrl,
     fotoTipo: fotoTipo,

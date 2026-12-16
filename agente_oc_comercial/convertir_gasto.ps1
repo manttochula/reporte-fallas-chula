@@ -24,7 +24,7 @@
   Aceptar y Guardar = F8 (lo dice el aviso del botón: "Guardar Documento <F8>").
   Uso (lo llama agente_oc_comercial.ps1): -Trabajo trabajo.json -Resultado resultado.json -Config agente_oc_config.json [-Forzar] [-Probar]
 #>
-param([string]$Trabajo, [string]$Resultado, [string]$Config = '', [switch]$Forzar, [switch]$Probar, [int]$MinutosLibre = 10, [string]$Log = '', [switch]$SoloFunciones)
+param([string]$Trabajo, [string]$Resultado, [string]$Config = '', [switch]$Forzar, [switch]$Probar, [int]$MinutosLibre = 10, [int]$SegundosLibreDatos = 20, [int]$EsperarDatos = 0, [string]$Log = '', [switch]$SoloFunciones)
 $ErrorActionPreference = 'Stop'
 $INV = [Globalization.CultureInfo]::InvariantCulture
 
@@ -114,17 +114,34 @@ public static class Cmx {
     }, IntPtr.Zero);
     return l;
   }
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
   public static bool Activar(IntPtr h) {
     if (IsIconic(h)) ShowWindow(h, 9);
     if (GetForegroundWindow() == h) return true;
     SetForegroundWindow(h);
     System.Threading.Thread.Sleep(150);
     if (GetForegroundWindow() == h) return true;
-    keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);   // Alt: permite traer la ventana al frente
-    SetForegroundWindow(h);
-    System.Threading.Thread.Sleep(250);
-    return GetForegroundWindow() == h;
+    // Dic-2026: VER 100158/100159 fallaban con "No pude traer al frente el documento": Windows
+    // no deja a otro programa robar el frente. Se reintenta pegándose a la cola de entrada del
+    // programa que está al frente y al de Comercial (AttachThreadInput), varias veces.
+    for (int i = 0; i < 4; i++) {
+      keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);   // Alt: permite traer la ventana al frente
+      IntPtr fg = GetForegroundWindow(); int p1, p2;
+      int tFg = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out p1);
+      int tH = GetWindowThreadProcessId(h, out p2); int yo = GetCurrentThreadId();
+      if (tFg != 0 && tFg != yo) AttachThreadInput(yo, tFg, true);
+      if (tH != yo) AttachThreadInput(yo, tH, true);
+      if (IsIconic(h)) ShowWindow(h, 9); else ShowWindow(h, 5);
+      BringWindowToTop(h); SetForegroundWindow(h);
+      if (tH != yo) AttachThreadInput(yo, tH, false);
+      if (tFg != 0 && tFg != yo) AttachThreadInput(yo, tFg, false);
+      System.Threading.Thread.Sleep(250 + 250 * i);
+      if (GetForegroundWindow() == h) return true;
+    }
+    return false;
   }
+  // Para el aviso: qué ventana quedó al frente (clase y título).
+  public static string AlFrente() { IntPtr f = GetForegroundWindow(); return f == IntPtr.Zero ? "(ninguna)" : Clase(f) + " '" + Titulo(f) + "'"; }
   [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
   [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(int tid, ref GUITHREADINFO i);
   // Qué control tiene el cursor en el programa (sin mandarle mensajes).
@@ -462,7 +479,7 @@ function Ir-Pestana([IntPtr]$doc, [string]$num, [string]$paso) {
   $es = if ($porNumero) { { param($t) $t -and (($t -replace '&', '').Trim() -match ('^' + $num + '\b')) } } else { { param($t) $t -and (($t -replace '&', '') -match ('(?i)' + [regex]::Escape($num))) } }
   $v = Pestana-Visible $doc
   if ($v -and (& $es $v.Text)) { return $v }
-  if (-not [Cmx]::Activar($doc)) { Falla $paso 'No pude traer al frente el documento.' }
+  if (-not [Cmx]::Activar($doc)) { Falla $paso ('No pude traer al frente el documento (al frente: ' + [Cmx]::AlFrente() + ').') }
   if ($porNumero) {
     [System.Windows.Forms.SendKeys]::SendWait('%' + $num)
     Start-Sleep -Milliseconds 700
@@ -729,7 +746,12 @@ function Poner-SegmentoPartidas([IntPtr]$doc, $g, [int]$procId, [string]$quien) 
     for ($y = 30; $y -lt [math]::Min($grid.Hgt - 4, 700); $y += 6) {
       if ($porPartida) { if (-not @($colas.Values | Where-Object { $_.Count -gt 0 }).Count) { break } }
       elseif ($pend.Count -eq 0 -and $vistos.Count -gt 0) { break }
-      if (-not [Cmx]::Activar($doc)) { throw 'No pude traer al frente el documento.' }
+      if (-not [Cmx]::Activar($doc)) {
+        # Un aviso de Comercial puede haber quedado abierto encima del documento: se intenta cerrar y se reintenta.
+        $fg = [Cmx]::GetForegroundWindow()
+        if ($fg -ne [IntPtr]::Zero -and [Cmx]::Pid($fg) -eq $procId -and $fg -ne $doc -and ([Cmx]::Clase($fg) -match '^(#32770|TMessageForm|TDlg)')) { Write-L ('Cierro (Esc) el aviso que quedó al frente: ' + [Cmx]::AlFrente()); [void][Cmx]::PostMessage($fg, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero); [void][Cmx]::PostMessage($fg, 0x0101, [IntPtr]0x1B, [IntPtr]::Zero); Start-Sleep -Milliseconds 600 }
+        if (-not [Cmx]::Activar($doc)) { throw ('No pude traer al frente el documento (al frente: ' + [Cmx]::AlFrente() + ').') }
+      }
       [Cmx]::DobleClicEn($grid.H, 40, $y)
       $mov = Esperar-Ventana $procId 'TDlgMovimientoI' '' 2
       if ($mov -eq [IntPtr]::Zero) { if ($vistos.Count -gt 0) { $sinNada++; if ($sinNada -ge 4) { break } }; continue }
@@ -1227,6 +1249,19 @@ if (Test-Path $journalPath) { try { (Get-Content $journalPath -Raw -Encoding UTF
 $motivoEspera = $null
 if ([Cmx]::SesionBloqueada()) { $motivoEspera = 'La sesión de Windows está bloqueada.' }
 elseif (-not $Forzar -and [Cmx]::SegundosLibre() -lt $MinutosLibre * 60) { $motivoEspera = 'La computadora está en uso; se convierte cuando lleve ' + $MinutosLibre + ' min sin usarse.' }
+# Dic-2026 (Carlos): los DATOS de la OC (segmento, referencia, elaboró) se ponen justo después de crearla:
+# no esperan los 10 min sin usar la PC, solo unos segundos sin mouse/teclado (si se mueve a medio paso, se reintenta).
+$motivoDatos = $null; $datosRevisado = $false
+if ([Cmx]::SesionBloqueada()) { $motivoDatos = 'La sesión de Windows está bloqueada.'; $datosRevisado = $true }
+function Revisar-LibreDatos {
+  if ($Forzar) { return $null }
+  $fin = (Get-Date).AddSeconds([Math]::Max(0, $EsperarDatos))
+  while ([Cmx]::SegundosLibre() -lt $SegundosLibreDatos) {
+    if ((Get-Date) -ge $fin) { return ('La computadora está en uso; los datos se ponen en cuanto lleve ' + $SegundosLibreDatos + ' s sin usarse.') }
+    Start-Sleep -Seconds 2
+  }
+  return $null
+}
 $script:CfgObj = $null
 $script:FilasPath = Join-Path (Split-Path -Parent $Trabajo) 'empresa_filas.json'
 if ($Config -and (Test-Path -LiteralPath $Config)) { $script:CfgObj = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json }
@@ -1236,7 +1271,9 @@ foreach ($g in $gastos) {
   $esDatos = ([string]$g.tipo) -eq 'datosOc'
   $script:EsDatosOc = $esDatos
   if ($journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = $(if ($esDatos) { 'Ya se habían puesto los datos en una vuelta anterior.' } else { 'Ya se había convertido en una vuelta anterior.' }) }; continue }
-  if ($motivoEspera) { $salida += @{ id = $g.id; esperar = $true; mensaje = $motivoEspera }; continue }
+  if ($esDatos -and -not $datosRevisado) { $motivoDatos = Revisar-LibreDatos; $datosRevisado = $true }
+  $motivoAhora = $(if ($esDatos) { $motivoDatos } else { $motivoEspera })
+  if ($motivoAhora) { $salida += @{ id = $g.id; esperar = $true; mensaje = $motivoAhora }; continue }
   if ($esDatos) {
     # Nov-2026: la PRIMERA vez se hace en modo prueba (probar_conversion_gasto.bat), con pregunta antes de Guardar.
     $marcaDatos = Join-Path (Split-Path -Parent $Trabajo) 'datos_oc_probada.txt'
@@ -1261,6 +1298,7 @@ foreach ($g in $gastos) {
         Write-L ('Error: ' + $e.Message)
       }
       $motivoEspera = $(if ($e -is [PasoError] -and $e.Esperar) { $e.Message } else { 'Se detuvo por un problema con otra OC; revisa Comercial.' })
+      $motivoDatos = $motivoEspera
     }
     continue
   }
@@ -1292,6 +1330,7 @@ foreach ($g in $gastos) {
     }
     # Después de un error no se sigue con las demás: que alguien revise Comercial primero.
     $motivoEspera = 'Se detuvo por un problema con otra OC; revisa Comercial.'
+    $motivoDatos = $motivoEspera
   }
 }
 # -InputObject conserva el arreglo aunque tenga 1 elemento (PowerShell 5.1 no tiene -AsArray).

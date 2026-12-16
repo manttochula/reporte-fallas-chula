@@ -29,7 +29,7 @@ param(
   [switch]$SoloFunciones      # pruebas: solo carga las funciones, no corre nada
 )
 
-$AGENTE_VERSION = '2026.12.12'
+$AGENTE_VERSION = '2026.12.17'
 $SEP = [string][char]172      # separador de Inserta_Documento (kTokenSeparadorSACICOM)
 $TIPO_COMPRAS = '2'
 $DOCTO_ORDEN_COMPRA = '17'
@@ -286,7 +286,8 @@ try {
   }
 
   # --- OC de gastos con factura → GASTOS EN PESOS (opera la pantalla de Comercial) ---
-  $gastos = @($trabajo.gastos | Where-Object { $_ })
+  function Procesar-Gastos($gastos, [int]$EsperarDatos = 0) {
+  $gastos = @($gastos | Where-Object { $_ })
   $probarGasto = ($env:AGENTE_GASTO_PROBAR -eq '1')
   # Automático solo cuando ya se probó y se prendió con activar_conversion_gasto.bat.
   if ($gastos.Count -and -not $probarGasto -and -not $Cfg.conversionGastoAuto) { $gastos = @() }
@@ -297,6 +298,7 @@ try {
     (ConvertTo-Json -InputObject @($gastos) -Depth 6) | Set-Content -Path $gTrabajo -Encoding UTF8
     $gArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $Dir 'convertir_gasto.ps1') + '"'), '-Trabajo', ('"' + $gTrabajo + '"'), '-Resultado', ('"' + $gResultado + '"'), '-Config', ('"' + $cfgPath + '"'), '-Log', ('"' + $LogFile + '"'))
     if ($probarGasto) { $gArgs += @('-Forzar', '-Probar') }
+    if ($EsperarDatos -gt 0) { $gArgs += @('-EsperarDatos', [string]$EsperarDatos) }
     try {
       $pg = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList $gArgs
       if (-not $pg.WaitForExit(15 * 60 * 1000)) { try { $pg.Kill() } catch { }; throw 'La conversión tardó más de 15 minutos; la detuve.' }
@@ -312,6 +314,8 @@ try {
       Write-Log ('Conversión a gasto: ERROR - ' + $_.Exception.Message)
     }
   }
+  }
+  Procesar-Gastos $trabajo.gastos
 
   $totalOcs = 0; foreach ($e in $empresas) { $totalOcs += @($e.ocs).Count }
   if ($totalOcs -eq 0) {
@@ -530,6 +534,18 @@ try {
   if ($resultados.Count) {
     $r = Invoke-Api 'agenteOcResultado' @($Token, $resultados)
     Write-Log ('Reportado: ' + $r.cargadas + ' cargadas, ' + $r.errores + ' con error.')
+    # Dic-2026 (Carlos): el segmento/referencia/elaboró se ponen JUSTO DESPUÉS de crear la OC
+    # (HojaComercial no deja ponerlos al crearla), sin esperar a la siguiente vuelta ni a 10 min sin usar la PC.
+    if ([int]$r.cargadas -gt 0) {
+      try {
+        $t2 = Invoke-Api 'agenteOcTrabajo' @($Token, @{ version = $AGENTE_VERSION; equipo = $env:COMPUTERNAME })
+        $datos = @($t2.gastos | Where-Object { $_ -and ([string]$_.tipo) -eq 'datosOc' })
+        if ($t2.success -and -not $t2.pausa -and $datos.Count) {
+          Write-Log ('Pongo los datos (segmento) de ' + $datos.Count + ' OC recién creada(s).')
+          Procesar-Gastos $datos 90
+        }
+      } catch { Write-Log ('Datos de las OC recién creadas: ERROR - ' + $_.Exception.Message) }
+    }
   }
 } catch {
   $msg = $_.Exception.Message

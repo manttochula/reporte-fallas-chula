@@ -1075,6 +1075,7 @@
   .seg-cmp-arbol .seg-cmp-n1 td:first-child{ font-weight:600; }
   .seg-cmp-arbol .seg-cmp-n2 td:first-child{ padding-left:26px; }
   .seg-cmp-arbol .seg-cmp-n3 td{ font-size:12.5px; } .seg-cmp-arbol .seg-cmp-n3 td:first-child{ padding-left:48px; }
+  .seg-cmp-arbol th.seg-cmp-gr{ text-align:center; border-bottom:1px solid var(--line); }
   .seg-cmp-fl{ display:inline-block; width:16px; color:var(--amber); }
   .seg-cmp-est{ font-size:10.5px; border-radius:5px; padding:1px 6px; margin-left:4px; } .seg-cmp-est.nuevo{ background:rgba(95,163,106,.18); color:var(--ok); } .seg-cmp-est.sale{ background:rgba(194,75,63,.18); color:#e0766b; }
   .seg-cmp-resumen .seg-tarjeta .s{ font-size:11.5px; color:var(--text-dim); margin-top:2px; }
@@ -23018,11 +23019,17 @@ function segCmpTablaGrupos_(titulo, grupos){
 }
 // Dic-2026 (Carlos): "Por empresa" desglosable: empresa → segmento → unidades.
 var SEG_CMP_ABIERTOS = {};
+var SEG_IVA_ = 0.16;
 function segCmpEmpresaKey_(f){ return f.empresa || f.polizaEmpresa || 'Sin empresa'; }
 function segCmpTablaEmpresa_(filas){
   const empresas = segCmpGrupos_(filas, segCmpEmpresaKey_);
   const tot = empresas.reduce(function(a, x){ a.nAct += x.nAct; a.nCot += x.nCot; a.act += x.act; a.cot += x.cot; return a; }, { nAct: 0, nCot: 0, act: 0, cot: 0 });
-  const celdas = function(x){ return '<td class="num">' + x.nAct + '</td><td class="num">' + x.nCot + '</td><td class="num">' + segMoney_(x.act) + '</td><td class="num">' + segMoney_(x.cot) + '</td><td class="num">' + segCmpDif_(x.cot - x.act) + '</td><td class="num">' + segCmpPctTxt_(segCmpPct_(x.act, x.cot)) + '</td>'; };
+  // Dic-2026: base (sin IVA) e IVA (16%) del actual y de la cotización.
+  const b = function(v){ return Math.round(v / (1 + SEG_IVA_) * 100) / 100; };
+  const celdas = function(x){ const ba = b(x.act), bc = b(x.cot); return '<td class="num">' + x.nAct + '</td><td class="num">' + x.nCot + '</td>'
+    + '<td class="num">' + segMoney_(ba) + '</td><td class="num seg-sub">' + segMoney_(x.act - ba) + '</td><td class="num">' + segMoney_(x.act) + '</td>'
+    + '<td class="num">' + segMoney_(bc) + '</td><td class="num seg-sub">' + segMoney_(x.cot - bc) + '</td><td class="num">' + segMoney_(x.cot) + '</td>'
+    + '<td class="num">' + segCmpDif_(bc - ba) + '</td><td class="num">' + segCmpDif_(x.cot - x.act) + '</td><td class="num">' + segCmpPctTxt_(segCmpPct_(x.act, x.cot)) + '</td>'; };
   const EST = { nuevo: ' <span class="seg-cmp-est nuevo">nuevo</span>', sale: ' <span class="seg-cmp-est sale">ya no viene</span>', sigue: '' };
   let h = '';
   empresas.forEach(function(e){
@@ -23043,8 +23050,9 @@ function segCmpTablaEmpresa_(filas){
         });
     });
   });
-  return '<div class="seg-cmp-nota" style="margin-bottom:4px;">Da clic en una empresa para ver sus segmentos, y en un segmento para ver sus unidades. <a href="#" id="seg-cmp-abrir-todo">Abrir todo</a> · <a href="#" id="seg-cmp-cerrar-todo">Cerrar todo</a></div>'
-    + '<div class="table-wrap"><table class="seg-cmp-tabla seg-cmp-arbol"><thead><tr><th>Empresa / segmento / unidad</th><th class="num">Vehíc. actual</th><th class="num">Vehíc. cotizados</th><th class="num">Actual (anual)</th><th class="num">Cotización</th><th class="num">Diferencia</th><th class="num">%</th></tr></thead><tbody>'
+  return '<div class="seg-cmp-nota" style="margin-bottom:4px;">Da clic en una empresa para ver sus segmentos, y en un segmento para ver sus unidades. Base = prima sin IVA (total ÷ 1.16). <a href="#" id="seg-cmp-abrir-todo">Abrir todo</a> · <a href="#" id="seg-cmp-cerrar-todo">Cerrar todo</a></div>'
+    + '<div class="table-wrap"><table class="seg-cmp-tabla seg-cmp-arbol"><thead><tr><th rowspan="2">Empresa / segmento / unidad</th><th class="num" rowspan="2">Vehíc. actual</th><th class="num" rowspan="2">Vehíc. cotizados</th><th class="num seg-cmp-gr" colspan="3">Actual (anual)</th><th class="num seg-cmp-gr" colspan="3">Cotización</th><th class="num seg-cmp-gr" colspan="2">Diferencia</th><th class="num" rowspan="2">%</th></tr>'
+    + '<tr><th class="num">Base</th><th class="num">IVA</th><th class="num">Total</th><th class="num">Base</th><th class="num">IVA</th><th class="num">Total</th><th class="num">Base</th><th class="num">Total</th></tr></thead><tbody>'
     + h + '<tr class="total"><td>Total</td>' + celdas(tot) + '</tr></tbody></table></div>';
 }
 document.addEventListener('click', function(e){
@@ -23182,7 +23190,9 @@ document.getElementById('seg-cmp-excel').addEventListener('click', function(){
   const filas = segCmpFilas_(), r = segCmpResumen_(filas);
   const EST = { sigue: 'Sigue', nuevo: 'Nuevo', sale: 'Ya no viene' };
   const det = filas.map(function(f){ const d = segCmpDifFila_(f); return { estado: EST[f.estado], unidad: f.codigoUnidad, desc: [f.descripcion, f.modelo].filter(Boolean).join(' '), serie: f.serie, empresa: f.empresa || f.polizaEmpresa, segmento: f.segmento, tipo: f.tipoUnidad,
-    poliza: f.numeroPoliza, inciso: f.inciso, pagado: f.primaActual, anual: f.primaActualAnual, nueva: f.primaNueva, dif: d, pct: f.estado === 'sigue' && f.primaActualAnual ? Math.round((f.primaNueva - f.primaActualAnual) / f.primaActualAnual * 1000) / 10 : null, equipo: f.equipoEspecial }; });
+    poliza: f.numeroPoliza, inciso: f.inciso, pagado: f.primaActual, anual: f.primaActualAnual, nueva: f.primaNueva,
+    anualB: f.primaActualAnual === null ? null : Math.round(f.primaActualAnual / (1 + SEG_IVA_) * 100) / 100, anualI: f.primaActualAnual === null ? null : Math.round((f.primaActualAnual - f.primaActualAnual / (1 + SEG_IVA_)) * 100) / 100,
+    nuevaB: f.primaNueva === null ? null : Math.round(f.primaNueva / (1 + SEG_IVA_) * 100) / 100, nuevaI: f.primaNueva === null ? null : Math.round((f.primaNueva - f.primaNueva / (1 + SEG_IVA_)) * 100) / 100, dif: d, pct: f.estado === 'sigue' && f.primaActualAnual ? Math.round((f.primaNueva - f.primaActualAnual) / f.primaActualAnual * 1000) / 10 : null, equipo: f.equipoEspecial }; });
   const colsG = [{ header: 'Grupo', key: 'k', width: 34 }, { header: 'Vehíc. actual', key: 'nAct', width: 12 }, { header: 'Vehíc. cotizados', key: 'nCot', width: 14 }, { header: 'Actual (anual)', key: 'act', width: 16 }, { header: 'Cotización', key: 'cot', width: 16 }, { header: 'Diferencia', key: 'dif', width: 16 }];
   const g = function(l){ return l.map(function(x){ return { k: x.k, nAct: x.nAct, nCot: x.nCot, act: Math.round(x.act * 100) / 100, cot: Math.round(x.cot * 100) / 100, dif: Math.round((x.cot - x.act) * 100) / 100 }; }); };
   descargarComoExcel_('Seguros - Comparativo ' + (c.cotizacion.aseguradora || '') + ' ' + c.cotizacion.folio,
@@ -23193,16 +23203,21 @@ document.getElementById('seg-cmp-excel').addEventListener('click', function(){
         { c: 'Vehículos nuevos (' + r.nue + ')', m: Math.round(r.nueMonto * 100) / 100 }, { c: 'Vehículos que ya no vienen (' + r.sal + ')', m: -Math.round(r.salMonto * 100) / 100 }, { c: 'Cotización', m: Math.round(r.nueva * 100) / 100 }] },
       { titulo: 'Por tipo de unidad', columnas: colsG, filas: g(segCmpGrupos_(filas, function(f){ return f.tipoUnidad || (f.codigoUnidad ? 'Sin tipo' : 'No está en Maquinaria'); })) },
       { titulo: 'Por empresa', columnas: colsG, filas: g(segCmpGrupos_(filas, function(f){ return f.empresa || f.polizaEmpresa || 'Sin empresa'; })) },
-      { titulo: 'Por empresa y segmento', columnas: [{ header: 'Empresa', key: 'e', width: 34 }, { header: 'Segmento', key: 'k', width: 12 }].concat(colsG.slice(1)), filas: (function(){
-        const out = [];
+      { titulo: 'Por empresa y segmento', columnas: [{ header: 'Empresa', key: 'e', width: 34 }, { header: 'Segmento', key: 'k', width: 12 }, colsG[1], colsG[2],
+          { header: 'Actual base', key: 'actB', width: 15 }, { header: 'Actual IVA', key: 'actI', width: 13 }, { header: 'Actual total', key: 'act', width: 15 },
+          { header: 'Cotización base', key: 'cotB', width: 15 }, { header: 'Cotización IVA', key: 'cotI', width: 13 }, { header: 'Cotización total', key: 'cot', width: 15 },
+          { header: 'Diferencia base', key: 'difB', width: 15 }, { header: 'Diferencia total', key: 'dif', width: 15 }], filas: (function(){
+        const out = [], r2 = function(v){ return Math.round(v * 100) / 100; }, bs = function(v){ return r2(v / (1 + SEG_IVA_)); };
         segCmpGrupos_(filas, segCmpEmpresaKey_).forEach(function(e){
-          g(segCmpGrupos_(filas.filter(function(f){ return segCmpEmpresaKey_(f) === e.k; }), function(f){ return f.segmento || 'Sin segmento'; })).forEach(function(x){ out.push(Object.assign({ e: e.k }, x)); });
+          segCmpGrupos_(filas.filter(function(f){ return segCmpEmpresaKey_(f) === e.k; }), function(f){ return f.segmento || 'Sin segmento'; }).forEach(function(x){
+            out.push({ e: e.k, k: x.k, nAct: x.nAct, nCot: x.nCot, actB: bs(x.act), actI: r2(x.act - bs(x.act)), act: r2(x.act), cotB: bs(x.cot), cotI: r2(x.cot - bs(x.cot)), cot: r2(x.cot), difB: r2(bs(x.cot) - bs(x.act)), dif: r2(x.cot - x.act) });
+          });
         });
         return out;
       })() },
       { titulo: 'Vehículo por vehículo', autoFiltro: true, columnas: [{ header: 'Estado', key: 'estado', width: 12 }, { header: 'Unidad', key: 'unidad', width: 14 }, { header: 'Descripción', key: 'desc', width: 40 }, { header: 'Serie', key: 'serie', width: 20 },
         { header: 'Empresa', key: 'empresa', width: 26 }, { header: 'Segmento', key: 'segmento', width: 10 }, { header: 'Tipo', key: 'tipo', width: 16 }, { header: 'Póliza actual', key: 'poliza', width: 12 }, { header: 'Inciso', key: 'inciso', width: 8 },
-        { header: 'Pagado', key: 'pagado', width: 14 }, { header: 'Actual (anual)', key: 'anual', width: 14 }, { header: 'Cotización', key: 'nueva', width: 14 }, { header: 'Diferencia', key: 'dif', width: 14 }, { header: '%', key: 'pct', width: 8 }, { header: 'Eq. especial', key: 'equipo', width: 14 }], filas: det },
+        { header: 'Pagado', key: 'pagado', width: 14 }, { header: 'Actual base', key: 'anualB', width: 13 }, { header: 'Actual IVA', key: 'anualI', width: 12 }, { header: 'Actual (anual)', key: 'anual', width: 14 }, { header: 'Cotización base', key: 'nuevaB', width: 14 }, { header: 'Cotización IVA', key: 'nuevaI', width: 13 }, { header: 'Cotización', key: 'nueva', width: 14 }, { header: 'Diferencia', key: 'dif', width: 14 }, { header: '%', key: 'pct', width: 8 }, { header: 'Eq. especial', key: 'equipo', width: 14 }], filas: det },
     ], 'seguros_comparativo_' + (c.cotizacion.folio || c.cotizacion.id));
 });
 

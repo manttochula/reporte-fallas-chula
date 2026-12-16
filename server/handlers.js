@@ -15239,7 +15239,13 @@ async function getComparativoSeguro(code, nombreUsuario, id) {
   // Prima anual de cada unidad actual (los endosos se pagaron por menos días: se anualizan)
   const actuales = unis.map((u) => {
     const p = polPorId.get(u.poliza_id);
-    const m = maqPorCod.get(u.codigo_unidad) || null;
+    let m = maqPorCod.get(u.codigo_unidad) || null;
+    // Dic-2026 (Carlos: salía "1003 APOYO MOTO VALES" en vez de "AF-035 PLANA LIMONES"):
+    // si la serie de la póliza es exactamente la de otra unidad de Maquinaria, manda la serie.
+    let ligadaA = '';
+    const sPol = normSerie_(u.serie_poliza);
+    const porSerie = sPol.length >= 8 ? maqPorSerie.get(sPol) : null;
+    if (porSerie && (!m || m.codigo_unidad !== porSerie.codigo_unidad)) { ligadaA = m ? (m.codigo_unidad + ' ' + (m.unidad || '')).trim() : ''; m = porSerie; }
     const delaPol = unis.filter((x) => x.poliza_id === u.poliza_id);
     let prima = u.prima === null ? null : Number(u.prima), estimada = false;
     if (prima === null && p.prima_total !== null && delaPol.every((x) => x.prima === null)) { prima = Number(p.prima_total) / delaPol.length; estimada = true; }
@@ -15248,7 +15254,7 @@ async function getComparativoSeguro(code, nombreUsuario, id) {
     const dias = diasEntre_(desde, p.fin);
     const prorrateada = prima !== null && dias > 0 && dias < diasPol - 10;
     const anual = prima === null ? null : (prorrateada ? Math.round(prima * diasPol / dias * 100) / 100 : prima);
-    return { u, p, m, serie: normSerie_(u.serie_poliza) || normSerie_(m && m.serie), prima, anual, prorrateada, estimada, desde };
+    return { u, p, m, ligadaA, serie: normSerie_(u.serie_poliza) || normSerie_(m && m.serie), prima, anual, prorrateada, estimada, desde };
   });
   const usados = new Set();
   const filas = [];
@@ -15262,7 +15268,7 @@ async function getComparativoSeguro(code, nombreUsuario, id) {
     const m = a && a.m ? a.m : (maqPorSerie.get(s) || porUltimos8(s));
     filas.push(Object.assign(datosMaq(m), {
       estado: a ? 'sigue' : 'nuevo', serie: v.serie, descripcion: v.descripcion, modelo: v.modelo, uso: v.uso,
-      polizaId: a ? a.p.id : null, numeroPoliza: a ? a.p.numero_poliza : '', polizaEmpresa: a ? (a.p.empresa || '').split(',')[0].trim() : '', inciso: a ? (a.u.inciso || '') : '',
+      polizaId: a ? a.p.id : null, numeroPoliza: a ? a.p.numero_poliza : '', polizaEmpresa: a ? (a.p.empresa || '').split(',')[0].trim() : '', inciso: a ? (a.u.inciso || '') : '', ligadaA: a ? a.ligadaA : '',
       primaActual: a ? a.prima : null, primaActualAnual: a ? a.anual : null, prorrateada: !!(a && a.prorrateada), estimada: !!(a && a.estimada), altaActual: a && a.prorrateada ? a.desde : null,
       primaNueva: v.primaTotal, netaNueva: v.primaNeta, equipoEspecial: v.equipoEspecial, valor: v.valor, nivel: v.nivel, numeroCot: v.numero,
     }));
@@ -15271,7 +15277,7 @@ async function getComparativoSeguro(code, nombreUsuario, id) {
     if (usados.has(i)) return;
     filas.push(Object.assign(datosMaq(a.m), {
       estado: 'sale', serie: a.serie, descripcion: a.u.descripcion_poliza || (a.m ? a.m.unidad : ''), modelo: '', uso: '',
-      polizaId: a.p.id, numeroPoliza: a.p.numero_poliza, polizaEmpresa: (a.p.empresa || '').split(',')[0].trim(), inciso: a.u.inciso || '',
+      polizaId: a.p.id, numeroPoliza: a.p.numero_poliza, polizaEmpresa: (a.p.empresa || '').split(',')[0].trim(), inciso: a.u.inciso || '', ligadaA: a.ligadaA,
       primaActual: a.prima, primaActualAnual: a.anual, prorrateada: a.prorrateada, estimada: a.estimada, altaActual: a.prorrateada ? a.desde : null,
       primaNueva: null, netaNueva: null, equipoEspecial: null, valor: '', nivel: null, numeroCot: null,
     }));

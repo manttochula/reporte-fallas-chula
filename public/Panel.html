@@ -23039,7 +23039,7 @@ function segCmpTablaEmpresa_(filas){
         .forEach(function(f){
           const u = { nAct: f.estado !== 'nuevo' ? 1 : 0, nCot: f.estado !== 'sale' ? 1 : 0, act: f.estado !== 'nuevo' ? (f.primaActualAnual || 0) : 0, cot: f.estado !== 'sale' ? (f.primaNueva || 0) : 0 };
           const nom = [f.codigoUnidad, f.unidad || [f.descripcion, f.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || f.serie || '—';
-          h += '<tr class="seg-cmp-n3"><td>' + escapeHtml(nom) + EST[f.estado || 'sigue'] + (f.numeroPoliza ? '<div class="seg-sub">Póliza ' + escapeHtml(f.numeroPoliza) + (f.inciso ? ' · inciso ' + escapeHtml(f.inciso) : '') + (f.serie ? ' · serie ' + escapeHtml(f.serie) : '') + '</div>' : '') + '</td>' + celdas(u) + '</tr>';
+          h += '<tr class="seg-cmp-n3"><td>' + escapeHtml(nom) + EST[f.estado || 'sigue'] + (f.numeroPoliza ? '<div class="seg-sub">Póliza ' + escapeHtml(f.numeroPoliza) + (f.inciso ? ' · inciso ' + escapeHtml(f.inciso) : '') + (f.serie ? ' · serie ' + escapeHtml(f.serie) : '') + '</div>' : '') + (f.ligadaA ? '<div class="seg-sub" style="color:var(--amber);">⚠ En la póliza está ligada a ' + escapeHtml(f.ligadaA) + '; se tomó la unidad de su serie.</div>' : '') + '</td>' + celdas(u) + '</tr>';
         });
     });
   });
@@ -23102,6 +23102,8 @@ function segCmpRender_(){
     + '</tbody></table></div>';
   if(r.prorrateadas) h += '<div class="seg-cmp-nota">* ' + r.prorrateadas + ' vehículo(s) se dieron de alta a medio año (endoso) y se pagaron por menos días. Para comparar parejo se anualiza su prima: "Actual (anual)". Lo que de verdad se pagó este año: ' + segMoney_(r.pagado) + '.</div>';
   if(r.sinPrima) h += '<div class="seg-cmp-nota" style="color:var(--amber);">' + r.sinPrima + ' vehículo(s) actuales no tienen prima registrada: cuentan como $0. Captúrala en la póliza (o impórtala del PDF).</div>';
+  const malLigadas = filas.filter(function(f){ return f.ligadaA; });
+  if(malLigadas.length) h += '<div class="seg-cmp-nota" style="color:var(--amber);">⚠ ' + malLigadas.length + ' vehículo(s) están ligados en su póliza a otra unidad que la de su serie (' + malLigadas.slice(0, 3).map(function(f){ return escapeHtml(f.ligadaA + ' → ' + f.codigoUnidad + ' ' + f.unidad); }).join('; ') + (malLigadas.length > 3 ? '…' : '') + '). Aquí se usó la unidad de la serie; corrige la liga en la póliza (Seguros → Pólizas → editar).</div>';
   if(r.estimadas) h += '<div class="seg-cmp-nota">' + r.estimadas + ' vehículo(s) sin prima propia: se repartió la prima total de su póliza entre sus vehículos.</div>';
   h += '<div class="seg-cmp-sec">Por tipo de unidad</div>' + segCmpTablaGrupos_('Tipo de unidad', segCmpGrupos_(filas, function(f){ return f.tipoUnidad || (f.codigoUnidad ? 'Sin tipo' : 'No está en Maquinaria'); }));
   h += '<div class="seg-cmp-sec">Por empresa</div>' + segCmpTablaEmpresa_(filas);

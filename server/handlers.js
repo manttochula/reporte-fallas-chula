@@ -13490,7 +13490,7 @@ async function estadoComercialSolicitudes_() {
   const res = {};
   const poner = (id, e) => { const a = res[id]; if (!a || e.orden > a.orden) res[id] = e; };
   const [gastos] = await pool.query(
-    `SELECT DISTINCT sr.solicitud_id AS sid, o.id, o.serie, o.folio, o.estado, o.gasto_estado, o.gasto_mensaje, o.factura_serie, o.factura_folio
+    `SELECT DISTINCT sr.solicitud_id AS sid, o.id, o.serie, o.folio, o.estado, o.gasto_estado, o.gasto_mensaje, o.gasto_paso, o.gasto_oc_serie, o.gasto_oc_folio, o.factura_serie, o.factura_folio
        FROM ordenes_compra o JOIN ordenes_compra_items i ON i.oc_id = o.id
        JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id
        JOIN solicitud_cotizacion_respuestas sr ON sr.id = ri.respuesta_id
@@ -13498,20 +13498,35 @@ async function estadoComercialSolicitudes_() {
   for (const g of gastos) {
     const fac = ((g.factura_serie || '') + ' ' + (g.factura_folio || '')).trim();
     if (g.gasto_estado === 'convertido') poner(g.sid, { orden: 6, estado: 'convertido', texto: (/COMPRA EN PESOS/.test(g.gasto_mensaje || '') ? 'Compra ' : 'Gasto ') + (fac || 'convertido'), detalle: g.gasto_mensaje || '' });
-    else if (g.gasto_estado === 'error') poner(g.sid, { orden: 5, estado: 'error', texto: 'Error al convertir', detalle: g.gasto_mensaje || '' });
+    else if (g.gasto_estado === 'error') poner(g.sid, { orden: 5, estado: 'error', texto: 'Error al convertir', detalle: (g.gasto_paso ? 'Paso "' + g.gasto_paso + '": ' : '') + (g.gasto_mensaje || ''),
+      gasto: { ocId: g.id, ocSerie: g.gasto_oc_serie || '', ocFolio: g.gasto_oc_folio ? Number(g.gasto_oc_folio) : null } });
     else if (g.gasto_estado === 'pendiente') poner(g.sid, { orden: 4, estado: 'por_convertir', texto: 'Por convertir en Comercial', detalle: (fac ? 'Factura ' + fac + '. ' : '') + (g.gasto_mensaje || '') });
     else if (g.estado === 'facturada') poner(g.sid, { orden: 3.5, estado: 'facturada', texto: 'Factura recibida', detalle: fac ? 'Factura ' + fac : '' });
   }
   const [exps] = await pool.query(
-    `SELECT sr.solicitud_id AS sid, x.serie, x.folio, x.agente_estado, MAX(x.agente_mensaje) AS mensaje
+    `SELECT sr.solicitud_id AS sid, x.empresa_id, x.serie, x.folio, x.agente_estado, MAX(x.agente_mensaje) AS mensaje, MAX(x.datos_estado) AS datos_estado, MAX(x.datos_mensaje) AS datos_mensaje
        FROM oc_exportaciones x JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = x.respuesta_item_id
        JOIN solicitud_cotizacion_respuestas sr ON sr.id = ri.respuesta_id
-      WHERE x.tipo = 'oc' GROUP BY sr.solicitud_id, x.serie, x.folio, x.agente_estado`);
+      WHERE x.tipo = 'oc' GROUP BY sr.solicitud_id, x.empresa_id, x.serie, x.folio, x.agente_estado`);
+  // Dic-2026 (Carlos): los avisos del agente (error al cargar, referencia/activo/elaboró y
+  // segmento) también se ven en la misma solicitud, con su botón para reintentar.
+  const ocsPorSol = {};
+  for (const x of exps) {
+    (ocsPorSol[x.sid] = ocsPorSol[x.sid] || []).push({ empresaId: x.empresa_id, serie: x.serie, folio: Number(x.folio), agente: x.agente_estado || 'cargada',
+      agenteMensaje: x.mensaje || '', datosEstado: x.datos_estado || '', datosMensaje: x.datos_mensaje || '' });
+  }
   for (const x of exps) {
     const oc = ((x.serie || '') + ' ' + (x.folio || '')).trim();
     if (x.agente_estado === 'cargada' || x.agente_estado === null) poner(x.sid, { orden: 3, estado: 'cargada', texto: 'OC ' + oc + ' en Comercial', detalle: '' });
     else if (x.agente_estado === 'error') poner(x.sid, { orden: 2, estado: 'error', texto: 'Error al cargar OC', detalle: x.mensaje || '' });
     else poner(x.sid, { orden: 1, estado: 'en_cola', texto: 'OC ' + oc + ' en cola', detalle: '' });
+  }
+  for (const sid of Object.keys(res)) {
+    const ocs = ocsPorSol[sid] || [];
+    res[sid].ocs = ocs;
+    const g = res[sid].gasto;
+    // Para reintentar la conversión sin preguntar: la OC de Comercial que ya tenía, o la única cargada.
+    if (g && !g.ocFolio) { const c = ocs.filter((o) => o.agente === 'cargada'); if (c.length === 1) { g.ocSerie = c[0].serie; g.ocFolio = c[0].folio; } }
   }
   return res;
 }

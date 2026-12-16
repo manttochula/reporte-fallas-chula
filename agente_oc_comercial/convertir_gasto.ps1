@@ -1270,7 +1270,9 @@ foreach ($g in $gastos) {
   $clave = [string]$g.id + '|' + $g.ocSerie + '|' + $g.ocFolio
   $esDatos = ([string]$g.tipo) -eq 'datosOc'
   $script:EsDatosOc = $esDatos
-  if ($journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = $(if ($esDatos) { 'Ya se habían puesto los datos en una vuelta anterior.' } else { 'Ya se había convertido en una vuelta anterior.' }) }; continue }
+  # Dic-2026: los DATOS no se saltan por el registro local: si el sistema los vuelve a pedir es porque
+  # dieron "Reintentar datos" (OCG 1370 contestaba "ya se habían puesto" sin abrir Comercial). Repetirlos no hace daño.
+  if (-not $esDatos -and $journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = 'Ya se había convertido en una vuelta anterior.' }; continue }
   if ($esDatos -and -not $datosRevisado) { $motivoDatos = Revisar-LibreDatos; $datosRevisado = $true }
   $motivoAhora = $(if ($esDatos) { $motivoDatos } else { $motivoEspera })
   if ($motivoAhora) { $salida += @{ id = $g.id; esperar = $true; mensaje = $motivoAhora }; continue }

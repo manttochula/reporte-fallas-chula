@@ -3139,7 +3139,7 @@
         <input type="hidden" id="oed-f-orden">
         <div class="maq-field-row">
           <div class="maq-field"><label>Huerta / ubicación *</label><select id="oed-f-huerta"></select></div>
-          <div class="maq-field"><label>Unidad</label><input type="text" id="oed-f-unidad" disabled></div>
+          <div class="maq-field"><label>Unidad</label><div class="unit-select" id="oed-unit-select"><input type="text" id="oed-f-unidad" placeholder="Escribe para buscar la unidad..." autocomplete="off"><div class="unit-dropdown" id="oed-unit-dropdown"></div></div></div>
         </div>
         <div class="maq-field"><label>Descripción *</label><textarea id="oed-f-descripcion" rows="3"></textarea></div>
         <div class="maq-field"><label>¿El equipo está parado por la falla?</label><select id="oed-f-paro"><option value="">Sin indicar</option><option value="total">Paro total</option><option value="uso">En uso con la falla</option></select></div>
@@ -14846,6 +14846,11 @@ function abrirModalEditarOrdenConDatosFrescos_(orden){
   document.getElementById('oed-f-orden').value = orden;
   document.getElementById('oed-f-huerta').value = r.Huerta || '';
   document.getElementById('oed-f-unidad').value = r.Unidad || r.CodigoUnidad || '';
+  // Dic-2026: la unidad (activo) se puede cambiar; se elige de la lista del Catálogo.
+  if(ALL_MAQUINARIA.length === 0){ cargarMaquinaria(); }
+  oedUnidadSeleccionada = r.CodigoUnidad ? { v: r.CodigoUnidad, l: r.Unidad || r.CodigoUnidad } : null;
+  document.getElementById('oed-unit-select').classList.toggle('selected', !!oedUnidadSeleccionada);
+  document.getElementById('oed-unit-dropdown').classList.remove('open');
   document.getElementById('oed-f-descripcion').value = r.Descripcion || '';
   document.getElementById('oed-f-paro').value = r.ParoEquipo || '';
   document.getElementById('oed-f-nombre').value = r.Nombre || '';
@@ -14973,6 +14978,51 @@ oedModalOverlay.addEventListener('click', function(e){
   if(e.target === oedModalOverlay) cerrarModalEditarOrden();
 });
 
+// --- Unidad en "Editar orden" (dic-2026): buscador igual al de Nueva orden ---
+let oedUnidadSeleccionada = null;
+function renderOedUnitOptions_(filterText){
+  const dropdown = document.getElementById('oed-unit-dropdown');
+  const q = (filterText || '').trim().toUpperCase();
+  const opciones = ALL_MAQUINARIA.filter(function(r){ return !r.BajaFecha; }).map(function(r){
+    return { v: r.CodigoUnidad, l: (r.Unidad || r.CodigoUnidad || '').toString() };
+  }).filter(function(u){ return u.v && u.l; });
+  const matches = (q === '' ? opciones.slice(0, 40) : opciones.filter(function(u){ return u.l.toUpperCase().includes(q); }).slice(0, 40));
+  if(matches.length === 0){
+    dropdown.innerHTML = '<div class="unit-empty">' + (ALL_MAQUINARIA.length === 0 ? 'Cargando catálogo de unidades…' : 'Sin resultados') + '</div>';
+    return;
+  }
+  dropdown.innerHTML = matches.map(function(u){
+    return '<div class="unit-option" data-v="' + escapeHtml(u.v) + '" data-l="' + escapeHtml(u.l) + '">' + escapeHtml(u.l) + '</div>';
+  }).join('');
+  dropdown.querySelectorAll('.unit-option').forEach(function(opt){
+    opt.onclick = function(){
+      oedUnidadSeleccionada = { v: opt.dataset.v, l: opt.dataset.l };
+      document.getElementById('oed-f-unidad').value = opt.dataset.l;
+      document.getElementById('oed-unit-select').classList.add('selected');
+      dropdown.classList.remove('open');
+      const chk = document.getElementById('oed-f-terceros');
+      if(!chk.checked && puedeCapturarPestana('ordenes_terceros')){
+        chk.disabled = !unidadAdmiteTerceros_(oedUnidadSeleccionada.v);
+        document.getElementById('oed-f-terceros-hint').style.display = chk.disabled ? '' : 'none';
+      }
+    };
+  });
+}
+(function(){
+  const inp = document.getElementById('oed-f-unidad');
+  inp.addEventListener('focus', function(){ document.getElementById('oed-unit-dropdown').classList.add('open'); renderOedUnitOptions_(oedUnidadSeleccionada ? '' : inp.value); });
+  inp.addEventListener('input', function(){
+    oedUnidadSeleccionada = null;
+    document.getElementById('oed-unit-select').classList.remove('selected');
+    document.getElementById('oed-unit-dropdown').classList.add('open');
+    renderOedUnitOptions_(inp.value);
+  });
+  document.addEventListener('click', function(e){
+    const wrap = document.getElementById('oed-unit-select');
+    if(wrap && !wrap.contains(e.target)) document.getElementById('oed-unit-dropdown').classList.remove('open');
+  });
+})();
+
 document.getElementById('oed-btn-save').addEventListener('click', function(){
   const orden = document.getElementById('oed-f-orden').value;
   const huerta = document.getElementById('oed-f-huerta').value;
@@ -15007,6 +15057,11 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
     statusEl.className = 'maq-modal-status show err';
     return;
   }
+  if(!oedUnidadSeleccionada){
+    statusEl.textContent = 'Elige la unidad de la lista.';
+    statusEl.className = 'maq-modal-status show err';
+    return;
+  }
   if(diasAtencion !== '' && (!/^\d+$/.test(diasAtencion))){
     statusEl.textContent = 'Los días de atención deben ser un número entero de 0 o más.';
     statusEl.className = 'maq-modal-status show err';
@@ -15037,6 +15092,7 @@ document.getElementById('oed-btn-save').addEventListener('click', function(){
     trabajoRealizado: trabajoRealizado,
     nota: nota,
     paro: document.getElementById('oed-f-paro').value,
+    codigoUnidad: oedUnidadSeleccionada.v,
   };
 
   btn.disabled = true;
@@ -18997,6 +19053,7 @@ function cargarMaquinaria(){
     .withSuccessHandler(function(records){
       MAQUINARIA_CARGADA = true;
       ALL_MAQUINARIA = records || [];
+      try { const dd = document.getElementById('oed-unit-dropdown'); if(dd && dd.classList.contains('open')) renderOedUnitOptions_(oedUnidadSeleccionada ? '' : document.getElementById('oed-f-unidad').value); } catch(e){}
       poblarFiltrosMaquinaria();
       poblarMultiselModelos();
       poblarMultiselTiposCatalogo();

@@ -29,7 +29,7 @@ param(
   [switch]$SoloFunciones      # pruebas: solo carga las funciones, no corre nada
 )
 
-$AGENTE_VERSION = '2026.12.17'
+$AGENTE_VERSION = '2026.12.19'
 $SEP = [string][char]172      # separador de Inserta_Documento (kTokenSeparadorSACICOM)
 $TIPO_COMPRAS = '2'
 $DOCTO_ORDEN_COMPRA = '17'
@@ -315,7 +315,7 @@ try {
     }
   }
   }
-  Procesar-Gastos $trabajo.gastos
+  Procesar-Gastos $trabajo.gastos 120
 
   $totalOcs = 0; foreach ($e in $empresas) { $totalOcs += @($e.ocs).Count }
   if ($totalOcs -eq 0) {
@@ -542,7 +542,7 @@ try {
         $datos = @($t2.gastos | Where-Object { $_ -and ([string]$_.tipo) -eq 'datosOc' })
         if ($t2.success -and -not $t2.pausa -and $datos.Count) {
           Write-Log ('Pongo los datos (segmento) de ' + $datos.Count + ' OC recién creada(s).')
-          Procesar-Gastos $datos 90
+          Procesar-Gastos $datos 120
         }
       } catch { Write-Log ('Datos de las OC recién creadas: ERROR - ' + $_.Exception.Message) }
     }

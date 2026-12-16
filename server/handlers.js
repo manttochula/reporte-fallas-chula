@@ -2223,7 +2223,19 @@ async function editarOrden(code, nombreUsuario, orden, data) {
     if (!descripcion) return { success: false, error: 'Escribe la descripción.' };
     if (!nombre) return { success: false, error: 'Escribe quién reportó.' };
     if (!fecha) return { success: false, error: 'Selecciona la fecha del reporte.' };
-    if (esTerceros && !(await equipoAdmiteTerceros_(anterior.codigo_unidad))) {
+    // Dic-2026 (Carlos): desde aquí también se puede cambiar la unidad (activo) de la orden.
+    let codigoUnidadNuevo = anterior.codigo_unidad;
+    let unidadNueva = anterior.unidad;
+    const codigoPedido = (data.codigoUnidad || '').toString().trim();
+    if (codigoPedido && codigoPedido !== String(anterior.codigo_unidad || '').trim()) {
+      const [mq] = await pool.query('SELECT codigo_unidad, unidad FROM maquinaria WHERE codigo_unidad = ? AND baja_fecha IS NULL', [codigoPedido]);
+      if (!mq.length) return { success: false, error: 'No encontré esa unidad en el Catálogo (o está dada de baja).' };
+      const [prev] = await pool.query('SELECT orden FROM mantenimiento_ordenes WHERE orden = ? UNION SELECT orden FROM llantas_ordenes WHERE orden = ?', [orden, orden]);
+      if (prev.length) return { success: false, error: 'Esta orden la generó el preventivo/llantas de ' + (anterior.unidad || anterior.codigo_unidad) + '; no se le puede cambiar la unidad. Elimínala y crea una nueva para el equipo correcto.' };
+      codigoUnidadNuevo = mq[0].codigo_unidad;
+      unidadNueva = mq[0].unidad || mq[0].codigo_unidad;
+    }
+    if (esTerceros && !(await equipoAdmiteTerceros_(codigoUnidadNuevo))) {
       return { success: false, error: 'Este equipo no está habilitado en el Catálogo para "Reparaciones con terceros".' };
     }
 
@@ -2252,6 +2264,7 @@ async function editarOrden(code, nombreUsuario, orden, data) {
        WHERE orden = ?`,
       [huerta, descripcion, nombre, fecha, fechaAtencion, fechaSalida, refaccionamiento, atendioPor, trabajoRealizado, vistoBueno, diasAtencion, esSoldadura, esAutomotriz, esLlantas, esTerceros, esAgencia, enProcesoSinFecha, modificadoPor, orden]
     );
+    if (codigoUnidadNuevo !== anterior.codigo_unidad) await pool.query('UPDATE reportes SET codigo_unidad = ?, unidad = ? WHERE orden = ?', [codigoUnidadNuevo, unidadNueva, orden]);
     if (esAgencia && !Number(anterior.es_agencia || 0)) await agregarConceptosAgencia_(orden, modificadoPor);
     const paroNuevo = Object.prototype.hasOwnProperty.call(data, 'paro') ? normParo_(data.paro) : (anterior.paro_equipo || null);
     if (paroNuevo !== (anterior.paro_equipo || null)) await pool.query('UPDATE reportes SET paro_equipo = ? WHERE orden = ?', [paroNuevo, orden]);
@@ -2265,6 +2278,7 @@ async function editarOrden(code, nombreUsuario, orden, data) {
     // Bitácora: qué campos cambiaron de verdad, más la nota libre si el
     // usuario escribió una.
     const cambios = [];
+    if (codigoUnidadNuevo !== anterior.codigo_unidad) cambios.push('unidad: "' + (anterior.unidad || anterior.codigo_unidad || '') + '" → "' + unidadNueva + '"');
     if ((anterior.huerta || '') !== huerta) cambios.push('huerta: "' + (anterior.huerta || '') + '" → "' + huerta + '"');
     if ((anterior.descripcion || '') !== descripcion) cambios.push('descripción');
     if ((anterior.nombre || '') !== nombre) cambios.push('nombre: "' + (anterior.nombre || '') + '" → "' + nombre + '"');

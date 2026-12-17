@@ -5380,10 +5380,29 @@ async function notaFacturaSeguro_(f) {
   const conPrima = unis.filter((u) => Number(u.prima) > 0);
   const pesos = unis.map((u) => (conPrima.length ? Math.max(0, Number(u.prima) || 0) : 1));
   const montos = unis.length ? facComb.repartir_(Number(f.subtotal) || 0, pesos) : [];
+  // Dic-2026 (Carlos, factura DA 149286083): un vehículo con segmento pero SIN huerta no debe
+  // salir en otro recuadro del mismo segmento: toma la huerta que más tiene ese segmento en la
+  // factura; si no, la más común de ese segmento en Maquinaria (misma empresa); si no, la de la cuenta.
+  const huertaDeSeg = {};
+  const porSeg = {};
+  unis.forEach((u, i) => {
+    const seg = (u.segmento || '').trim(), h = (u.huerta_contable || '').trim();
+    if (seg && h) { porSeg[seg] = porSeg[seg] || {}; porSeg[seg][h] = (porSeg[seg][h] || 0) + (montos[i] || 0) + 0.001; }
+  });
+  Object.keys(porSeg).forEach((seg) => { huertaDeSeg[seg] = Object.keys(porSeg[seg]).sort((a, b) => porSeg[seg][b] - porSeg[seg][a])[0]; });
+  const faltaHuerta = Array.from(new Set(unis.filter((u) => (u.segmento || '').trim() && !(u.huerta_contable || '').trim() && !huertaDeSeg[(u.segmento || '').trim()]).map((u) => u.segmento.trim())));
+  if (faltaHuerta.length && f.empresaId) {
+    const [hm] = await pool.query(
+      `SELECT TRIM(segmento) AS seg, TRIM(huerta_contable) AS h, COUNT(*) AS n FROM maquinaria
+        WHERE empresa_id = ? AND TRIM(segmento) IN (?) AND huerta_contable IS NOT NULL AND TRIM(huerta_contable) <> ''
+        GROUP BY TRIM(segmento), TRIM(huerta_contable) ORDER BY n DESC`, [f.empresaId, faltaHuerta]);
+    hm.forEach((x) => { if (!huertaDeSeg[x.seg]) huertaDeSeg[x.seg] = x.h; });
+  }
   const grupos = new Map();
   unis.forEach((u, i) => {
     if (!montos[i]) return;
-    const huerta = (u.huerta_contable || '').trim() || cta.huerta, segmento = (u.segmento || '').trim() || cta.segmento;
+    const segmento = (u.segmento || '').trim() || cta.segmento;
+    const huerta = (u.huerta_contable || '').trim() || huertaDeSeg[(u.segmento || '').trim()] || cta.huerta;
     const k = huerta + '|' + segmento;
     if (!grupos.has(k)) grupos.set(k, { huerta, segmento, importe: 0, unidades: [] });
     const g = grupos.get(k); g.importe = Math.round((g.importe + montos[i]) * 100) / 100; g.unidades.push(u.codigo_unidad);

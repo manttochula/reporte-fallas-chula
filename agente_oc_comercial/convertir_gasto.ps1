@@ -1256,11 +1256,21 @@ if ([Cmx]::SesionBloqueada()) { $motivoDatos = 'La sesión de Windows está bloq
 function Revisar-LibreDatos {
   if ($Forzar) { return $null }
   $fin = (Get-Date).AddSeconds([Math]::Max(0, $EsperarDatos))
-  while ([Cmx]::SegundosLibre() -lt $SegundosLibreDatos) {
-    if ((Get-Date) -ge $fin) { return ('La computadora está en uso; los datos se ponen en cuanto lleve ' + $SegundosLibreDatos + ' s sin usarse.') }
+  # Dic-2026: si no se libera, el aviso dice lo más que llegó sin usarse, si se movió el mouse
+  # y qué ventana estaba al frente (para saber si algo "mueve" la PC aunque nadie la use).
+  $maxLibre = 0; $p0 = New-Object Cmx+POINT; [void][Cmx]::GetCursorPos([ref]$p0); $movio = $false
+  while ($true) {
+    $libre = [Cmx]::SegundosLibre()
+    if ($libre -gt $maxLibre) { $maxLibre = $libre }
+    if ($libre -ge $SegundosLibreDatos) { return $null }
+    $p = New-Object Cmx+POINT; [void][Cmx]::GetCursorPos([ref]$p); if ($p.X -ne $p0.X -or $p.Y -ne $p0.Y) { $movio = $true }
+    if ((Get-Date) -ge $fin) {
+      return ('La computadora está en uso; los datos se ponen en cuanto lleve ' + $SegundosLibreDatos + ' s sin usarse. (Revisado ' + (Get-Date -Format 'HH:mm') +
+        $(if ($EsperarDatos -gt 0) { ': en ' + $EsperarDatos + ' s lo más que llevó sin usarse fue ' + $maxLibre + ' s; ' + $(if ($movio) { 'se movió el mouse' } else { 'el mouse no se movió (algo más la está usando: teclado u otro programa)' }) } else { '' }) +
+        '; al frente: ' + [Cmx]::AlFrente() + ')')
+    }
     Start-Sleep -Seconds 2
   }
-  return $null
 }
 $script:CfgObj = $null
 $script:FilasPath = Join-Path (Split-Path -Parent $Trabajo) 'empresa_filas.json'

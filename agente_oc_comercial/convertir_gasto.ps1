@@ -648,7 +648,7 @@ function Completar-DatosOc($g, [int]$procId) {
   $paso = 'Datos de la OC'
   $gDatos = [pscustomobject]@{ referencia = [string]$g.referencia; observaciones = [string]$g.observaciones; elaboro = [string]$g.elaboro; formaPago = [string]$g.formaPago; poliza = '' }
   $resumen = ''
-  $resSeg = Poner-SegmentoPartidas $doc $g $procId ('OC ' + $g.ocSerie + ' ' + $g.ocFolio)
+  $resSeg = $(if ($g.PSObject.Properties['sdkSeg'] -and $g.sdkSeg) { [string]$g.sdkSeg } else { Poner-SegmentoPartidas $doc $g $procId ('OC ' + $g.ocSerie + ' ' + $g.ocFolio) })
   try { $resumen = Llenar-DatosAdicionales $doc $gDatos $paso 'Usuario'; $resumen += "`n" + $resSeg }
   catch { Cerrar-SinGuardar $doc $procId; throw }
   Revisar-Usuario $paso
@@ -1276,16 +1276,27 @@ $script:CfgObj = $null
 $script:FilasPath = Join-Path (Split-Path -Parent $Trabajo) 'empresa_filas.json'
 if ($Config -and (Test-Path -LiteralPath $Config)) { $script:CfgObj = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json }
 
+# Dic-2026: segmento ya puesto con el SDK (segmento_sdk.ps1): el paso de la pantalla ya no lo hace.
+$segSdk = @{}
+$segSdkPath = Join-Path (Split-Path -Parent $Trabajo) 'segmento_sdk.json'
+if (Test-Path $segSdkPath) { try { (Get-Content $segSdkPath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $segSdk[$_.Name] = $_.Value } } catch { } }
 foreach ($g in $gastos) {
   $clave = [string]$g.id + '|' + $g.ocSerie + '|' + $g.ocFolio
   $esDatos = ([string]$g.tipo) -eq 'datosOc'
   $script:EsDatosOc = $esDatos
+  $sdkSeg = $null
+  if ($esDatos -and $segSdk.ContainsKey($clave)) {
+    $e = $segSdk[$clave]
+    $f = ([string]$g.segmento).Trim() + '|' + ((@($g.segmentos) | Where-Object { $_ } | ForEach-Object { ([string]$_.producto).Trim().ToUpper() + '=' + ([string]$_.segmento).Trim() }) -join ',')
+    if ($e.ok -and [string]$e.firma -eq $f) { $sdkSeg = [string]$e.mensaje }
+  }
+  $g | Add-Member -NotePropertyName sdkSeg -NotePropertyValue $sdkSeg -Force
   # Dic-2026: los DATOS no se saltan por el registro local: si el sistema los vuelve a pedir es porque
   # dieron "Reintentar datos" (OCG 1370 contestaba "ya se habían puesto" sin abrir Comercial). Repetirlos no hace daño.
   if (-not $esDatos -and $journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = 'Ya se había convertido en una vuelta anterior.' }; continue }
   if ($esDatos -and -not $datosRevisado) { $motivoDatos = Revisar-LibreDatos; $datosRevisado = $true }
   $motivoAhora = $(if ($esDatos) { $motivoDatos } else { $motivoEspera })
-  if ($motivoAhora) { $salida += @{ id = $g.id; esperar = $true; mensaje = $motivoAhora }; continue }
+  if ($motivoAhora) { $salida += @{ id = $g.id; esperar = $true; mensaje = $(if ($sdkSeg) { $sdkSeg + ' · Faltan referencia, activo y elaboró: ' + $motivoAhora } else { $motivoAhora }) }; continue }
   if ($esDatos) {
     # Nov-2026: la PRIMERA vez se hace en modo prueba (probar_conversion_gasto.bat), con pregunta antes de Guardar.
     $marcaDatos = Join-Path (Split-Path -Parent $Trabajo) 'datos_oc_probada.txt'

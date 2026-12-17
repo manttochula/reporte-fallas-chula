@@ -25782,7 +25782,7 @@ function comercialCotHtml_(c, ocsTodas){
     if(o.agente !== 'cargada' || !o.datosEstado) return;
     if(o.datosEstado === 'error') av.push('<div class="ocx-auto-aviso">' + escapeHtml(nom + 'referencia/activo/elaboró: ' + (o.datosMensaje || 'error')) + btn('datos', o, 'Reintentar datos', 'El agente vuelve a abrir la OC y le pone referencia, activo, elaboró y segmento') + '</div>');
     else if(o.datosEstado === 'hecho' && segmentoOcFalta_(o.datosMensaje)) av.push('<div class="ocx-auto-aviso">' + escapeHtml(nom + (segmentoOcParte_(o.datosMensaje) || 'Segmento: no se puso')) + btn('datos', o, 'Reintentar datos', 'El agente vuelve a abrir la OC y le pone referencia, activo, elaboró y segmento') + '</div>');
-    else if(o.datosEstado === 'pendiente') av.push('<div class="mnt-subtext">' + escapeHtml(nom + 'faltan segmento y datos' + (o.datosMensaje ? ' (' + o.datosMensaje + ')' : '')) + '</div>');
+    else if(o.datosEstado === 'pendiente') av.push('<div class="mnt-subtext">' + escapeHtml(nom + (/^Segmento:.*\(SDK\)/.test(o.datosMensaje || '') ? '✓ ' + o.datosMensaje : 'faltan segmento y datos' + (o.datosMensaje ? ' (' + o.datosMensaje + ')' : ''))) + '</div>');
   });
   return h + av.join('');
 }
@@ -26939,6 +26939,7 @@ function cargarCargaComercial_(){
         const datosTxt = c.estado !== 'cargada' || !c.datosEstado ? ''
           : c.datosEstado === 'hecho' ? '<div class="mnt-subtext">✓ Referencia, activo y elaboró puestos</div>' + segmentoOcTxt_(c.datosMensaje)
           : c.datosEstado === 'error' ? '<div class="ocx-auto-aviso">Referencia/activo/elaboró: ' + escapeHtml(c.datosMensaje || 'error') + '</div>'
+          : /^Segmento:.*\(SDK\)/.test(c.datosMensaje || '') ? '<div class="mnt-subtext">✓ ' + escapeHtml(c.datosMensaje) + '</div>'
           : '<div class="mnt-subtext">Falta poner referencia, activo y elaboró' + (c.datosMensaje ? ' (' + escapeHtml(c.datosMensaje) + ')' : '') + '</div>';
         const accDatos = c.estado === 'cargada' && (c.datosEstado === 'error' || (c.datosEstado === 'hecho' && segmentoOcFalta_(c.datosMensaje))) ? ' <button type="button" class="row-view ocx-auto-acc" data-acc="datos" data-emp="' + c.empresaId + '" data-serie="' + escapeHtml(c.serie) + '" data-folio="' + c.folio + '" title="El agente vuelve a abrir la OC en Comercial y le pone referencia, activo y elaboró">Reintentar datos</button>' : '';
         return '<tr><td>' + escapeHtml(nombreEmp[c.empresaId] || '') + '</td><td><b>' + escapeHtml(c.serie + ' ' + c.folio) + '</b></td><td>' + escapeHtml(c.proveedor) + '</td><td>' + escapeHtml(c.ordenes) + '</td><td>' + c.partidas + '</td>'

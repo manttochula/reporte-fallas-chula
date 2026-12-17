@@ -29,7 +29,7 @@ param(
   [switch]$SoloFunciones      # pruebas: solo carga las funciones, no corre nada
 )
 
-$AGENTE_VERSION = '2026.12.20'
+$AGENTE_VERSION = '2026.12.22'
 $SEP = [string][char]172      # separador de Inserta_Documento (kTokenSeparadorSACICOM)
 $TIPO_COMPRAS = '2'
 $DOCTO_ORDEN_COMPRA = '17'
@@ -286,8 +286,62 @@ try {
   }
 
   # --- OC de gastos con factura → GASTOS EN PESOS (opera la pantalla de Comercial) ---
+  # Dic-2026 (Carlos): el SEGMENTO de las OC se pone con el SDK de Comercial (sin abrir la pantalla,
+  # aunque alguien esté usando la PC). Se prende por PC con configurar_segmento_sdk.bat. Lo que no se
+  # pueda aquí lo sigue haciendo el paso de la pantalla (convertir_gasto.ps1).
+  function Invoke-SegmentoSdk($datos) {
+    $jPath = Join-Path $Dir 'logs\segmento_sdk.json'
+    $journal = @{}
+    if (Test-Path $jPath) { try { (Get-Content $jPath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $journal[$_.Name] = $_.Value } } catch { } }
+    # Dic-2026: también pone Referencia, Observaciones, Elaboró y Forma de pago; lo que quede completo
+    # se reporta aquí mismo y ya no pasa por la pantalla. Siempre se corre ("Reintentar datos" lo vuelve a pedir).
+    $pend = @($datos)
+    $hechos = @()
+    $t = Join-Path $Dir 'logs\segmento_sdk_trabajo.json'; $r = Join-Path $Dir 'logs\segmento_sdk_resultado.json'
+    if (Test-Path $r) { Remove-Item $r -Force }
+    (ConvertTo-Json -InputObject @($pend) -Depth 6) | Set-Content -Path $t -Encoding UTF8
+    $ps32 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path $ps32)) { $ps32 = 'powershell.exe' }
+    try {
+      $p = Start-Process -FilePath $ps32 -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $Dir 'segmento_sdk.ps1') + '"'), '-Trabajo', ('"' + $t + '"'), '-Resultado', ('"' + $r + '"'), '-Config', ('"' + $cfgPath + '"'), '-Log', ('"' + $LogFile + '"'))
+      if (-not $p.WaitForExit(180 * 1000)) { try { $p.Kill() } catch { }; throw 'el SDK tardó más de 3 min (¿salió una ventana pidiendo usuario de Contabilidad? corre configurar_segmento_sdk.bat); lo detuve.' }
+      if (-not (Test-Path $r)) { throw 'segmento_sdk.ps1 terminó sin dejar resultado.' }
+      $res = @(@(Get-Content $r -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ })
+      foreach ($x in $res) { $journal[[string]$x.id + '|' + $x.ocSerie + '|' + $x.ocFolio] = @{ ok = [bool]$x.ok; firma = [string]$x.firma; mensaje = [string]$x.mensaje; en = (Get-Date -Format 's') } }
+      ($journal | ConvertTo-Json -Depth 4) | Set-Content -Path $jPath -Encoding UTF8
+      Write-Log ('Datos por SDK: ' + (($res | ForEach-Object { 'OC ' + $_.ocSerie + ' ' + $_.ocFolio + ' ' + $(if ($_.datosOk) { 'completos' } elseif ($_.ok) { 'solo segmento' } else { 'no' }) }) -join ', '))
+      $listos = @($res | Where-Object { $_.datosOk -and $_.mensajeDatos })
+      if ($listos.Count) {
+        $rep = @($listos | ForEach-Object { @{ id = [string]$_.id; ok = $true; esperar = $false; paso = ''; mensaje = [string]$_.mensajeDatos } })
+        [void](Invoke-Api 'agenteGastosResultado' @($Token, $rep))
+        $hechos = @($listos | ForEach-Object { [string]$_.id })
+      }
+    } catch { Write-Log ('Datos por SDK: ERROR - ' + $_.Exception.Message) }
+    return ,$hechos
+  }
+
+  # Dic-2026 (Carlos): las OC se CREAN con el SDK (sin Excel ni pantalla) en las PCs con
+  # configurar_segmento_sdk.bat. Las que no se puedan, siguen por Excel/HojaComercial como antes.
+  function Invoke-CrearOcSdk($emps) {
+    $t = Join-Path $Dir 'logs\crear_oc_sdk_trabajo.json'; $r = Join-Path $Dir 'logs\crear_oc_sdk_resultado.json'
+    if (Test-Path $r) { Remove-Item $r -Force }
+    (ConvertTo-Json -InputObject @($emps) -Depth 8) | Set-Content -Path $t -Encoding UTF8
+    $ps32 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path $ps32)) { $ps32 = 'powershell.exe' }
+    try {
+      $p = Start-Process -FilePath $ps32 -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $Dir 'crear_oc_sdk.ps1') + '"'), '-Trabajo', ('"' + $t + '"'), '-Resultado', ('"' + $r + '"'), '-Config', ('"' + $cfgPath + '"'), '-Log', ('"' + $LogFile + '"'))
+      if (-not $p.WaitForExit(600 * 1000)) { try { $p.Kill() } catch { }; throw 'el SDK tardó más de 10 min; lo detuve.' }
+      if (-not (Test-Path $r)) { throw 'crear_oc_sdk.ps1 terminó sin dejar resultado.' }
+      return @(@(Get-Content $r -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ })
+    } catch { Write-Log ('Crear OC por SDK: ERROR - ' + $_.Exception.Message + ' (se usa Excel).'); return @() }
+  }
+
   function Procesar-Gastos($gastos, [int]$EsperarDatos = 0) {
   $gastos = @($gastos | Where-Object { $_ })
+  if ($Cfg.segmentoSdk) {
+    $dSdk = @($gastos | Where-Object { ([string]$_.tipo) -eq 'datosOc' })
+    if ($dSdk.Count) { $yaSdk = @(Invoke-SegmentoSdk $dSdk); if ($yaSdk.Count) { $gastos = @($gastos | Where-Object { $yaSdk -notcontains [string]$_.id }) } }
+  }
   $probarGasto = ($env:AGENTE_GASTO_PROBAR -eq '1')
   # Automático solo cuando ya se probó y se prendió con activar_conversion_gasto.bat.
   if ($gastos.Count -and -not $probarGasto -and -not $Cfg.conversionGastoAuto) { $gastos = @() }
@@ -324,10 +378,30 @@ try {
     return
   }
   Write-Log ("Hay $totalOcs OC por cargar.")
-
-  # --- Excel + HojaComercial ---
-  $xl = $null; $wb = $null; $ayudante = $null
   $resultados = @()
+
+  # --- SDK de Comercial (dic-2026) ---
+  if ($Cfg.segmentoSdk) {
+    $resSdk = @(Invoke-CrearOcSdk $empresas)
+    $okSdk = @($resSdk | Where-Object { $_.ok })
+    foreach ($x in $okSdk) {
+      $resultados += @{ empresaId = $x.empresaId; serie = [string]$x.serie; folio = [long]$x.folio; folioReal = [long]$x.folioReal; ok = $true; total = $x.total; mensaje = [string]$x.mensaje }
+      Write-Log ('OC ' + $x.serie + ' ' + $x.folioReal + ': OK (SDK) - ' + $x.mensaje)
+    }
+    foreach ($x in @($resSdk | Where-Object { -not $_.ok })) { Write-Log ('OC ' + $x.serie + ' ' + $x.folio + ': no se pudo por SDK (' + $x.mensaje + '); va por Excel.') }
+    if ($okSdk.Count) {
+      $hechasSdk = @($okSdk | ForEach-Object { [string]$_.empresaId + '|' + $_.serie + '|' + [long]$_.folio })
+      $empresas = @($empresas | ForEach-Object {
+        $e = $_; $quedan = @(@($e.ocs) | Where-Object { $hechasSdk -notcontains ([string]$e.empresaId + '|' + ([string]$_.serie).Trim() + '|' + [long]$_.folio) })
+        if ($quedan.Count) { [pscustomobject]@{ empresaId = $e.empresaId; empresa = $e.empresa; ocs = $quedan } }
+      })
+    }
+  }
+  $totalExcel = 0; foreach ($e in $empresas) { $totalExcel += @($e.ocs).Count }
+
+  # --- Excel + HojaComercial (lo que no se pudo por SDK, o PCs sin SDK) ---
+  $xl = $null; $wb = $null; $ayudante = $null
+  if ($totalExcel -gt 0) {
   $dialogLog = Join-Path $Dir 'logs\dialogos.txt'
   if (Test-Path $dialogLog) { Remove-Item $dialogLog -Force }
   $loginLog = Join-Path $Dir 'logs\login.txt'
@@ -530,6 +604,7 @@ try {
     if ($ayudante -and -not $ayudante.HasExited) { try { $ayudante.Kill() } catch { } }
     if (Test-Path $loginLog) { Get-Content $loginLog -Encoding UTF8 | ForEach-Object { Add-Content -Path $LogFile -Value $_ -Encoding UTF8 } }
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+  }
   }
   if ($resultados.Count) {
     $r = Invoke-Api 'agenteOcResultado' @($Token, $resultados)

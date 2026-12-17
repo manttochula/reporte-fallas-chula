@@ -5496,6 +5496,38 @@ async function sellarFacturaSeguro(code, nombreUsuario, id) {
   const s1 = await sellarFacturaSeguro_(x.id);
   return s1.ok ? { success: true, url: s1.url, faltan: s1.faltan } : { success: false, error: s1.error };
 }
+// Dic-2026 (Carlos): "Huerta" de la nota contable por segmento, para los equipos que tienen
+// segmento pero no huerta (Maquinaria). Solo llena las vacías; no cambia las que ya tienen.
+async function getHuertasPorSegmento(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, ['maquinaria', 'seguros'], 'visualizar');
+  const [rows] = await pool.query(
+    `SELECT m.empresa_id, e.nombre AS empresa, TRIM(m.segmento) AS segmento, NULLIF(TRIM(m.huerta_contable), '') AS huerta, COUNT(*) AS n
+       FROM maquinaria m LEFT JOIN empresas e ON e.id = m.empresa_id
+      WHERE m.segmento IS NOT NULL AND TRIM(m.segmento) <> '' AND m.baja_fecha IS NULL
+      GROUP BY m.empresa_id, e.nombre, TRIM(m.segmento), NULLIF(TRIM(m.huerta_contable), '')`);
+  const mapa = new Map();
+  rows.forEach((r) => {
+    const k = (r.empresa_id || 0) + '|' + r.segmento;
+    if (!mapa.has(k)) mapa.set(k, { empresaId: r.empresa_id || null, empresa: (r.empresa || 'Sin empresa').split(',')[0], segmento: r.segmento, sinHuerta: 0, huertas: {} });
+    const x = mapa.get(k);
+    if (r.huerta) x.huertas[r.huerta] = Number(r.n); else x.sinHuerta += Number(r.n);
+  });
+  return { success: true, segmentos: Array.from(mapa.values()).sort((a, b) => a.empresa.localeCompare(b.empresa, 'es') || a.segmento.localeCompare(b.segmento, 'es', { numeric: true })) };
+}
+async function guardarHuertasPorSegmento(code, nombreUsuario, empresaId, lista) {
+  await requierePermisoPanel_(code, nombreUsuario, ['maquinaria', 'seguros'], 'capturar');
+  let total = 0; const hechos = [];
+  for (const x of (Array.isArray(lista) ? lista : [])) {
+    const seg = String((x && x.segmento) || '').trim().slice(0, 20), huerta = String((x && x.huerta) || '').trim().toUpperCase().slice(0, 150);
+    if (!seg || !huerta) continue;
+    const [u] = await pool.query(
+      "UPDATE maquinaria SET huerta_contable = ? WHERE TRIM(segmento) = ? AND empresa_id <=> ? AND (huerta_contable IS NULL OR TRIM(huerta_contable) = '')",
+      [huerta, seg, Number(empresaId) || null]);
+    total += u.affectedRows; hechos.push(seg + ' = ' + huerta + ' (' + u.affectedRows + ')');
+  }
+  if (hechos.length) await registrarAuditoria_('maquinaria', 'huerta_por_segmento', 'editar', nombreUsuario, 'Empresa ' + (empresaId || '—') + ': ' + hechos.join(', '));
+  return { success: true, actualizados: total, detalle: hechos };
+}
 async function eliminarFacturaSeguro(code, nombreUsuario, id) {
   await requierePermisoPanel_(code, nombreUsuario, 'seguros', 'capturar');
   const [u] = await pool.query('UPDATE seguros_facturas SET eliminado = 1, eliminado_por = ?, eliminado_en = NOW() WHERE id = ? AND eliminado = 0', [nombreUsuario || null, Number(id) || 0]);
@@ -16270,6 +16302,8 @@ module.exports = {
   getFacturasSeguros,
   sellarFacturaSeguro,
   eliminarFacturaSeguro,
+  getHuertasPorSegmento,
+  guardarHuertasPorSegmento,
   sellarFacturaCombustible,
   notaFacturaCombustible_,
   inicialesEmpresa_,

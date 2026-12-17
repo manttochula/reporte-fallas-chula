@@ -4979,9 +4979,21 @@
       </div>
       <div id="seg-fac" style="display:none;">
         <div class="seg-sub" style="margin:2px 0 8px;">Sube el XML y el PDF de la factura de una póliza: se le agrega la nota contable con la cuenta marcada como <b>Seguros</b> de su empresa (Catálogo → Cuentas contables), un recuadro por huerta/segmento de los vehículos de la póliza (Maquinaria → nota contable), repartido por la prima de cada uno. El IVA no lleva cuenta.</div>
-        <div class="toolbar"><button class="export-btn" id="segfac-subir">+ Subir factura</button></div>
+        <div class="toolbar"><button class="export-btn" id="segfac-subir">+ Subir factura</button><button class="export-btn" id="segfac-huertas" title="Pon la huerta de la nota contable a los equipos que tienen segmento pero no huerta">🏷 Huerta por segmento</button></div>
         <div class="seg-status" id="segfac-status"></div>
         <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Factura</th><th>Póliza</th><th>Empresa</th><th>Subtotal</th><th>IVA</th><th>Total</th><th>Nota contable</th><th>Acciones</th></tr></thead><tbody id="segfac-tbody"></tbody></table></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="seghs-overlay">
+      <div class="maq-modal">
+        <button class="maq-modal-close" id="seghs-cerrar">&times;</button>
+        <h3>Huerta de la nota contable por segmento</h3>
+        <div class="mnt-subtext" style="margin-bottom:8px;">Para los equipos de Maquinaria que tienen segmento pero no huerta. Escribe la huerta de cada segmento (como sale en el sello, ej. 29 = PRORRATEABLES) y se pone a los que no tienen; los que ya tienen huerta no cambian.</div>
+        <div class="maq-field"><label>Empresa</label><select id="seghs-empresa"></select></div>
+        <div id="seghs-lista"></div>
+        <div class="maq-modal-actions"><button class="maq-save-btn" id="seghs-guardar">Guardar</button></div>
+        <div class="maq-modal-status" id="seghs-status"></div>
       </div>
     </div>
 
@@ -5935,7 +5947,7 @@ var PANEL_SOLO_EN_LINEA = {
   buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true, guardarAvisosRecorridosTelegram: true,
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
-  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true, subirFacturaSeguro: true, sellarFacturaSeguro: true, eliminarFacturaSeguro: true,
+  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true, subirFacturaSeguro: true, sellarFacturaSeguro: true, eliminarFacturaSeguro: true, guardarHuertasPorSegmento: true,
   recrearOrdenSinCopia: true, moverSolicitudAOrden: true, guardarLlantasModelo: true, generarOrdenLlantas: true, guardarParoOrden: true, importarCatalogoLlantas: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
@@ -22769,6 +22781,7 @@ function segFacRender_(){
     return !q || [f.serie, f.folio, f.aseguradora, f.numeroPoliza, f.empresa, f.emisor, f.uuid].join(' ').toLowerCase().indexOf(q) !== -1;
   });
   document.getElementById('segfac-subir').style.display = puede ? '' : 'none';
+  document.getElementById('segfac-huertas').style.display = puede ? '' : 'none';
   tb.innerHTML = filas.length ? filas.map(function(f){
     const nota = (f.cajas || []).map(function(c){ return '<div>' + escapeHtml((c.huerta || '¿huerta?') + ' / ' + (c.segmento || '¿seg?')) + ': <b>' + segMoney_(c.importe) + '</b> <span class="seg-sub">(' + c.unidades + ' veh.)</span></div>'; }).join('')
       + (f.cuenta ? '<div class="seg-sub">Cuenta ' + escapeHtml(f.cuenta) + '</div>' : '')
@@ -22810,6 +22823,51 @@ document.getElementById('segfac-subir').addEventListener('click', function(){
   const st = document.getElementById('segfac-modal-status'); st.className = 'maq-modal-status'; st.textContent = '';
   document.getElementById('segfac-guardar').disabled = false;
   document.getElementById('segfac-overlay').classList.add('open');
+});
+// Huerta por segmento (dic-2026).
+let SEGHS_DATOS = [];
+function seghsRender_(){
+  const emp = document.getElementById('seghs-empresa').value;
+  const filas = SEGHS_DATOS.filter(function(x){ return String(x.empresaId || '') === emp; });
+  document.getElementById('seghs-lista').innerHTML = filas.length ? '<div class="table-wrap"><table><thead><tr><th>Segmento</th><th>Sin huerta</th><th>Ya tienen</th><th>Huerta para los que no tienen</th></tr></thead><tbody>' + filas.map(function(x){
+    const ya = Object.keys(x.huertas);
+    const sug = ya.slice().sort(function(a, b){ return x.huertas[b] - x.huertas[a]; })[0] || '';
+    return '<tr><td><b>' + escapeHtml(x.segmento) + '</b></td><td>' + (x.sinHuerta || '—') + '</td><td class="seg-sub">' + (ya.map(function(h){ return escapeHtml(h) + ' (' + x.huertas[h] + ')'; }).join('<br>') || '—') + '</td>'
+      + '<td>' + (x.sinHuerta ? '<input type="text" class="seghs-h" data-seg="' + escapeHtml(x.segmento) + '" value="' + escapeHtml(sug) + '" style="width:100%;text-transform:uppercase;">' : '<span class="seg-sub">✓ todos tienen</span>') + '</td></tr>';
+  }).join('') + '</tbody></table></div>' : '<div class="seg-sub">Esta empresa no tiene equipos con segmento.</div>';
+}
+function seghsCargar_(conservarMensaje){
+  const st = document.getElementById('seghs-status');
+  if(!conservarMensaje){ st.className = 'maq-modal-status show'; st.textContent = 'Cargando...'; document.getElementById('seghs-lista').innerHTML = ''; }
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo leer.'; st.className = 'maq-modal-status show err'; return; }
+    SEGHS_DATOS = r.segmentos || [];
+    const emps = {}; SEGHS_DATOS.forEach(function(x){ emps[String(x.empresaId || '')] = x.empresa; });
+    const sel = document.getElementById('seghs-empresa');
+    const fe = document.getElementById('seg-f-empresa').value;
+    const antes = sel.value;
+    sel.innerHTML = Object.keys(emps).map(function(k){ return '<option value="' + escapeHtml(k) + '">' + escapeHtml(emps[k]) + '</option>'; }).join('');
+    if(conservarMensaje && antes) sel.value = antes; else if(fe && emps[fe] !== undefined) sel.value = fe;
+    if(!conservarMensaje){ st.textContent = ''; st.className = 'maq-modal-status'; }
+    seghsRender_();
+  }).withFailureHandler(function(e){ st.textContent = (e && e.message) || 'No se pudo leer.'; st.className = 'maq-modal-status show err'; }).getHuertasPorSegmento(ACCESS_CODE, PANEL_USUARIO);
+}
+document.getElementById('segfac-huertas').addEventListener('click', function(){ document.getElementById('seghs-overlay').classList.add('open'); seghsCargar_(false); });
+document.getElementById('seghs-empresa').addEventListener('change', seghsRender_);
+document.getElementById('seghs-cerrar').addEventListener('click', function(){ document.getElementById('seghs-overlay').classList.remove('open'); });
+document.getElementById('seghs-guardar').addEventListener('click', function(){
+  const st = document.getElementById('seghs-status'), btn = this;
+  const lista = Array.from(document.querySelectorAll('.seghs-h')).map(function(i){ return { segmento: i.dataset.seg, huerta: i.value.trim() }; }).filter(function(x){ return x.huerta; });
+  if(!lista.length){ st.textContent = 'Escribe la huerta de algún segmento.'; st.className = 'maq-modal-status show err'; return; }
+  btn.disabled = true; st.textContent = 'Guardando...'; st.className = 'maq-modal-status show';
+  google.script.run.withSuccessHandler(function(r){
+    btn.disabled = false;
+    if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; return; }
+    st.textContent = '✓ ' + r.actualizados + ' equipo(s): ' + r.detalle.join(' · ') + '. Da "Sellar otra vez" en las facturas.'; st.className = 'maq-modal-status show ok';
+    MAQUINARIA_CARGADA = false; SEGFAC_DATOS = null; cargarSeguros();
+    seghsCargar_(true);
+  }).withFailureHandler(function(e){ btn.disabled = false; st.textContent = (e && e.message) || 'No se pudo guardar.'; st.className = 'maq-modal-status show err'; })
+    .guardarHuertasPorSegmento(ACCESS_CODE, PANEL_USUARIO, Number(document.getElementById('seghs-empresa').value) || 0, lista);
 });
 document.getElementById('segfac-cerrar').addEventListener('click', function(){ document.getElementById('segfac-overlay').classList.remove('open'); });
 document.getElementById('segfac-guardar').addEventListener('click', function(){

@@ -22829,12 +22829,13 @@ let SEGHS_DATOS = [];
 function seghsRender_(){
   const emp = document.getElementById('seghs-empresa').value;
   const filas = SEGHS_DATOS.filter(function(x){ return String(x.empresaId || '') === emp; });
-  document.getElementById('seghs-lista').innerHTML = filas.length ? '<div class="table-wrap"><table><thead><tr><th>Segmento</th><th>Sin huerta</th><th>Ya tienen</th><th>Huerta para los que no tienen</th></tr></thead><tbody>' + filas.map(function(x){
+  // Dic-2026: en el modal (fondo claro) va en renglones, no en tabla oscura: se veía mal y el campo quedaba fuera.
+  document.getElementById('seghs-lista').innerHTML = filas.length ? filas.map(function(x){
     const ya = Object.keys(x.huertas);
     const sug = ya.slice().sort(function(a, b){ return x.huertas[b] - x.huertas[a]; })[0] || '';
-    return '<tr><td><b>' + escapeHtml(x.segmento) + '</b></td><td>' + (x.sinHuerta || '—') + '</td><td class="seg-sub">' + (ya.map(function(h){ return escapeHtml(h) + ' (' + x.huertas[h] + ')'; }).join('<br>') || '—') + '</td>'
-      + '<td>' + (x.sinHuerta ? '<input type="text" class="seghs-h" data-seg="' + escapeHtml(x.segmento) + '" value="' + escapeHtml(sug) + '" style="width:100%;text-transform:uppercase;">' : '<span class="seg-sub">✓ todos tienen</span>') + '</td></tr>';
-  }).join('') + '</tbody></table></div>' : '<div class="seg-sub">Esta empresa no tiene equipos con segmento.</div>';
+    return '<div class="maq-field" style="margin-bottom:10px;"><label>Segmento ' + escapeHtml(x.segmento) + ' <span style="font-weight:400;text-transform:none;">· ' + (x.sinHuerta ? x.sinHuerta + ' sin huerta' : 'todos tienen huerta') + (ya.length ? ' · ya tienen: ' + ya.map(function(h){ return escapeHtml(h) + ' (' + x.huertas[h] + ')'; }).join(', ') : '') + '</span></label>'
+      + (x.sinHuerta ? '<input type="text" class="seghs-h" data-seg="' + escapeHtml(x.segmento) + '" value="' + escapeHtml(sug) + '" placeholder="Huerta para los ' + x.sinHuerta + ' sin huerta" style="text-transform:uppercase;">' : '') + '</div>';
+  }).join('') : '<div class="mnt-subtext">Esta empresa no tiene equipos con segmento.</div>';
 }
 function seghsCargar_(conservarMensaje){
   const st = document.getElementById('seghs-status');

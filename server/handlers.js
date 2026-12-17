@@ -5356,6 +5356,154 @@ async function eliminarFacturaCombustible(code, nombreUsuario, id) {
   return { success: true };
 }
 
+// ---- Facturas de SEGUROS con nota contable (dic-2026, Carlos) ----
+// La factura es de una póliza (flotilla). El subtotal (sin IVA) se reparte entre sus
+// vehículos por su prima (si ninguno tiene prima, en partes iguales) y se agrupa por la
+// huerta/segmento de cada unidad (Maquinaria → nota contable); lo que no tenga, a la
+// huerta/segmento de la cuenta "Seguros" de esa empresa. El IVA no lleva cuenta.
+async function cuentaUsoEmpresa_(uso, empresaId) {
+  const [[c]] = await pool.query(
+    'SELECT id, nombre, numero, segmento, huerta, empresa_id FROM cuentas_contables WHERE uso_combustible = ? ORDER BY (empresa_id <=> ?) DESC, (empresa_id IS NULL) DESC, id LIMIT 1', [uso, empresaId || null]);
+  if (!c) return { cuenta: '', numero: '', huerta: '', segmento: '', falta: true };
+  const propia = !c.empresa_id || !empresaId || Number(c.empresa_id) === Number(empresaId);
+  return { cuenta: c.nombre, numero: c.numero || '', huerta: propia ? (c.huerta || '') : '', segmento: propia ? (c.segmento || '') : '', otraEmpresa: !propia };
+}
+async function notaFacturaSeguro_(f) {
+  const [[emp]] = f.empresaId ? await pool.query('SELECT nombre, siglas FROM empresas WHERE id = ?', [f.empresaId]) : [[]];
+  const [[pol]] = await pool.query('SELECT aseguradora, numero_poliza FROM seguros_polizas WHERE id = ?', [f.polizaId]);
+  const cta = await cuentaUsoEmpresa_('seguros', f.empresaId);
+  // Vehículos de la póliza que seguían en ella a la fecha de la factura.
+  const [unis] = await pool.query(
+    `SELECT u.codigo_unidad, u.prima, u.baja_fecha, m.unidad, m.huerta_contable, m.segmento
+       FROM seguros_poliza_unidades u LEFT JOIN maquinaria m ON m.codigo_unidad = u.codigo_unidad
+      WHERE u.poliza_id = ? AND (u.baja_fecha IS NULL OR u.baja_fecha > ?) ORDER BY u.codigo_unidad`, [f.polizaId, f.fecha || '1900-01-01']);
+  const conPrima = unis.filter((u) => Number(u.prima) > 0);
+  const pesos = unis.map((u) => (conPrima.length ? Math.max(0, Number(u.prima) || 0) : 1));
+  const montos = unis.length ? facComb.repartir_(Number(f.subtotal) || 0, pesos) : [];
+  const grupos = new Map();
+  unis.forEach((u, i) => {
+    if (!montos[i]) return;
+    const huerta = (u.huerta_contable || '').trim() || cta.huerta, segmento = (u.segmento || '').trim() || cta.segmento;
+    const k = huerta + '|' + segmento;
+    if (!grupos.has(k)) grupos.set(k, { huerta, segmento, importe: 0, unidades: [] });
+    const g = grupos.get(k); g.importe = Math.round((g.importe + montos[i]) * 100) / 100; g.unidades.push(u.codigo_unidad);
+  });
+  if (!unis.length && Number(f.subtotal)) grupos.set('cuenta', { huerta: cta.huerta, segmento: cta.segmento, importe: Number(f.subtotal), unidades: [] });
+  const cajas = Array.from(grupos.values())
+    .sort((a, b) => (a.huerta === 'PRORRATEABLES') - (b.huerta === 'PRORRATEABLES') || a.huerta.localeCompare(b.huerta, 'es') || a.segmento.localeCompare(b.segmento, 'es', { numeric: true }))
+    .map((g) => ({ cuenta: cta.cuenta, numero: cta.numero, huerta: g.huerta, segmento: g.segmento, importe: g.importe, unidades: g.unidades }));
+  const faltan = [];
+  if (cta.falta) faltan.push('no hay cuenta marcada como "Seguros" (Catálogo → Cuentas contables, campo Combustible / uso)');
+  else if (!cta.numero) faltan.push('la cuenta ' + cta.cuenta + ' no tiene número');
+  if (cta.otraEmpresa) faltan.push('la cuenta de Seguros es de otra empresa: marca una para ' + ((emp && emp.nombre) || 'esta empresa').split(',')[0]);
+  if (!unis.length) faltan.push('la póliza no tiene vehículos: todo va a la huerta/segmento de la cuenta');
+  else if (conPrima.length && conPrima.length < unis.length) faltan.push((unis.length - conPrima.length) + ' vehículo(s) sin prima en la póliza no llevan parte de la factura');
+  const sinSeg = cajas.filter((c) => !c.segmento || !c.huerta);
+  if (sinSeg.length) faltan.push('hay ' + sinSeg.length + ' recuadro(s) sin huerta o segmento: captúralos en Maquinaria (nota contable) o en la cuenta para esta empresa');
+  return {
+    cajas, empresaSiglas: (emp && (emp.siglas || inicialesEmpresa_(emp.nombre))) || '', firma: f.subidoPor || '',
+    pieTexto: 'Factura ' + [f.serie, f.folio].filter(Boolean).join(' ') + (pol ? ' · ' + pol.aseguradora + ' póliza ' + pol.numero_poliza : '') + (f.uuid ? ' · UUID ' + f.uuid.slice(0, 8) : '') + ' · subtotal sin IVA',
+    faltan, unidades: unis.length,
+  };
+}
+function filaFacturaSeguro_(r) {
+  return {
+    id: r.id, polizaId: r.poliza_id, empresaId: r.empresa_id || null, empresa: r.empresa || '', aseguradora: r.aseguradora || '', numeroPoliza: r.numero_poliza || '',
+    uuid: r.uuid || '', serie: r.serie || '', folio: r.folio || '', fecha: fechaSoloOrNull(r.fecha_factura), emisor: r.nombre_emisor || '',
+    subtotal: r.subtotal === null ? null : Number(r.subtotal), iva: r.iva === null ? null : Number(r.iva), total: r.total === null ? null : Number(r.total),
+    xmlUrl: r.xml_url || '', pdfUrl: r.pdf_url || '', selladaUrl: r.sellada_url || '', selloMensaje: r.sello_mensaje || '', subidoPor: r.subido_por || '', subidoEn: isoOrNull(r.subido_en),
+  };
+}
+const SQL_FACTURA_SEGURO_ = `SELECT f.*, p.aseguradora, p.numero_poliza, e.nombre AS empresa FROM seguros_facturas f
+  LEFT JOIN seguros_polizas p ON p.id = f.poliza_id LEFT JOIN empresas e ON e.id = f.empresa_id`;
+async function sellarFacturaSeguro_(id, pdfBuffer) {
+  const [[r]] = await pool.query(SQL_FACTURA_SEGURO_ + ' WHERE f.id = ?', [id]);
+  if (!r) return { ok: false, error: 'No existe la factura.' };
+  const f = filaFacturaSeguro_(r);
+  const nota = await notaFacturaSeguro_(f);
+  try {
+    const pdf = pdfBuffer || await leerArchivoComoBuffer_(r.pdf_url);
+    const sellada = await ocProv.estamparNotaCombustible(pdf, nota);
+    const url = await guardarArchivo_('data:application/pdf;base64,' + sellada.buffer.toString('base64'));
+    await pool.query('UPDATE seguros_facturas SET sellada_url = ?, sello_mensaje = NULL WHERE id = ?', [url, id]);
+    return { ok: true, url, faltan: nota.faltan, nota };
+  } catch (err) {
+    const m = 'No se pudo agregar la nota contable al PDF: ' + (err.message || err);
+    await pool.query('UPDATE seguros_facturas SET sello_mensaje = ? WHERE id = ?', [m.slice(0, 500), id]);
+    return { ok: false, error: m, faltan: nota.faltan, nota };
+  }
+}
+async function subirFacturaSeguro(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'seguros', 'capturar');
+  data = data || {};
+  const xml = bufferDeDataUrl_(data.xml), pdf = bufferDeDataUrl_(data.pdf);
+  if (!xml || !xml.length) return { success: false, error: 'Adjunta el XML de la factura.' };
+  if (!pdf || !pdf.length) return { success: false, error: 'Adjunta el PDF de la factura.' };
+  if (pdf.length > MAX_FACTURA_BYTES_ || xml.length > MAX_FACTURA_BYTES_) return { success: false, error: 'El archivo es demasiado grande (máximo 15 MB).' };
+  if (pdf.slice(0, 1024).toString('latin1').indexOf('%PDF') < 0) return { success: false, error: 'El archivo de la factura no es un PDF.' };
+  const xmlTxt = xml.toString('utf8');
+  const cfdi = facComb.leerFacturaCombustible(xmlTxt);
+  if (!cfdi) return { success: false, error: 'El XML no es un CFDI (factura electrónica).' };
+  // Póliza: la elegida; si no, la que tenga su número escrito en el XML (no cancelada, la más reciente).
+  let [[pol]] = await pool.query('SELECT id, aseguradora, numero_poliza, empresa_id FROM seguros_polizas WHERE id = ? AND eliminado = 0', [Number(data.polizaId) || 0]);
+  if (!pol) {
+    const [todas] = await pool.query("SELECT id, aseguradora, numero_poliza, empresa_id FROM seguros_polizas WHERE eliminado = 0 AND cancelada = 0 AND numero_poliza <> '' ORDER BY vigencia_inicio DESC, id DESC");
+    pol = todas.find((p) => String(p.numero_poliza).trim().length >= 4 && new RegExp('(^|[^0-9A-Z])' + String(p.numero_poliza).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^0-9A-Z]|$)', 'i').test(xmlTxt));
+    if (!pol) return { success: false, error: 'Elige la póliza de la factura (no encontré su número en el XML).' };
+  }
+  // Empresa: la del RFC receptor; si no, la de la póliza.
+  let [[emp]] = cfdi.rfcReceptor ? await pool.query('SELECT id, nombre FROM empresas WHERE UPPER(TRIM(rfc)) = ? LIMIT 1', [cfdi.rfcReceptor]) : [[]];
+  const avisos = [];
+  if (!emp && pol.empresa_id) [[emp]] = await pool.query('SELECT id, nombre FROM empresas WHERE id = ?', [pol.empresa_id]);
+  if (emp && pol.empresa_id && Number(emp.id) !== Number(pol.empresa_id)) avisos.push('La factura es para ' + emp.nombre.split(',')[0] + ' pero la póliza es de otra empresa: revisa que sea la póliza correcta.');
+  if (cfdi.uuid) {
+    const [dup] = await pool.query('SELECT id FROM seguros_facturas WHERE uuid = ? AND eliminado = 0', [cfdi.uuid]);
+    if (dup.length) return { success: false, error: 'Esa factura ya se subió.' };
+  }
+  const xmlUrl = await guardarArchivo_('data:application/xml;base64,' + xml.toString('base64'));
+  const pdfUrl = await guardarArchivo_('data:application/pdf;base64,' + pdf.toString('base64'));
+  const [ins] = await pool.query(
+    `INSERT INTO seguros_facturas (poliza_id, empresa_id, uuid, serie, folio, fecha_factura, rfc_emisor, nombre_emisor, rfc_receptor, subtotal, iva, total, xml_url, pdf_url, subido_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [pol.id, emp ? emp.id : null, cfdi.uuid || null, cfdi.serie.slice(0, 40) || null, cfdi.folio.slice(0, 40) || null, /^\d{4}-\d{2}-\d{2}$/.test(cfdi.fecha) ? cfdi.fecha : null,
+      cfdi.rfcEmisor.slice(0, 20) || null, cfdi.nombreEmisor.slice(0, 255) || null, cfdi.rfcReceptor.slice(0, 20) || null,
+      cfdi.subtotal + (cfdi.ieps || 0), cfdi.iva, cfdi.total, xmlUrl, pdfUrl, nombreUsuario || null]);
+  const sello = await sellarFacturaSeguro_(ins.insertId, pdf);
+  if (!sello.ok) avisos.push(sello.error);
+  if (sello.faltan && sello.faltan.length) avisos.push('Nota contable: ' + sello.faltan.join('; ') + '. Captúralo y dale "Sellar otra vez".');
+  if (cfdi.total !== null && Math.abs(cfdi.subtotal + (cfdi.ieps || 0) + cfdi.iva - cfdi.total) > 1) avisos.push('Subtotal + IVA no da el total de la factura ($' + cfdi.total.toFixed(2) + '): revisa retenciones o descuentos.');
+  await registrarAuditoria_('seguros_facturas', String(ins.insertId), 'subir', nombreUsuario,
+    pol.aseguradora + ' ' + pol.numero_poliza + ' ' + [cfdi.serie, cfdi.folio].filter(Boolean).join(' ') + ' $' + (cfdi.total || 0).toFixed(2));
+  return { success: true, id: ins.insertId, poliza: pol.aseguradora + ' ' + pol.numero_poliza, empresa: emp ? emp.nombre : '', selladaUrl: sello.url || '',
+    factura: { serie: cfdi.serie, folio: cfdi.folio, subtotal: cfdi.subtotal + (cfdi.ieps || 0), iva: cfdi.iva, total: cfdi.total },
+    cajas: sello.nota ? sello.nota.cajas : [], avisos };
+}
+async function getFacturasSeguros(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, 'seguros', 'visualizar');
+  const [rows] = await pool.query(SQL_FACTURA_SEGURO_ + ' WHERE f.eliminado = 0 ORDER BY COALESCE(f.fecha_factura, DATE(f.subido_en)) DESC, f.id DESC LIMIT 300');
+  const out = [];
+  for (const r of rows) {
+    const f = filaFacturaSeguro_(r);
+    const nota = await notaFacturaSeguro_(f);
+    out.push(Object.assign(f, { cajas: nota.cajas.map((c) => ({ huerta: c.huerta, segmento: c.segmento, importe: c.importe, unidades: c.unidades.length })), faltan: nota.faltan, cuenta: nota.cajas.length ? nota.cajas[0].cuenta : '' }));
+  }
+  return { success: true, facturas: out };
+}
+async function sellarFacturaSeguro(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'seguros', 'capturar');
+  const [[x]] = await pool.query('SELECT id FROM seguros_facturas WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!x) return { success: false, error: 'Esa factura ya no existe.' };
+  const s1 = await sellarFacturaSeguro_(x.id);
+  return s1.ok ? { success: true, url: s1.url, faltan: s1.faltan } : { success: false, error: s1.error };
+}
+async function eliminarFacturaSeguro(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'seguros', 'capturar');
+  const [u] = await pool.query('UPDATE seguros_facturas SET eliminado = 1, eliminado_por = ?, eliminado_en = NOW() WHERE id = ? AND eliminado = 0', [nombreUsuario || null, Number(id) || 0]);
+  if (!u.affectedRows) return { success: false, error: 'Esa factura ya no existe.' };
+  await registrarAuditoria_('seguros_facturas', String(id), 'eliminar', nombreUsuario, '');
+  return { success: true };
+}
+
 // { 'H|folio' | 'A|folio': { subtotal, iva, ieps, total, factura } } de las facturas que tocan el rango.
 async function repartoFacturasCombustible_(fechaInicio, fechaFin) {
   const cond = ['f.eliminado = 0'], params = [];
@@ -10820,7 +10968,8 @@ async function guardarCuentaContable(code, nombreUsuario, id, data) {
     if ('huerta' in data) await pool.query('UPDATE cuentas_contables SET huerta = ? WHERE id = ?', [(data.huerta || '').toString().trim().toUpperCase().slice(0, 150) || null, cuentaId]);
     if ('usoCombustible' in data) {
       // Nov-2026: la cuenta que va en la nota de las facturas de combustible (una por uso EN CADA EMPRESA).
-      const uso = ['diesel', 'gasolina', 'ieps'].indexOf(String(data.usoCombustible || '')) >= 0 ? String(data.usoCombustible) : null;
+      // Dic-2026: también 'seguros' (la cuenta del sello de las facturas de seguros de esa empresa).
+      const uso = ['diesel', 'gasolina', 'ieps', 'seguros'].indexOf(String(data.usoCombustible || '')) >= 0 ? String(data.usoCombustible) : null;
       if (uso) await pool.query('UPDATE cuentas_contables a JOIN cuentas_contables b ON b.id = ? SET a.uso_combustible = NULL WHERE a.uso_combustible = ? AND a.id <> b.id AND a.empresa_id <=> b.empresa_id', [cuentaId, uso]);
       await pool.query('UPDATE cuentas_contables SET uso_combustible = ? WHERE id = ?', [uso, cuentaId]);
     }
@@ -16117,6 +16266,10 @@ module.exports = {
   getReporteDieselCombinado,
   getReporteCombustibleGeneral,
   subirFacturaCombustible,
+  subirFacturaSeguro,
+  getFacturasSeguros,
+  sellarFacturaSeguro,
+  eliminarFacturaSeguro,
   sellarFacturaCombustible,
   notaFacturaCombustible_,
   inicialesEmpresa_,

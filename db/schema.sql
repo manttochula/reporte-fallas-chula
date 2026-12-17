@@ -4419,3 +4419,37 @@ CREATE TABLE IF NOT EXISTS llantas_ordenes (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'paro_equipo');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN paro_equipo VARCHAR(10) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): facturas de SEGUROS. Se sube el XML + PDF de la factura de
+-- una póliza (flotilla); se le agrega la nota contable (sello) con la cuenta
+-- marcada como "Seguros" de la empresa, un recuadro por huerta/segmento de los
+-- vehículos de la póliza (repartido por la prima de cada uno). Solo se sella y
+-- se descarga desde el Panel (no va al almacén digital).
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS seguros_facturas (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  poliza_id       INT          NOT NULL,
+  empresa_id      INT          DEFAULT NULL,
+  uuid            VARCHAR(40)  DEFAULT NULL,
+  serie           VARCHAR(40)  DEFAULT NULL,
+  folio           VARCHAR(40)  DEFAULT NULL,
+  fecha_factura   DATE         DEFAULT NULL,
+  rfc_emisor      VARCHAR(20)  DEFAULT NULL,
+  nombre_emisor   VARCHAR(255) DEFAULT NULL,
+  rfc_receptor    VARCHAR(20)  DEFAULT NULL,
+  subtotal        DECIMAL(14,2) DEFAULT NULL,
+  iva             DECIMAL(14,2) DEFAULT NULL,
+  total           DECIMAL(14,2) DEFAULT NULL,
+  xml_url         VARCHAR(500) DEFAULT NULL,
+  pdf_url         VARCHAR(500) DEFAULT NULL,
+  sellada_url     VARCHAR(500) DEFAULT NULL,
+  sello_mensaje   VARCHAR(500) DEFAULT NULL,
+  subido_por      VARCHAR(255) DEFAULT NULL,
+  subido_en       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  eliminado       TINYINT(1)   NOT NULL DEFAULT 0,
+  eliminado_por   VARCHAR(255) DEFAULT NULL,
+  eliminado_en    DATETIME     DEFAULT NULL,
+  INDEX idx_seg_fac_poliza (poliza_id),
+  INDEX idx_seg_fac_uuid (uuid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

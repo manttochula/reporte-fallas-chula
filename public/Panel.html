@@ -3660,8 +3660,8 @@
           </div>
           <div class="maq-field"><label>Descripción en la OC</label><input type="text" id="catsimple-f-cuenta-descripcion" maxlength="150" placeholder="Ej. SERVICIO MTTO. TRACTORES">
             <small style="color:var(--text-dim);">Lo que sale en la columna "Descripción" de cada partida de la orden de compra. Si lo dejas vacío sale "SERVICIO " + el nombre de la cuenta.</small></div>
-          <div class="maq-field"><label>Combustible</label><select id="catsimple-f-cuenta-combustible"><option value="">No es de combustible</option><option value="diesel">Diesel</option><option value="gasolina">Gasolina</option><option value="ieps">IEPS</option></select>
-            <small style="color:var(--text-dim);">Si es la cuenta del diesel, la gasolina o el IEPS de su empresa, va en la nota contable (sello) de las facturas semanales de combustible. La huerta y el segmento de cada recuadro salen de la huerta o de la unidad; si no tienen, de esta cuenta.</small></div>
+          <div class="maq-field"><label>Combustible / Seguros</label><select id="catsimple-f-cuenta-combustible"><option value="">No es de combustible ni seguros</option><option value="diesel">Diesel</option><option value="gasolina">Gasolina</option><option value="ieps">IEPS</option><option value="seguros">Seguros</option></select>
+            <small style="color:var(--text-dim);">Si es la cuenta del diesel, la gasolina o el IEPS de su empresa, va en la nota contable (sello) de las facturas semanales de combustible; si es la de <b>Seguros</b>, en el sello de las facturas de seguros (Seguros → Facturas). La huerta y el segmento de cada recuadro salen de la huerta o de la unidad; si no tienen, de esta cuenta.</small></div>
           <div class="maq-field"><label>Código de producto en Comercial para gastos</label><input type="text" id="catsimple-f-cuenta-codigo" maxlength="30" placeholder="Ej. GTS30">
             <small style="color:var(--text-dim);">Las refacciones sin folio comercial (gastos) de los equipos con esta cuenta se exportan a la OC de CONTPAQi con este código (ej. GTS30 = SERVICIO MTTO. TRACTORES). Vacío = van a la hoja "Gasto directo".</small></div>
         </div>
@@ -4941,6 +4941,7 @@
         <button type="button" class="seg-subtab" data-vista="pagos">Pagos</button>
         <button type="button" class="seg-subtab" data-vista="siniestros">Siniestros</button>
         <button type="button" class="seg-subtab" data-vista="comparativo" title="Cotización de renovación contra las pólizas actuales">Comparativo</button>
+        <button type="button" class="seg-subtab" data-vista="facturas" title="Facturas de las pólizas con su nota contable (sello)">Facturas</button>
       </div>
       <div class="toolbar">
         <input type="text" id="seg-buscar" placeholder="Buscar por unidad, placa, aseguradora o póliza...">
@@ -4975,6 +4976,25 @@
         </div>
         <div class="seg-status" id="seg-cmp-status"></div>
         <div id="seg-cmp-cuerpo"></div>
+      </div>
+      <div id="seg-fac" style="display:none;">
+        <div class="seg-sub" style="margin:2px 0 8px;">Sube el XML y el PDF de la factura de una póliza: se le agrega la nota contable con la cuenta marcada como <b>Seguros</b> de su empresa (Catálogo → Cuentas contables), un recuadro por huerta/segmento de los vehículos de la póliza (Maquinaria → nota contable), repartido por la prima de cada uno. El IVA no lleva cuenta.</div>
+        <div class="toolbar"><button class="export-btn" id="segfac-subir">+ Subir factura</button></div>
+        <div class="seg-status" id="segfac-status"></div>
+        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Factura</th><th>Póliza</th><th>Empresa</th><th>Subtotal</th><th>IVA</th><th>Total</th><th>Nota contable</th><th>Acciones</th></tr></thead><tbody id="segfac-tbody"></tbody></table></div>
+      </div>
+    </div>
+
+    <div class="maq-modal-overlay" id="segfac-overlay">
+      <div class="maq-modal">
+        <button class="maq-modal-close" id="segfac-cerrar">&times;</button>
+        <h3>Subir factura de seguro</h3>
+        <div class="maq-field"><label>Póliza</label><select id="segfac-f-poliza"></select>
+          <small style="color:var(--text-dim);">Si no la eliges, se busca el número de la póliza en el XML.</small></div>
+        <div class="maq-field"><label>XML de la factura *</label><input type="file" id="segfac-f-xml" accept=".xml,text/xml,application/xml"></div>
+        <div class="maq-field"><label>PDF de la factura *</label><input type="file" id="segfac-f-pdf" accept="application/pdf,.pdf"></div>
+        <div class="maq-modal-actions"><button class="maq-save-btn" id="segfac-guardar">Subir y sellar</button></div>
+        <div class="maq-modal-status" id="segfac-modal-status"></div>
       </div>
     </div>
 
@@ -5915,7 +5935,7 @@ var PANEL_SOLO_EN_LINEA = {
   buscarChatsTelegram: true, guardarTelegramChat: true, probarAvisoTelegram: true, quitarTelegram: true, guardarAvisosRecorridosTelegram: true,
   crearManualPartes: true, agregarArchivosManualPartes: true, traducirManualPartes: true, guardarSeriesManualPartes: true, guardarSeccionManualPartes: true, terminarManualPartes: true, proponerPiezasManual: true,
   agregarFotosOrden: true, exportarOCContpaqi: true, guardarCargaAutomatica: true, accionOcComercial: true, guardarFoliosOc: true,
-  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true,
+  guardarPolizaSeguro: true, prepararImportPolizas: true, importarPolizaSeguro: true, darDeBajaUnidad: true, reactivarUnidad: true, confirmarOrdenTerminada: true, regresarOrdenTerminada: true, corregirTiemposOrden: true, guardarVerificacion: true, guardarGestorVerificacion: true, subirInformeGps: true, eliminarVerificacion: true, guardarPlacaVerificacion: true, marcarExentaVerificacion: true, permitirOcRepetida: true, registrarAvanceManual: true, eliminarAvanceManual: true, asignarTractorPlan: true, eliminarAsignacionPlan: true, guardarRendimientoTractor: true, guardarDiaExtraPlan: true, subirFacturaCombustible: true, eliminarFacturaCombustible: true, sellarFacturaCombustible: true, subirFacturaSeguro: true, sellarFacturaSeguro: true, eliminarFacturaSeguro: true,
   recrearOrdenSinCopia: true, moverSolicitudAOrden: true, guardarLlantasModelo: true, generarOrdenLlantas: true, guardarParoOrden: true, importarCatalogoLlantas: true, actualizarCodigoPiezaManual: true, crearSolicitudDiesel: true, firmarSolicitudDiesel: true, autorizarSolicitudDiesel: true, rechazarSolicitudDiesel: true, guardarFolioComercialCotizacion: true, cambiarRefaccionCotizacion: true, corregirRespuestaItem: true, cambiarFechaLlegadaRefaccion: true, prepararOcProveedor: true, generarOcProveedor: true, marcarOcEnviada: true, cancelarOcProveedor: true,
 };
 function panelEsConsulta_(fn){ return /^get[A-Z]/.test(fn); }
@@ -22729,12 +22749,101 @@ function segTarjetas_(){
   }).join('');
 }
 
+// --- Facturas de seguros con nota contable (dic-2026) ---
+let SEGFAC_DATOS = null;
+function segFacStatus_(t, err){ const el = document.getElementById('segfac-status'); el.textContent = t || ''; el.style.color = err ? 'var(--danger)' : ''; }
+function segFacCargar_(){
+  segFacStatus_('Cargando facturas...');
+  google.script.run
+    .withSuccessHandler(function(r){ if(!r || !r.success){ segFacStatus_((r && r.error) || 'No se pudieron leer las facturas.', true); return; } SEGFAC_DATOS = r.facturas || []; segFacStatus_(''); segFacRender_(); })
+    .withFailureHandler(function(e){ segFacStatus_((e && e.message) || 'No se pudieron leer las facturas.', true); })
+    .getFacturasSeguros(ACCESS_CODE, PANEL_USUARIO);
+}
+function segFacRender_(){
+  const tb = document.getElementById('segfac-tbody');
+  const puede = segPuede_();
+  const q = document.getElementById('seg-buscar').value.trim().toLowerCase();
+  const fEmp = document.getElementById('seg-f-empresa').value;
+  const filas = (SEGFAC_DATOS || []).filter(function(f){
+    if(fEmp && String(f.empresaId || '') !== String(fEmp)) return false;
+    return !q || [f.serie, f.folio, f.aseguradora, f.numeroPoliza, f.empresa, f.emisor, f.uuid].join(' ').toLowerCase().indexOf(q) !== -1;
+  });
+  document.getElementById('segfac-subir').style.display = puede ? '' : 'none';
+  tb.innerHTML = filas.length ? filas.map(function(f){
+    const nota = (f.cajas || []).map(function(c){ return '<div>' + escapeHtml((c.huerta || '¿huerta?') + ' / ' + (c.segmento || '¿seg?')) + ': <b>' + segMoney_(c.importe) + '</b> <span class="seg-sub">(' + c.unidades + ' veh.)</span></div>'; }).join('')
+      + (f.cuenta ? '<div class="seg-sub">Cuenta ' + escapeHtml(f.cuenta) + '</div>' : '')
+      + (f.faltan && f.faltan.length ? '<div class="ah-pred-mal" style="font-size:11.5px;">⚠ ' + f.faltan.map(escapeHtml).join('<br>⚠ ') + '</div>' : '')
+      + (f.selloMensaje ? '<div class="ah-pred-mal" style="font-size:11.5px;">⚠ ' + escapeHtml(f.selloMensaje) + '</div>' : '');
+    let acc = (f.selladaUrl ? '<a class="row-view" href="' + escapeHtml(f.selladaUrl) + '" target="_blank" rel="noopener" title="PDF con la nota contable">Sellada</a>' : '')
+      + (f.pdfUrl ? '<a class="row-view" href="' + escapeHtml(f.pdfUrl) + '" target="_blank" rel="noopener">PDF</a>' : '')
+      + (f.xmlUrl ? '<a class="row-view" href="' + escapeHtml(f.xmlUrl) + '" target="_blank" rel="noopener">XML</a>' : '');
+    if(puede) acc += '<button type="button" class="row-view segfac-sellar" data-id="' + f.id + '" title="Vuelve a armar la nota (después de corregir cuentas o segmentos)">Sellar otra vez</button><button type="button" class="row-view segfac-eliminar" data-id="' + f.id + '">Eliminar</button>';
+    return '<tr><td>' + segFechaTxt_(f.fecha) + '</td><td><b>' + escapeHtml([f.serie, f.folio].filter(Boolean).join(' ') || '—') + '</b><div class="seg-sub">' + escapeHtml(f.emisor || '') + '</div></td>'
+      + '<td>' + escapeHtml(f.aseguradora + ' ' + f.numeroPoliza) + '</td><td>' + escapeHtml((f.empresa || '').split(',')[0]) + '</td>'
+      + '<td>' + segMoney_(f.subtotal) + '</td><td>' + segMoney_(f.iva) + '</td><td><b>' + segMoney_(f.total) + '</b></td><td>' + nota + '</td><td><div class="seg-acc">' + acc + '</div></td></tr>';
+  }).join('') : '<tr><td colspan="9" class="seg-sub">Todavía no hay facturas de seguros' + (q || fEmp ? ' con ese filtro' : '') + '.</td></tr>';
+  tb.querySelectorAll('.segfac-sellar').forEach(function(b){
+    b.addEventListener('click', function(){
+      b.disabled = true; segFacStatus_('Sellando...');
+      google.script.run.withSuccessHandler(function(r){
+        if(!r || !r.success){ b.disabled = false; segFacStatus_((r && r.error) || 'No se pudo sellar.', true); return; }
+        segFacStatus_('✓ Sellada otra vez' + (r.faltan && r.faltan.length ? ' (⚠ ' + r.faltan.join('; ') + ')' : '') + '.', !!(r.faltan && r.faltan.length)); segFacCargar_();
+      }).withFailureHandler(function(e){ b.disabled = false; segFacStatus_((e && e.message) || 'No se pudo sellar.', true); }).sellarFacturaSeguro(ACCESS_CODE, PANEL_USUARIO, Number(b.dataset.id));
+    });
+  });
+  tb.querySelectorAll('.segfac-eliminar').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(!confirm('¿Eliminar esta factura de seguro?')) return;
+      b.disabled = true;
+      google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ b.disabled = false; alert((r && r.error) || 'No se pudo.'); return; } segFacCargar_(); })
+        .withFailureHandler(function(e){ b.disabled = false; alert((e && e.message) || 'No se pudo.'); }).eliminarFacturaSeguro(ACCESS_CODE, PANEL_USUARIO, Number(b.dataset.id));
+    });
+  });
+}
+document.getElementById('segfac-subir').addEventListener('click', function(){
+  const pols = ((SEG_DATOS && SEG_DATOS.polizas) || []).filter(function(p){ return !p.cancelada; })
+    .sort(function(a, b){ return String(b.vigenciaInicio || '').localeCompare(String(a.vigenciaInicio || '')); });
+  document.getElementById('segfac-f-poliza').innerHTML = '<option value="">Buscar su número en el XML</option>' + pols.map(function(p){
+    return '<option value="' + p.id + '">' + escapeHtml(p.aseguradora + ' ' + p.numeroPoliza + (p.empresa ? ' · ' + p.empresa.split(',')[0] : '') + ' · ' + segFechaTxt_(p.vigenciaInicio) + '–' + segFechaTxt_(p.vigenciaFin) + ' · ' + p.unidades.length + ' veh.') + '</option>';
+  }).join('');
+  document.getElementById('segfac-f-xml').value = ''; document.getElementById('segfac-f-pdf').value = '';
+  const st = document.getElementById('segfac-modal-status'); st.className = 'maq-modal-status'; st.textContent = '';
+  document.getElementById('segfac-guardar').disabled = false;
+  document.getElementById('segfac-overlay').classList.add('open');
+});
+document.getElementById('segfac-cerrar').addEventListener('click', function(){ document.getElementById('segfac-overlay').classList.remove('open'); });
+document.getElementById('segfac-guardar').addEventListener('click', function(){
+  const st = document.getElementById('segfac-modal-status'), btn = this;
+  const leer = function(input){ return new Promise(function(ok, mal){ const f = input.files && input.files[0]; if(!f){ ok(null); return; } const rd = new FileReader(); rd.onload = function(){ ok(rd.result); }; rd.onerror = function(){ mal(new Error('No se pudo leer ' + f.name)); }; rd.readAsDataURL(f); }); };
+  btn.disabled = true; st.textContent = 'Subiendo y sellando...'; st.className = 'maq-modal-status show';
+  Promise.all([leer(document.getElementById('segfac-f-xml')), leer(document.getElementById('segfac-f-pdf'))]).then(function(a){
+    if(!a[0] || !a[1]){ btn.disabled = false; st.textContent = 'Adjunta el XML y el PDF de la factura.'; st.className = 'maq-modal-status show err'; return; }
+    google.script.run.withSuccessHandler(function(r){
+      if(!r || !r.success){ btn.disabled = false; st.textContent = (r && r.error) || 'No se pudo subir.'; st.className = 'maq-modal-status show err'; return; }
+      const f = r.factura;
+      st.innerHTML = '✓ Factura ' + escapeHtml([f.serie, f.folio].filter(Boolean).join(' ')) + ' de la póliza ' + escapeHtml(r.poliza) + ': subtotal ' + segMoney_(f.subtotal) + ' en ' + (r.cajas || []).length + ' recuadro(s).'
+        + (r.selladaUrl ? ' <a href="' + escapeHtml(r.selladaUrl) + '" target="_blank" rel="noopener">Ver sellada</a>' : '')
+        + (r.avisos && r.avisos.length ? '<br>⚠ ' + r.avisos.map(escapeHtml).join('<br>⚠ ') : '');
+      st.className = 'maq-modal-status show' + (r.avisos && r.avisos.length ? ' err' : ' ok');
+      segFacCargar_();
+    }).withFailureHandler(function(e){ btn.disabled = false; st.textContent = (e && e.message) || 'No se pudo subir.'; st.className = 'maq-modal-status show err'; })
+      .subirFacturaSeguro(ACCESS_CODE, PANEL_USUARIO, { polizaId: Number(document.getElementById('segfac-f-poliza').value) || 0, xml: a[0], pdf: a[1] });
+  }).catch(function(e){ btn.disabled = false; st.textContent = e.message; st.className = 'maq-modal-status show err'; });
+});
+
 function renderSeguros(){
   if(!SEG_DATOS) return;
   segTarjetas_();
-  const esCmp = SEG_VISTA === 'comparativo';
-  document.getElementById('seg-tabla-wrap').style.display = esCmp ? 'none' : '';
+  const esCmp = SEG_VISTA === 'comparativo', esFac = SEG_VISTA === 'facturas';
+  document.getElementById('seg-tabla-wrap').style.display = (esCmp || esFac) ? 'none' : '';
   document.getElementById('seg-cmp').style.display = esCmp ? '' : 'none';
+  document.getElementById('seg-fac').style.display = esFac ? '' : 'none';
+  if(esFac){
+    document.querySelectorAll('.seg-subtab').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-vista') === SEG_VISTA); });
+    ['seg-solo-auto-wrap', 'seg-ver-pagados-wrap', 'seg-estado'].forEach(function(id){ document.getElementById(id).style.display = 'none'; });
+    if(!SEGFAC_DATOS) segFacCargar_(); else segFacRender_();
+    return;
+  }
   if(esCmp){
     document.querySelectorAll('.seg-subtab').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-vista') === SEG_VISTA); });
     ['seg-solo-auto-wrap', 'seg-ver-pagados-wrap', 'seg-estado'].forEach(function(id){ document.getElementById(id).style.display = 'none'; });
@@ -23373,7 +23482,7 @@ document.getElementById('seg-tarjetas').addEventListener('click', function(e){
 ['seg-buscar', 'seg-estado', 'seg-solo-auto', 'seg-ver-pagados', 'seg-f-empresa', 'seg-f-segmento'].forEach(function(id){
   document.getElementById(id).addEventListener(id === 'seg-buscar' ? 'input' : 'change', renderSeguros);
 });
-document.getElementById('seg-actualizar').addEventListener('click', cargarSeguros);
+document.getElementById('seg-actualizar').addEventListener('click', function(){ SEGFAC_DATOS = null; cargarSeguros(); });
 document.getElementById('seg-add-poliza').addEventListener('click', function(){ segAbrirPoliza_(null); });
 
 // ---------- Importar pólizas desde el PDF de la aseguradora (nov-2026) ----------

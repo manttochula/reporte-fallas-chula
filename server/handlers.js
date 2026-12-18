@@ -10580,15 +10580,28 @@ async function getDieselParaAvance(code, nombreUsuario, codigos, desde) {
   const d0 = /^\d{4}-\d{2}-\d{2}$/.test(String(desde || '')) ? new Date(desde + 'T00:00:00Z') : new Date(Date.now() - 120 * 86400000);
   const inicio = new Date(d0.getTime() - 45 * 86400000);
   const [rows] = await pool.query(
-    'SELECT codigo_unidad, fecha, lectura, implemento, codigo_implemento FROM diesel WHERE eliminado = 0 AND codigo_unidad IN (?) AND fecha >= ? ORDER BY fecha, id',
+    'SELECT codigo_unidad, huerta, fecha, litros, lectura, implemento, codigo_implemento FROM diesel WHERE eliminado = 0 AND codigo_unidad IN (?) AND fecha >= ? ORDER BY fecha, id',
     [cods, inicio]
   );
+  // Dic-2026: precio del litro para el costo = promedio ponderado de las entregas a granel con precio de los 30 días
+  // anteriores a la carga en esa huerta; si no hubo, de cualquier huerta; si tampoco, la última entrega con precio.
+  const [ent] = await pool.query("SELECT huerta, fecha, litros, precio_litro FROM diesel_entregas WHERE eliminado = 0 AND precio_litro > 0 AND litros > 0 AND fecha >= ? ORDER BY fecha", [new Date(inicio.getTime() - 365 * 86400000)]);
+  const precioDe = (fecha, huerta) => {
+    const t = new Date(fecha).getTime(), t0 = t - 30 * 86400000;
+    const prom = (lst) => { const l = lst.reduce((a, e) => a + Number(e.litros), 0); return l > 0 ? lst.reduce((a, e) => a + Number(e.litros) * Number(e.precio_litro), 0) / l : null; };
+    const ventana = ent.filter((e) => { const te = new Date(e.fecha).getTime(); return te <= t && te >= t0; });
+    let p = prom(ventana.filter((e) => nombreClave_(e.huerta) === nombreClave_(huerta)));
+    if (p === null) p = prom(ventana);
+    if (p === null) { const ant = ent.filter((e) => new Date(e.fecha).getTime() <= t); if (ant.length) p = Number(ant[ant.length - 1].precio_litro); }
+    return p === null ? null : Math.round(p * 100) / 100;
+  };
   const cargas = {};
   rows.forEach((r) => {
     const l = r.lectura === null || r.lectura === undefined || r.lectura === '' ? null : Number(r.lectura);
     (cargas[r.codigo_unidad] = cargas[r.codigo_unidad] || []).push({
       fecha: new Date(r.fecha).toISOString(), dia: fechaMx_(r.fecha), lectura: Number.isFinite(l) ? l : null,
       implemento: (r.implemento || r.codigo_implemento || '').toString().trim(),
+      litros: Number(r.litros) || 0, precio: precioDe(r.fecha, r.huerta),
     });
   });
   return { success: true, cargas };

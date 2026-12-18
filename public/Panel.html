@@ -470,6 +470,19 @@
   .ah-avance-operadores tr.ah-op-total td{ font-weight:700; border-bottom:2px solid var(--line); }
   .ah-avance-operadores td.num{ text-align:right; white-space:nowrap; }
   .ah-avance-dias-promedios{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:8px; }
+  /* Dic-2026: gráficas de avance (SVG propio, sin librerías) */
+  .ahg-wrap{ margin:16px 0 6px; }
+  .ahg-filtros{ display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin:0 0 10px; }
+  .ahg-card{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:10px 12px 6px; margin-bottom:12px; position:relative; }
+  .ahg-card h4{ margin:0 0 2px; font-size:13.5px; color:var(--text); font-weight:700; }
+  .ahg-sub{ font-size:12px; color:#9c9c9c; margin-bottom:6px; }
+  .ahg-leyenda{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--text); margin:4px 0; }
+  .ahg-leyenda span i{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .ahg-card svg{ display:block; width:100%; overflow:visible; }
+  .ahg-card svg text{ fill:#9c9c9c; font-size:11px; font-family:'Inter',sans-serif; }
+  .ahg-card svg text.ahg-val{ fill:var(--text); font-weight:600; }
+  .ahg-tip{ position:absolute; pointer-events:none; background:#111314; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 9px; font-size:12px; line-height:1.45; white-space:nowrap; display:none; z-index:5; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .ahg-vacio{ font-size:12.5px; color:#9c9c9c; padding:14px 0; }
   .ah-dia-prom{ border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-width:200px; background:var(--panel); color:var(--text); }
   .ah-dia-prom-act{ font-weight:700; font-size:13px; }
   .ah-dia-prom-num{ font-size:20px; font-weight:800; margin:2px 0; color:var(--amber); }
@@ -4753,6 +4766,26 @@
                 <thead><tr><th>Operador</th><th>Día</th><th>Actividad</th><th>Horas</th><th>Hectáreas</th><th title="Hectáreas por hora de horómetro">ha/h</th><th>% de la huerta</th><th>Pasadas</th><th>Cuadros</th><th>Equipo(s)</th><th>Implemento</th></tr></thead>
                 <tbody id="ah-avance-dias-body"></tbody>
               </table>
+            </div>
+          </div>
+          <!-- Dic-2026 (Carlos): gráficas de avance. Ver ahRenderGraficasAvance_. -->
+          <div id="ahg-wrap" class="ahg-wrap" style="display:none;">
+            <div class="avance-paso" style="margin:14px 0 6px;">Gráficas de avance</div>
+            <div class="ahg-filtros">
+              <div class="maq-field" style="margin-bottom:0;"><label for="ahg-desde">Desde</label><input type="date" id="ahg-desde"></div>
+              <div class="maq-field" style="margin-bottom:0;"><label for="ahg-hasta">Hasta</label><input type="date" id="ahg-hasta"></div>
+              <button type="button" class="export-btn" id="ahg-todo">Todo el periodo</button>
+              <span class="mnt-subtext" style="display:inline;">Respetan también el filtro de actividad de arriba.</span>
+            </div>
+            <div class="ahg-card"><h4>Avance acumulado por actividad</h4><div class="ahg-sub">Hectáreas acumuladas día con día. La línea punteada es el total asignado a esa actividad.</div><div class="ahg-leyenda" id="ahg-ley-acum"></div><div id="ahg-acum"></div><div class="ahg-tip"></div></div>
+            <div class="ahg-card"><h4>Hectáreas por día</h4><div class="ahg-sub">Lo avanzado cada día, por actividad.</div><div class="ahg-leyenda" id="ahg-ley-dia"></div><div id="ahg-dia"></div><div class="ahg-tip"></div></div>
+            <div class="ahg-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                <div><h4>Comparativo de operadores</h4><div class="ahg-sub" id="ahg-op-sub"></div></div>
+                <div class="maq-field" style="margin-bottom:0;min-width:200px;"><label for="ahg-op-medida">Comparar</label>
+                  <select id="ahg-op-medida"><option value="haDia">Promedio ha por día</option><option value="haH">Rendimiento ha por hora</option><option value="ha">Hectáreas totales</option><option value="horas">Horas totales</option><option value="horasDia">Horas por día</option></select></div>
+              </div>
+              <div id="ahg-op"></div><div class="ahg-tip"></div>
             </div>
           </div>
           <!-- Predicción de avance y terminación (nov-2026, Carlos). Ver ahPrediccion_. -->
@@ -10901,6 +10934,159 @@ function ahFechaDia_(dia){
   return dn + ' ' + p[2] + '/' + p[1] + '/' + p[0];
 }
 
+// ---------------------------------------------------------------
+// Dic-2026 (Carlos): gráficas de avance (acumulado, ha por día y comparativo de operadores), con filtro de fechas.
+// SVG propio (el Panel no usa librerías de gráficas). Colores: paleta categórica validada para el fondo oscuro,
+// asignada por actividad en orden alfabético fijo (no cambia al filtrar).
+// ---------------------------------------------------------------
+var AH_GRAF = { acts: [], filas: [] };
+var AHG_COLORES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+function ahgColor_(trabajo){
+  var todas = {}; (AH_ACTIVIDADES || []).forEach(function(a){ if(a.trabajo) todas[a.trabajo] = true; });
+  var orden = Object.keys(todas).sort(function(a, b){ return a.localeCompare(b, 'es'); });
+  var i = orden.indexOf(trabajo); return i >= 0 && i < AHG_COLORES.length ? AHG_COLORES[i] : '#8a8f93';
+}
+function ahgDias_(desde, hasta){ // días de calendario YYYY-MM-DD
+  var out = [], d = new Date(desde + 'T12:00:00'), fin = new Date(hasta + 'T12:00:00');
+  while(d <= fin && out.length < 400){ out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); d.setDate(d.getDate() + 1); }
+  return out;
+}
+function ahgEtiquetaDia_(dia){ var p = dia.split('-'); return p[2] + '/' + p[1]; }
+function ahgEscala_(max){ // tope "redondo" y marcas del eje
+  if(!(max > 0)) max = 1;
+  var paso = Math.pow(10, Math.floor(Math.log10(max / 4))), m = [1, 2, 2.5, 5, 10].find(function(k){ return max / (paso * k) <= 5; }) || 10;
+  paso *= m; var tope = Math.ceil(max / paso) * paso, marcas = [];
+  for(var v = 0; v <= tope + 1e-9; v += paso) marcas.push(Math.round(v * 1000) / 1000);
+  return { tope: tope, marcas: marcas };
+}
+function ahgAttr_(t){ return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function ahgNum_(n, d){ return Number(n || 0).toFixed(d === undefined ? 2 : d); }
+// Tooltip compartido: los elementos con data-tip lo muestran al pasar el mouse.
+function ahgActivarTip_(cont){
+  var card = cont.closest('.ahg-card'), tip = card.querySelector('.ahg-tip');
+  cont.onmousemove = function(ev){
+    var t = ev.target.closest ? ev.target.closest('[data-tip]') : null;
+    cont.querySelectorAll('.ahg-hl').forEach(function(x){ x.style.opacity = 0; });
+    if(!t){ tip.style.display = 'none'; return; }
+    if(t.dataset.hl){ var hl = cont.querySelector('#' + t.dataset.hl); if(hl) hl.style.opacity = 1; }
+    tip.innerHTML = t.dataset.tip; tip.style.display = 'block';
+    var r = card.getBoundingClientRect(), x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+    if(x + tip.offsetWidth > r.width - 6) x = ev.clientX - r.left - tip.offsetWidth - 14;
+    tip.style.left = Math.max(4, x) + 'px'; tip.style.top = y + 'px';
+  };
+  cont.onmouseleave = function(){ tip.style.display = 'none'; cont.querySelectorAll('.ahg-hl').forEach(function(x){ x.style.opacity = 0; }); };
+}
+function ahgLeyenda_(id, trabajos){
+  var el = document.getElementById(id); if(!el) return;
+  el.innerHTML = trabajos.length > 1 ? trabajos.map(function(t){ return '<span><i style="background:' + ahgColor_(t) + '"></i>' + escapeHtml(t) + '</span>'; }).join('') : '';
+}
+function ahRenderGraficasAvance_(){
+  var wrap = document.getElementById('ahg-wrap'); if(!wrap) return;
+  var acts = AH_GRAF.acts || [];
+  if(!acts.length){ wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  var todosDias = []; acts.forEach(function(r){ (r.porDia || []).forEach(function(d){ todosDias.push(d.dia); }); });
+  todosDias.sort();
+  var primero = todosDias[0], ultimo = todosDias[todosDias.length - 1];
+  var dEl = document.getElementById('ahg-desde'), hEl = document.getElementById('ahg-hasta');
+  var desde = dEl.value || primero, hasta = hEl.value || ultimo;
+  if(desde > hasta){ var tmp = desde; desde = hasta; hasta = tmp; }
+  var dias = ahgDias_(desde, hasta);
+  var trabajos = acts.map(function(r){ return r.trabajo; }).sort(function(a, b){ return a.localeCompare(b, 'es'); });
+  var W = Math.max(320, (document.getElementById('ahg-acum').clientWidth || 800)), H = 250, M = { l: 46, r: 14, t: 10, b: 34 };
+  var pw = W - M.l - M.r, ph = H - M.t - M.b;
+  var paso = dias.length > 1 ? pw / (dias.length - 1) : 0, xDia = function(i){ return M.l + (dias.length > 1 ? i * paso : pw / 2); };
+  var cadaEt = Math.max(1, Math.ceil(dias.length / Math.floor(pw / 46)));
+  var ejeX = function(centrado, ancho){
+    return dias.map(function(d, i){ if(i % cadaEt) return ''; var x = centrado ? M.l + (i + 0.5) * ancho : xDia(i); return '<text x="' + x + '" y="' + (H - M.b + 16) + '" text-anchor="middle">' + ahgEtiquetaDia_(d) + '</text>'; }).join('');
+  };
+  var ejeY = function(esc, unidad){
+    return esc.marcas.map(function(v){ var y = M.t + ph - v / esc.tope * ph; return '<line x1="' + M.l + '" x2="' + (W - M.r) + '" y1="' + y + '" y2="' + y + '" stroke="#3A3D3F" stroke-width="1"' + (v ? ' stroke-dasharray="2 3"' : '') + '/><text x="' + (M.l - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + v + (v === esc.tope ? ' ' + unidad : '') + '</text>'; }).join('');
+  };
+  // 1) Acumulado (incluye lo avanzado antes del "Desde").
+  var series = acts.map(function(r){
+    var porDia = {}; (r.porDia || []).forEach(function(d){ porDia[d.dia] = (porDia[d.dia] || 0) + d.ha; });
+    var base = 0; Object.keys(porDia).forEach(function(k){ if(k < desde) base += porDia[k]; });
+    var acum = base, pts = dias.map(function(d){ acum += porDia[d] || 0; return acum; });
+    return { trabajo: r.trabajo, pts: pts, meta: Number(r.haAsignadas) || 0, porDia: porDia };
+  });
+  var maxA = 0; series.forEach(function(s){ maxA = Math.max(maxA, s.meta, s.pts[s.pts.length - 1] || 0); });
+  var escA = ahgEscala_(maxA), yA = function(v){ return M.t + ph - v / escA.tope * ph; };
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '">' + ejeY(escA, 'ha') + ejeX(false);
+  series.forEach(function(s){
+    var c = ahgColor_(s.trabajo);
+    if(s.meta) svg += '<line x1="' + M.l + '" x2="' + (W - M.r) + '" y1="' + yA(s.meta) + '" y2="' + yA(s.meta) + '" stroke="' + c + '" stroke-width="1" stroke-dasharray="5 4" opacity=".7"/>';
+    svg += '<polyline fill="none" stroke="' + c + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' + s.pts.map(function(v, i){ return xDia(i).toFixed(1) + ',' + yA(v).toFixed(1); }).join(' ') + '"/>';
+    var u = s.pts.length - 1;
+    if(u >= 0) svg += '<circle cx="' + xDia(u) + '" cy="' + yA(s.pts[u]) + '" r="4" fill="' + c + '" stroke="#26292B" stroke-width="2"/>';
+  });
+  // Columna de hover por día: guía vertical + todas las actividades.
+  dias.forEach(function(d, i){
+    var x0 = dias.length > 1 ? xDia(i) - paso / 2 : M.l, ancho = dias.length > 1 ? paso : pw;
+    var tip = '<b>' + escapeHtml(ahFechaDia_(d)) + '</b>' + series.map(function(s){ return '<br><span style="color:' + ahgColor_(s.trabajo) + '">●</span> ' + escapeHtml(s.trabajo) + ': ' + ahgNum_(s.pts[i]) + ' ha' + (s.meta ? ' de ' + ahgNum_(s.meta) + ' (' + ahgNum_(s.pts[i] / s.meta * 100, 1) + '%)' : '') + (s.porDia[d] ? ' · +' + ahgNum_(s.porDia[d]) + ' ese día' : ''); }).join('');
+    svg += '<line id="ahg-hl-a' + i + '" class="ahg-hl" x1="' + xDia(i) + '" x2="' + xDia(i) + '" y1="' + M.t + '" y2="' + (M.t + ph) + '" stroke="#9c9c9c" stroke-width="1" opacity="0"/>';
+    svg += '<rect x="' + x0 + '" y="' + M.t + '" width="' + Math.max(1, ancho) + '" height="' + ph + '" fill="transparent" data-hl="ahg-hl-a' + i + '" data-tip="' + ahgAttr_(tip) + '"/>';
+  });
+  document.getElementById('ahg-acum').innerHTML = svg + '</svg>';
+  ahgLeyenda_('ahg-ley-acum', trabajos);
+  ahgActivarTip_(document.getElementById('ahg-acum'));
+  // 2) Hectáreas por día (barras apiladas por actividad, 2px de separación entre segmentos).
+  var anchoB = pw / dias.length, barra = Math.max(2, Math.min(28, anchoB - 4));
+  var maxD = 0; dias.forEach(function(d){ var t = 0; series.forEach(function(s){ t += s.porDia[d] || 0; }); maxD = Math.max(maxD, t); });
+  var escD = ahgEscala_(maxD), yD = function(v){ return v / escD.tope * ph; };
+  svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '">' + ejeY(escD, 'ha') + ejeX(true, anchoB);
+  dias.forEach(function(d, i){
+    var x = M.l + i * anchoB + (anchoB - barra) / 2, base = M.t + ph, total = 0, partes = [];
+    series.forEach(function(s){
+      var v = s.porDia[d] || 0; if(!(v > 0)) return;
+      var h = Math.max(1, yD(v) - (partes.length ? 2 : 0));
+      base -= h; svg += '<rect x="' + x + '" y="' + base + '" width="' + barra + '" height="' + h + '" rx="' + (barra > 8 ? 3 : 1) + '" fill="' + ahgColor_(s.trabajo) + '"/>';
+      base -= 2; total += v; partes.push('<span style="color:' + ahgColor_(s.trabajo) + '">●</span> ' + escapeHtml(s.trabajo) + ': ' + ahgNum_(v) + ' ha');
+    });
+    if(total > 0) svg += '<rect x="' + (M.l + i * anchoB) + '" y="' + M.t + '" width="' + anchoB + '" height="' + ph + '" fill="transparent" data-tip="' + ahgAttr_('<b>' + escapeHtml(ahFechaDia_(d)) + '</b> · ' + ahgNum_(total) + ' ha<br>' + partes.join('<br>')) + '"/>';
+  });
+  document.getElementById('ahg-dia').innerHTML = svg + '</svg>';
+  ahgLeyenda_('ahg-ley-dia', trabajos);
+  ahgActivarTip_(document.getElementById('ahg-dia'));
+  // 3) Operadores (una sola gráfica, barras horizontales, la medida que se elija).
+  var medida = document.getElementById('ahg-op-medida').value;
+  var ops = {};
+  (AH_GRAF.filas || []).forEach(function(f){
+    if(f.dia < desde || f.dia > hasta) return;
+    var o = ops[f.operador] || (ops[f.operador] = { operador: f.operador, ha: 0, horas: 0, haConHoras: 0, dias: {}, diasH: {} });
+    o.ha += f.ha; o.dias[f.dia] = true;
+    if(f.horas !== null && f.horas !== undefined){ o.horas += f.horas; o.haConHoras += f.ha; if(f.horas > 0) o.diasH[f.dia] = true; }
+  });
+  var etiquetas = { haDia: ['ha/día', 2], haH: ['ha/h', 2], ha: ['ha', 2], horas: ['h', 1], horasDia: ['h/día', 1] };
+  var lista = Object.keys(ops).map(function(k){
+    var o = ops[k], nd = Object.keys(o.dias).length, ndh = Object.keys(o.diasH).length;
+    o.valores = { haDia: nd ? o.ha / nd : 0, haH: o.horas > 0 ? o.haConHoras / o.horas : null, ha: o.ha, horas: o.horas > 0 ? o.horas : null, horasDia: ndh ? o.horas / ndh : null };
+    o.nd = nd; return o;
+  }).sort(function(a, b){ return (b.valores[medida] || 0) - (a.valores[medida] || 0) || a.operador.localeCompare(b.operador, 'es'); });
+  document.getElementById('ahg-op-sub').textContent = lista.length + ' operador' + (lista.length === 1 ? '' : 'es') + ' · ' + ahFechaDia_(desde) + ' a ' + ahFechaDia_(hasta) + (medida === 'haH' || medida.indexOf('horas') === 0 ? ' · las horas salen del horómetro de las cargas de diesel' : '');
+  var contOp = document.getElementById('ahg-op');
+  if(!lista.length){ contOp.innerHTML = '<div class="ahg-vacio">Sin avance de operadores en esas fechas.</div>'; }
+  else {
+    var filaH = 30, Hop = lista.length * filaH + 8, Ml = Math.min(200, Math.max(110, Math.max.apply(null, lista.map(function(o){ return o.operador.length; })) * 7.2));
+    var maxO = Math.max.apply(null, lista.map(function(o){ return o.valores[medida] || 0; })) || 1;
+    var pwo = W - Ml - 70, et = etiquetas[medida];
+    svg = '<svg viewBox="0 0 ' + W + ' ' + Hop + '" height="' + Hop + '">';
+    lista.forEach(function(o, i){
+      var v = o.valores[medida], y = 4 + i * filaH, w = v ? Math.max(3, v / maxO * pwo) : 0;
+      var tip = '<b>' + escapeHtml(o.operador) + '</b><br>' + ahgNum_(o.ha) + ' ha en ' + o.nd + ' día' + (o.nd === 1 ? '' : 's') + ' · ' + ahgNum_(o.valores.haDia) + ' ha/día'
+        + (o.valores.horas ? '<br>' + ahgNum_(o.valores.horas, 1) + ' h · ' + ahgNum_(o.valores.horasDia, 1) + ' h/día · ' + ahgNum_(o.valores.haH) + ' ha/h' : '<br>Sin horas de horómetro');
+      svg += '<text x="' + (Ml - 8) + '" y="' + (y + filaH / 2 + 4) + '" text-anchor="end" class="ahg-val" style="font-weight:500">' + escapeHtml(o.operador) + '</text>';
+      if(w) svg += '<rect x="' + Ml + '" y="' + (y + 6) + '" width="' + w + '" height="' + (filaH - 12) + '" rx="4" fill="#338ced"/>';
+      svg += '<text x="' + (Ml + w + 6) + '" y="' + (y + filaH / 2 + 4) + '" class="ahg-val">' + (v === null || v === undefined ? '—' : ahgNum_(v, et[1]) + ' ' + et[0]) + '</text>';
+      svg += '<rect x="0" y="' + y + '" width="' + W + '" height="' + filaH + '" fill="transparent" data-tip="' + ahgAttr_(tip) + '"/>';
+    });
+    contOp.innerHTML = svg + '</svg>';
+    ahgActivarTip_(contOp);
+  }
+}
+['ahg-desde', 'ahg-hasta', 'ahg-op-medida'].forEach(function(id){ var el = document.getElementById(id); if(el) el.addEventListener('change', ahRenderGraficasAvance_); });
+(function(){ var b = document.getElementById('ahg-todo'); if(b) b.addEventListener('click', function(){ document.getElementById('ahg-desde').value = ''; document.getElementById('ahg-hasta').value = ''; ahRenderGraficasAvance_(); }); })();
+
 // Dic-2026 (Carlos): horas e implemento de la captura de diesel en "Avance por día".
 // Horas de un tractor entre 2 cargas = lectura del horómetro de la carga − la de la carga anterior. Se reparten
 // entre los días que ese tractor trabajó en avance en ese periodo, en proporción a sus hectáreas. Un día cae en el
@@ -10944,7 +11130,7 @@ function ahRenderAvancePorDia_(lista){
   var prom = document.getElementById('ah-avance-dias-promedios');
   if(!wrap || !tbody) return;
   var acts = (lista || []).filter(function(r){ return (!AH_ACTIVIDADES_FILTRO_TRABAJO || r.trabajo === AH_ACTIVIDADES_FILTRO_TRABAJO) && r.porDia && r.porDia.length; });
-  if(!acts.length){ wrap.style.display = 'none'; tbody.innerHTML = ''; if(prom) prom.innerHTML = ''; return; }
+  if(!acts.length){ wrap.style.display = 'none'; tbody.innerHTML = ''; if(prom) prom.innerHTML = ''; AH_GRAF = { acts: [], filas: [] }; ahRenderGraficasAvance_(); return; }
   wrap.style.display = '';
   var num = function(n, d){ return Number(n || 0).toFixed(d); };
   if(prom){
@@ -10988,12 +11174,13 @@ function ahRenderAvancePorDia_(lista){
     return { horas: h, implementos: Object.keys(imps).sort() };
   };
   // Un bloque por operador: sus días (lo más reciente arriba) y su promedio por día trabajado.
-  var ops = {};
+  var ops = {}, graf = [];
   acts.forEach(function(r){
     (r.porOperadorDia || []).forEach(function(d){
       var op = ops[d.operador] || (ops[d.operador] = { operador: d.operador, filas: [], dias: {} });
       var hf = horasFila(d);
       op.filas.push({ trabajo: r.trabajo, d: d, h: hf });
+      graf.push({ operador: d.operador, dia: d.dia, trabajo: r.trabajo, ha: d.ha, horas: hf.horas });
       var x = op.dias[d.dia] || (op.dias[d.dia] = { ha: 0, pct: 0, pasadas: 0, cuadros: 0, horas: 0, haConHoras: 0 });
       x.ha += d.ha; x.pct += d.pct; x.pasadas += d.pasadas; x.cuadros += d.cuadros;
       if(hf.horas !== null){ x.horas += hf.horas; x.haConHoras += d.ha; }
@@ -11023,6 +11210,8 @@ function ahRenderAvancePorDia_(lista){
       + '<td class="num">' + num(tot.cuadros / n, 1) + '</td><td>Total: ' + num(tot.ha, 2) + ' ha' + (tot.horas > 0 ? ' · ' + num(tot.horas, 1) + ' h' : '') + '</td><td></td></tr>');
     return filas.join('');
   }).join('');
+  AH_GRAF = { acts: acts, filas: graf };
+  ahRenderGraficasAvance_();
 }
 
 // ---------------------------------------------------------------

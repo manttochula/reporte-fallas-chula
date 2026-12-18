@@ -4804,7 +4804,7 @@
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
                 <div><h4>Costo de diesel por cuadro</h4><div class="ahg-sub" id="ahg-costo-sub"></div></div>
                 <div class="maq-field" style="margin-bottom:0;min-width:200px;"><label for="ahg-costo-medida">Mostrar</label>
-                  <select id="ahg-costo-medida"><option value="costoHa">Diesel $ por ha</option><option value="costo">Costo total de diesel</option></select></div>
+                  <select id="ahg-costo-medida"><option value="costoHa">Diesel $ por ha del cuadro</option><option value="costoHaTrab">Diesel $ por ha trabajada</option><option value="costo">Costo total de diesel</option></select></div>
               </div>
               <div class="ahg-costo-acts" id="ahg-costo-acts"></div>
               <div class="ahg-leyenda" id="ahg-costo-ley"></div>
@@ -11206,11 +11206,15 @@ function ahgRenderMapaCosto_(acts, desde, hasta){
     ahgRenderMapaCosto_(acts, desde, hasta);
   };
   var datos = ahgCostoPorCuadro_(elegidas, AH_GRAF.diesel, AH_GRAF.haEquipoDia || {}, desde, hasta);
-  var val = function(o){ return !o || !(o.costo > 0) ? null : medida === 'costo' ? o.costo : o.costo / o.haConCosto; };
-  var vals = Object.keys(datos).map(function(k){ return val(datos[k]); }).filter(function(v){ return v !== null; }).sort(function(a, b){ return a - b; });
-  var total = 0, haTot = 0; Object.keys(datos).forEach(function(k){ total += datos[k].costo; haTot += datos[k].haConCosto; });
+  // Dic-2026 (Carlos, "no me coinciden"): $/ha del cuadro = costo / hectáreas del cuadro (la medida del cuadro).
+  // $/ha trabajada = costo / ha avanzadas sumando actividades (un cuadro de 1 ha con 5 actividades = 5 ha trabajadas).
+  var haCuadroDe = {}; (AH_CUADROS || []).forEach(function(c){ haCuadroDe[c.id] = ahHaCuadro_(c); });
+  var val = function(o, cid){ if(!o || !(o.costo > 0)) return null; if(medida === 'costo') return o.costo; if(medida === 'costoHaTrab') return o.costo / o.haConCosto; return haCuadroDe[cid] > 0 ? o.costo / haCuadroDe[cid] : null; };
+  var vals = Object.keys(datos).map(function(k){ return val(datos[k], k); }).filter(function(v){ return v !== null; }).sort(function(a, b){ return a - b; });
+  var total = 0, haTot = 0, haCuadros = 0; Object.keys(datos).forEach(function(k){ total += datos[k].costo; haTot += datos[k].haConCosto; if(datos[k].costo > 0) haCuadros += haCuadroDe[k] || 0; });
   document.getElementById('ahg-costo-sub').textContent = (elegidas.length === todas.length ? 'Todas las actividades' : elegidas.length ? elegidas.length + ' actividad' + (elegidas.length === 1 ? '' : 'es') : 'Ninguna actividad elegida') + ' · ' + ahFechaDia_(desde) + ' a ' + ahFechaDia_(hasta)
-    + (total > 0 ? ' · ' + ahMoneda_(total) + ' en ' + vals.length + ' cuadro' + (vals.length === 1 ? '' : 's') + ' (' + ahMoneda_(total / haTot) + '/ha)' : '');
+    + (total > 0 ? ' · ' + ahMoneda_(total) + ' en ' + vals.length + ' cuadro' + (vals.length === 1 ? '' : 's') + ' de ' + ahgNum_(haCuadros) + ' ha (' + ahMoneda_(total / haCuadros) + '/ha del cuadro'
+      + ' · ' + ahgNum_(haTot) + ' ha trabajadas sumando actividades: ' + ahMoneda_(total / haTot) + '/ha trabajada)' : '');
   if(!vals.length){
     cont.style.display = 'none'; vacio.style.display = '';
     vacio.textContent = !elegidas.length ? 'Marca una o más actividades para ver su gasto de diesel.' : AH_GRAF.diesel ? 'Sin costo de diesel calculado en esas fechas (falta la carga de cierre o el precio de las entregas).' : 'Cargando el diesel…';
@@ -11220,6 +11224,7 @@ function ahgRenderMapaCosto_(acts, desde, hasta){
   var cortes = [1, 2, 3, 4].map(function(i){ return vals[Math.min(vals.length - 1, Math.floor(vals.length * i / 5))]; });
   var tramo = function(v){ var i = 0; while(i < 4 && v >= cortes[i]) i++; return i; };
   var fmt = function(v){ return medida === 'costo' ? ahMoneda_(v) : ahMoneda_(v) + '/ha'; };
+  document.getElementById('ahg-costo-ley').title = medida === 'costoHaTrab' ? 'Costo entre las ha avanzadas sumando todas las actividades marcadas' : medida === 'costoHa' ? 'Costo entre las hectáreas del cuadro' : '';
   document.getElementById('ahg-costo-ley').innerHTML = AHG_SECUENCIAL.map(function(c, i){
     var a = i === 0 ? vals[0] : cortes[i - 1], b = i === 4 ? vals[vals.length - 1] : cortes[i];
     return '<span><i style="background:' + c + '"></i>' + fmt(a) + (b !== a ? ' – ' + fmt(b) : '') + '</span>';
@@ -11234,14 +11239,14 @@ function ahgRenderMapaCosto_(acts, desde, hasta){
   AHG_MAPA_COSTO_OBJ = [];
   var bounds = new google.maps.LatLngBounds();
   (AH_CUADROS || []).filter(function(c){ return c.poligono && c.poligono.length >= 3; }).forEach(function(c){
-    var o = datos[c.id], v = val(o);
+    var o = datos[c.id], v = val(o, c.id);
     c.poligono.forEach(function(p){ bounds.extend(p); });
     var color = v === null ? '#9A9D9E' : AHG_SECUENCIAL[tramo(v)];
     var poly = new google.maps.Polygon({ paths: c.poligono, map: AHG_MAPA_COSTO, strokeColor: v === null ? '#ffffff' : color, strokeOpacity: v === null ? 0.35 : 1, strokeWeight: v === null ? 1 : 2, fillColor: color, fillOpacity: v === null ? 0.05 : 0.6 });
     poly.addListener('click', function(ev){
       AHG_MAPA_COSTO_INFO.setContent('<div style="color:#222;font-size:12.5px;line-height:1.5"><b>' + escapeHtml(c.nombre) + '</b> · ' + ahTextoHectareas_(ahHaCuadro_(c))
         + (o ? '<br>Avance en esas fechas: ' + ahgNum_(o.ha) + ' ha' : '<br>Sin avance en esas fechas')
-        + (v !== null ? '<br>Diesel: ' + ahMoneda_(o.costo) + ' (' + ahgNum_(o.litros, 0) + ' L)<br>' + ahMoneda_(o.costo / o.haConCosto) + ' por ha avanzada'
+        + (v !== null ? '<br>Diesel: ' + ahMoneda_(o.costo) + ' (' + ahgNum_(o.litros, 0) + ' L)<br>' + (haCuadroDe[c.id] > 0 ? ahMoneda_(o.costo / haCuadroDe[c.id]) + ' por ha del cuadro<br>' : '') + ahMoneda_(o.costo / o.haConCosto) + ' por ha trabajada (' + ahgNum_(o.haConCosto) + ' ha sumando actividades)'
           + (Object.keys(o.porAct).length > 1 ? Object.keys(o.porAct).sort().map(function(t){ return '<br>· ' + escapeHtml(t) + ': ' + ahMoneda_(o.porAct[t]); }).join('') : '') : '') + '</div>');
       AHG_MAPA_COSTO_INFO.setPosition(ev.latLng); AHG_MAPA_COSTO_INFO.open(AHG_MAPA_COSTO);
     });

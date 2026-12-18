@@ -482,6 +482,11 @@
   .ahg-card svg text{ fill:#9c9c9c; font-size:11px; font-family:'Inter',sans-serif; }
   .ahg-card svg text.ahg-val{ fill:var(--text); font-weight:600; }
   .ahg-tip{ position:absolute; pointer-events:none; background:#111314; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 9px; font-size:12px; line-height:1.45; white-space:nowrap; display:none; z-index:5; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .ahg-costo-acts{ display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; }
+  .ahg-costo-acts label{ display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border:1px solid var(--line); border-radius:16px; font-size:12.5px; color:var(--text); cursor:pointer; user-select:none; }
+  .ahg-costo-acts label.on{ border-color:#9c9c9c; background:#2F3234; }
+  .ahg-costo-acts input{ accent-color:#f08a3c; width:14px; height:14px; margin:0; }
+  .ahg-costo-acts b{ font-weight:600; color:#f9b97a; }
   .ahg-vacio{ font-size:12.5px; color:#9c9c9c; padding:14px 0; }
   .ah-dia-prom{ border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-width:200px; background:var(--panel); color:var(--text); }
   .ah-dia-prom-act{ font-weight:700; font-size:13px; }
@@ -4801,6 +4806,7 @@
                 <div class="maq-field" style="margin-bottom:0;min-width:200px;"><label for="ahg-costo-medida">Mostrar</label>
                   <select id="ahg-costo-medida"><option value="costoHa">Diesel $ por ha</option><option value="costo">Costo total de diesel</option></select></div>
               </div>
+              <div class="ahg-costo-acts" id="ahg-costo-acts"></div>
               <div class="ahg-leyenda" id="ahg-costo-ley"></div>
               <div id="ahg-costo-mapa" style="width:100%;height:420px;border-radius:6px;border:1.5px solid var(--line);overflow:hidden;"></div>
               <div id="ahg-costo-vacio" class="ahg-vacio" style="display:none;"></div>
@@ -11154,7 +11160,7 @@ function ahRenderGraficasAvance_(){
 // Dic-2026 (Carlos): costo de diesel por cuadro en el mapa. Costo de un tractor en un día (ver
 // ahHorasDieselPorEquipoDia_) se reparte entre los cuadros que trabajó ese día según sus ha; se suman las
 // actividades visibles (filtro de actividad) en las fechas elegidas. Color = escala de un solo tono (más oscuro = más caro).
-var AHG_MAPA_COSTO = null, AHG_MAPA_COSTO_OBJ = [], AHG_MAPA_COSTO_INFO = null;
+var AHG_MAPA_COSTO = null, AHG_MAPA_COSTO_OBJ = [], AHG_MAPA_COSTO_INFO = null, AHG_COSTO_SEL = null;
 var AHG_SECUENCIAL = ['#fde4c8', '#f9b97a', '#f08a3c', '#d4621a', '#a54210'];
 function ahgCostoPorCuadro_(acts, diesel, haEquipoDia, desde, hasta){
   var out = {};
@@ -11165,9 +11171,9 @@ function ahgCostoPorCuadro_(acts, diesel, haEquipoDia, desde, hasta){
         var x = diesel && diesel[eq] ? diesel[eq][dia] : null, tot = (haEquipoDia[eq] || {})[dia] || 0;
         var cs = r.eqDiaCuadro[eq][dia];
         Object.keys(cs).forEach(function(cid){
-          var o = out[cid] || (out[cid] = { costo: 0, haConCosto: 0, ha: 0, litros: 0 });
+          var o = out[cid] || (out[cid] = { costo: 0, haConCosto: 0, ha: 0, litros: 0, porAct: {} });
           o.ha += cs[cid];
-          if(x && x.costo !== null && tot > 0){ o.costo += x.costo * cs[cid] / tot; o.litros += (x.litros || 0) * cs[cid] / tot; o.haConCosto += cs[cid]; }
+          if(x && x.costo !== null && tot > 0){ var c = x.costo * cs[cid] / tot; o.costo += c; o.porAct[r.trabajo] = (o.porAct[r.trabajo] || 0) + c; o.litros += (x.litros || 0) * cs[cid] / tot; o.haConCosto += cs[cid]; }
         });
       });
     });
@@ -11178,15 +11184,36 @@ function ahgRenderMapaCosto_(acts, desde, hasta){
   var cont = document.getElementById('ahg-costo-mapa'), vacio = document.getElementById('ahg-costo-vacio');
   if(!cont) return;
   var medida = document.getElementById('ahg-costo-medida').value;
-  var datos = ahgCostoPorCuadro_(acts, AH_GRAF.diesel, AH_GRAF.haEquipoDia || {}, desde, hasta);
+  // Dic-2026 (Carlos): elegir una o varias actividades; el gasto se va sumando con las que se marquen.
+  var todas = (AH_GRAF.todas && AH_GRAF.todas.length ? AH_GRAF.todas : acts).slice().sort(function(a, b){ return a.trabajo.localeCompare(b.trabajo, 'es'); });
+  var nombres = todas.map(function(r){ return r.trabajo; });
+  if(!AHG_COSTO_SEL || AHG_COSTO_SEL.huerta !== AH_HUERTA_ACTUAL){
+    AHG_COSTO_SEL = { huerta: AH_HUERTA_ACTUAL, sel: AH_ACTIVIDADES_FILTRO_TRABAJO ? [AH_ACTIVIDADES_FILTRO_TRABAJO] : nombres.slice() };
+  }
+  AHG_COSTO_SEL.sel = AHG_COSTO_SEL.sel.filter(function(t){ return nombres.indexOf(t) >= 0; });
+  var elegidas = todas.filter(function(r){ return AHG_COSTO_SEL.sel.indexOf(r.trabajo) >= 0; });
+  var costoAct = ahgCostoPorCuadro_(todas, AH_GRAF.diesel, AH_GRAF.haEquipoDia || {}, desde, hasta), subAct = {};
+  Object.keys(costoAct).forEach(function(k){ Object.keys(costoAct[k].porAct).forEach(function(t){ subAct[t] = (subAct[t] || 0) + costoAct[k].porAct[t]; }); });
+  var actsCont = document.getElementById('ahg-costo-acts');
+  actsCont.innerHTML = '<label class="' + (elegidas.length === todas.length ? 'on' : '') + '"><input type="checkbox" data-todas="1"' + (elegidas.length === todas.length ? ' checked' : '') + '> Todas</label>'
+    + todas.map(function(r){ var on = AHG_COSTO_SEL.sel.indexOf(r.trabajo) >= 0;
+      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" value="' + escapeHtml(r.trabajo) + '"' + (on ? ' checked' : '') + '> ' + escapeHtml(r.trabajo) + (subAct[r.trabajo] ? ' <b>' + ahMoneda_(subAct[r.trabajo]) + '</b>' : '') + '</label>'; }).join('');
+  actsCont.onchange = function(ev){
+    var cb = ev.target;
+    if(cb.dataset.todas) AHG_COSTO_SEL.sel = cb.checked ? nombres.slice() : [];
+    else if(cb.checked){ if(AHG_COSTO_SEL.sel.indexOf(cb.value) < 0) AHG_COSTO_SEL.sel.push(cb.value); }
+    else AHG_COSTO_SEL.sel = AHG_COSTO_SEL.sel.filter(function(t){ return t !== cb.value; });
+    ahgRenderMapaCosto_(acts, desde, hasta);
+  };
+  var datos = ahgCostoPorCuadro_(elegidas, AH_GRAF.diesel, AH_GRAF.haEquipoDia || {}, desde, hasta);
   var val = function(o){ return !o || !(o.costo > 0) ? null : medida === 'costo' ? o.costo : o.costo / o.haConCosto; };
   var vals = Object.keys(datos).map(function(k){ return val(datos[k]); }).filter(function(v){ return v !== null; }).sort(function(a, b){ return a - b; });
   var total = 0, haTot = 0; Object.keys(datos).forEach(function(k){ total += datos[k].costo; haTot += datos[k].haConCosto; });
-  document.getElementById('ahg-costo-sub').textContent = (AH_ACTIVIDADES_FILTRO_TRABAJO || 'Todas las actividades') + ' · ' + ahFechaDia_(desde) + ' a ' + ahFechaDia_(hasta)
+  document.getElementById('ahg-costo-sub').textContent = (elegidas.length === todas.length ? 'Todas las actividades' : elegidas.length ? elegidas.length + ' actividad' + (elegidas.length === 1 ? '' : 'es') : 'Ninguna actividad elegida') + ' · ' + ahFechaDia_(desde) + ' a ' + ahFechaDia_(hasta)
     + (total > 0 ? ' · ' + ahMoneda_(total) + ' en ' + vals.length + ' cuadro' + (vals.length === 1 ? '' : 's') + ' (' + ahMoneda_(total / haTot) + '/ha)' : '');
   if(!vals.length){
     cont.style.display = 'none'; vacio.style.display = '';
-    vacio.textContent = AH_GRAF.diesel ? 'Sin costo de diesel calculado en esas fechas (falta la carga de cierre o el precio de las entregas).' : 'Cargando el diesel…';
+    vacio.textContent = !elegidas.length ? 'Marca una o más actividades para ver su gasto de diesel.' : AH_GRAF.diesel ? 'Sin costo de diesel calculado en esas fechas (falta la carga de cierre o el precio de las entregas).' : 'Cargando el diesel…';
     document.getElementById('ahg-costo-ley').innerHTML = ''; return;
   }
   // 5 tramos por cuantiles (cada color agrupa ~la misma cantidad de cuadros).
@@ -11214,7 +11241,8 @@ function ahgRenderMapaCosto_(acts, desde, hasta){
     poly.addListener('click', function(ev){
       AHG_MAPA_COSTO_INFO.setContent('<div style="color:#222;font-size:12.5px;line-height:1.5"><b>' + escapeHtml(c.nombre) + '</b> · ' + ahTextoHectareas_(ahHaCuadro_(c))
         + (o ? '<br>Avance en esas fechas: ' + ahgNum_(o.ha) + ' ha' : '<br>Sin avance en esas fechas')
-        + (v !== null ? '<br>Diesel: ' + ahMoneda_(o.costo) + ' (' + ahgNum_(o.litros, 0) + ' L)<br>' + ahMoneda_(o.costo / o.haConCosto) + ' por ha avanzada' : '') + '</div>');
+        + (v !== null ? '<br>Diesel: ' + ahMoneda_(o.costo) + ' (' + ahgNum_(o.litros, 0) + ' L)<br>' + ahMoneda_(o.costo / o.haConCosto) + ' por ha avanzada'
+          + (Object.keys(o.porAct).length > 1 ? Object.keys(o.porAct).sort().map(function(t){ return '<br>· ' + escapeHtml(t) + ': ' + ahMoneda_(o.porAct[t]); }).join('') : '') : '') + '</div>');
       AHG_MAPA_COSTO_INFO.setPosition(ev.latLng); AHG_MAPA_COSTO_INFO.open(AHG_MAPA_COSTO);
     });
     AHG_MAPA_COSTO_OBJ.push(poly);
@@ -11371,7 +11399,8 @@ function ahRenderAvancePorDia_(lista){
       + '<td class="num">' + num(tot.cuadros / n, 1) + '</td><td>Total: ' + num(tot.ha, 2) + ' ha' + (tot.horas > 0 ? ' · ' + num(tot.horas, 1) + ' h' : '') + (tot.costo > 0 ? ' · ' + ahMoneda_(tot.costo) : '') + '</td><td></td></tr>');
     return filas.join('');
   }).join('');
-  AH_GRAF = { acts: acts, filas: graf, nombresEq: nombresEq, diesel: diesel, haEquipoDia: haEquipoDia };
+  AH_GRAF = { acts: acts, filas: graf, nombresEq: nombresEq, diesel: diesel, haEquipoDia: haEquipoDia,
+    todas: (lista || []).filter(function(r){ return r.porDia && r.porDia.length; }) };
   ahRenderGraficasAvance_();
 }
 

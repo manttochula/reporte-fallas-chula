@@ -9954,17 +9954,63 @@ function ahCargarSecciones_(huerta){
     .withFailureHandler(function(){ AH_SECCIONES = []; ahPintarSecciones_(); })
     .getSeccionesHuerta(ACCESS_CODE, PANEL_USUARIO, huerta);
 }
-function ahBotonesSecciones_(contId, selectorChecks){
-  var cont = document.getElementById(contId); if(!cont) return;
-  var existentes = {}; document.querySelectorAll(selectorChecks).forEach(function(cb){ existentes[String(cb.dataset.cuadro || cb.value)] = cb; });
-  var secs = (AH_SECCIONES || []).filter(function(sc){ return sc.cuadros.some(function(id){ return existentes[String(id)] && !existentes[String(id)].disabled; }); });
-  cont.innerHTML = secs.length ? '<span class="mnt-subtext" style="display:inline;align-self:center;">Secciones:</span>' + secs.map(function(sc){ return '<button type="button" class="export-btn ah-sec-sel" data-id="' + sc.id + '" style="padding:3px 9px;font-size:12px;">' + escapeHtml(sc.nombre) + ' (' + sc.cuadros.length + ')</button>'; }).join('') : '';
-  cont.querySelectorAll('.ah-sec-sel').forEach(function(b){ b.addEventListener('click', function(){
-    var sc = AH_SECCIONES.find(function(x){ return String(x.id) === b.dataset.id; }); if(!sc) return;
-    var cbs = sc.cuadros.map(function(id){ return existentes[String(id)]; }).filter(function(cb){ return cb && !cb.disabled; });
-    var todos = cbs.every(function(cb){ return cb.checked; });
-    cbs.forEach(function(cb){ cb.checked = !todos; cb.dispatchEvent(new Event('change', { bubbles: true })); });
-  }); });
+// Dic-2026 (Carlos): los cuadros se muestran AGRUPADOS por sección y se seleccionan por cuadro, por sección
+// (casilla del encabezado) o todos (casilla "Seleccionar todos"). Un cuadro que está en varias secciones
+// se muestra en la primera (por nombre), pero la casilla de cada sección marca TODOS sus cuadros.
+function ahGruposPorSeccion_(lista, idDe, nombreDe){
+  var orden = function(a, b){ return (nombreDe(a) || '').localeCompare(nombreDe(b) || '', 'es', { numeric: true }); };
+  var primera = {};
+  (AH_SECCIONES || []).forEach(function(sc){ sc.cuadros.forEach(function(id){ if(!primera[String(id)]) primera[String(id)] = sc; }); });
+  var grupos = (AH_SECCIONES || []).map(function(sc){ return { sec: sc, nombre: sc.nombre, items: [] }; });
+  var sin = { sec: null, nombre: 'Sin sección', items: [] };
+  lista.forEach(function(x){
+    var sc = primera[String(idDe(x))];
+    var g = sc ? grupos.find(function(gr){ return gr.sec === sc; }) : sin;
+    g.items.push(x);
+  });
+  grupos = grupos.filter(function(g){ return g.items.length; });
+  if(sin.items.length) grupos.push(sin);
+  grupos.forEach(function(g){ g.items.sort(orden); });
+  return grupos;
+}
+// Encabezado de un grupo (o la barra de "Seleccionar todos"). gi = índice del grupo, '' = todos.
+function ahHtmlEncabezadoGrupo_(g, gi, ancho){
+  var est = 'display:flex;align-items:center;gap:6px;margin:' + (gi === '' ? '0 0 4px' : '8px 0 2px') + ';font-size:13px;' + (ancho ? 'grid-column:1/-1;flex-basis:100%;' : '');
+  if(gi === '') return '<label class="ah-grp-fila" style="' + est + 'cursor:pointer;"><input type="checkbox" class="ah-todos-chk" style="width:auto;accent-color:var(--amber);"> <b>Seleccionar todos</b></label>';
+  return '<label class="ah-grp-fila" style="' + est + 'cursor:pointer;border-bottom:1px solid var(--line);padding-bottom:2px;"><input type="checkbox" class="ah-grp-chk" data-grp="' + gi + '" data-sec="' + (g.sec ? g.sec.id : '') + '" style="width:auto;accent-color:var(--amber);"> <b>' + escapeHtml(g.nombre) + '</b> <span class="mnt-subtext" style="display:inline;">(' + g.items.length + ')</span></label>';
+}
+// Casillas de cuadro de un contenedor (las que tienen data-grp).
+function ahItemsGrupo_(cont, chk){
+  var items = Array.from(cont.querySelectorAll('input[data-grp]:not(.ah-grp-chk)'));
+  if(!chk || chk.classList.contains('ah-todos-chk')) return items;
+  var sc = chk.dataset.sec ? (AH_SECCIONES || []).find(function(x){ return String(x.id) === chk.dataset.sec; }) : null;
+  if(sc){ var ids = sc.cuadros.map(String); return items.filter(function(cb){ return ids.indexOf(String(cb.dataset.cuadro || cb.value)) !== -1; }); }
+  return items.filter(function(cb){ return cb.dataset.grp === chk.dataset.grp; });
+}
+function ahSyncGrupos_(cont){
+  if(typeof cont === 'string') cont = document.getElementById(cont);
+  if(!cont) return;
+  cont.querySelectorAll('.ah-grp-chk, .ah-todos-chk').forEach(function(h){
+    var its = ahItemsGrupo_(cont, h).filter(function(cb){ return !cb.disabled; });
+    var n = its.filter(function(cb){ return cb.checked; }).length;
+    h.checked = its.length > 0 && n === its.length; h.indeterminate = n > 0 && n < its.length; h.disabled = !its.length;
+  });
+}
+function ahActivarGrupos_(contId){
+  var cont = document.getElementById(contId); if(!cont || cont.dataset.gruposListos) return;
+  cont.dataset.gruposListos = '1';
+  cont.addEventListener('change', function(ev){
+    var h = ev.target;
+    if(h.classList && (h.classList.contains('ah-grp-chk') || h.classList.contains('ah-todos-chk'))){
+      var valor = h.checked; // (cada cambio vuelve a calcular los encabezados: se guarda antes)
+      ahItemsGrupo_(cont, h).forEach(function(cb){ if(!cb.disabled && cb.checked !== valor){ cb.checked = valor; cb.dispatchEvent(new Event('change', { bubbles: true })); } });
+    }
+    ahSyncGrupos_(cont);
+  });
+}
+// Antes eran botones por sección arriba de la lista; ahora la selección por sección está en los encabezados.
+function ahBotonesSecciones_(contId){
+  var cont = document.getElementById(contId); if(cont) cont.innerHTML = '';
 }
 function ahPintarSecciones_(){
   var puede = puedeCapturarPestana('avance_huerta');
@@ -9985,8 +10031,12 @@ function ahPintarSecciones_(){
     }); });
   }
   var nb = document.getElementById('ah-btn-nueva-seccion'); if(nb) nb.style.display = puede && (AH_CUADROS || []).length ? '' : 'none';
-  ahBotonesSecciones_('ah-asignar-secciones', '#ah-asignar-cuadros-grid input[type=checkbox]');
-  ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk');
+  ahBotonesSecciones_('ah-asignar-secciones');
+  ahBotonesSecciones_('ahm-secciones');
+  // Dic-2026: los cuadros se agrupan por sección: al cambiar las secciones se vuelven a pintar las listas.
+  if(document.getElementById('ah-cuadros-chips')) ahRenderCuadrosChips_();
+  if(document.getElementById('ah-asignar-cuadros-grid').children.length) ahPintarAsignarCuadrosGrid_();
+  var ahmT = document.getElementById('ahm-f-trabajo'); if(ahmT && ahmT.value) ahmRenderCuadros_();
 }
 function ahAbrirSeccion_(sc){
   document.getElementById('ah-seccion-form').style.display = '';
@@ -10088,19 +10138,31 @@ function ahmTrabajos_(){
 function ahmRenderCuadros_(){
   var trabajo = document.getElementById('ahm-f-trabajo').value;
   var cont = document.getElementById('ahm-cuadros');
-  if(!trabajo){ cont.innerHTML = '<div class="mnt-subtext">Elige primero la actividad.</div>'; ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk'); return; }
+  if(!trabajo){ cont.innerHTML = '<div class="mnt-subtext">Elige primero la actividad.</div>'; ahBotonesSecciones_('ahm-secciones'); return; }
+  // Dic-2026: conserva lo marcado y los % al volver a pintar (p. ej. cuando llegan las secciones).
+  var prevChk = {}, prevPct = {};
+  cont.querySelectorAll('.ahm-chk').forEach(function(cb){ prevChk[cb.dataset.cuadro] = cb.checked; });
+  cont.querySelectorAll('.ahm-pct').forEach(function(i){ prevPct[i.dataset.cuadro] = i.value; });
+  var mismoTrabajo = cont.dataset.trabajo === trabajo; cont.dataset.trabajo = trabajo;
   var acts = (AH_ACTIVIDADES || []).filter(function(a){ return (a.trabajo || '').trim().toUpperCase() === trabajo.trim().toUpperCase(); })
     .sort(function(a, b){ return (a.cuadroNombre || '').localeCompare(b.cuadroNombre || '', 'es', { numeric: true }); });
   if(!acts.length){ cont.innerHTML = '<div class="mnt-subtext">Ningún cuadro tiene esta actividad planeada.</div>'; return; }
-  cont.innerHTML = acts.map(function(a){
-    var hecho = a.estado === 'completado';
-    var pct = hecho ? 100 : Math.round((Number(a.porcentaje) || 0) * 10) / 10;
-    return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:1px solid var(--line);">'
-      + '<label style="flex:1;display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="ahm-chk" data-cuadro="' + a.cuadroId + '" style="width:auto;"' + (hecho ? ' disabled' : '') + '> '
-      + '<b>' + escapeHtml(a.cuadroNombre || '') + '</b> <span class="mnt-subtext" style="display:inline;">' + (hecho ? '(ya completado)' : '(lleva ' + pct + '%)') + '</span></label>'
-      + '<input type="number" class="ahm-pct" data-cuadro="' + a.cuadroId + '" min="1" max="100" step="1" value="100" style="width:70px;"' + (hecho ? ' disabled' : '') + '> %</div>';
+  var grupos = ahGruposPorSeccion_(acts, function(a){ return a.cuadroId; }, function(a){ return a.cuadroNombre; });
+  var conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].sec);
+  cont.innerHTML = ahHtmlEncabezadoGrupo_(null, '', false) + grupos.map(function(g, gi){
+    return (conTitulos ? ahHtmlEncabezadoGrupo_(g, gi, false) : '') + g.items.map(function(a){
+      var hecho = a.estado === 'completado';
+      var pct = hecho ? 100 : Math.round((Number(a.porcentaje) || 0) * 10) / 10;
+      var k = String(a.cuadroId);
+      return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:1px solid var(--line);">'
+        + '<label style="flex:1;display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="ahm-chk" data-grp="' + gi + '" data-cuadro="' + a.cuadroId + '" style="width:auto;"' + (hecho ? ' disabled' : (mismoTrabajo && prevChk[k] ? ' checked' : '')) + '> '
+        + '<b>' + escapeHtml(a.cuadroNombre || '') + '</b> <span class="mnt-subtext" style="display:inline;">' + (hecho ? '(ya completado)' : '(lleva ' + pct + '%)') + '</span></label>'
+        + '<input type="number" class="ahm-pct" data-cuadro="' + a.cuadroId + '" min="1" max="100" step="1" value="' + (mismoTrabajo && prevPct[k] ? escapeHtml(prevPct[k]) : '100') + '" style="width:70px;"' + (hecho ? ' disabled' : '') + '> %</div>';
+    }).join('');
   }).join('');
-  ahBotonesSecciones_('ahm-secciones', '#ahm-cuadros .ahm-chk');
+  ahBotonesSecciones_('ahm-secciones');
+  ahActivarGrupos_('ahm-cuadros');
+  ahSyncGrupos_(cont);
 }
 function ahmCargarLista_(){
   var cont = document.getElementById('ahm-lista');
@@ -10284,7 +10346,12 @@ function ahRenderCuadrosChips_(){
     totalEl.textContent = AH_CUADROS.length + ' cuadro' + (AH_CUADROS.length === 1 ? '' : 's') + ' · ' + ahTextoHectareas_(totalHa) + ' en total (medido con el contorno dibujado)';
     totalEl.style.display = '';
   }
-  wrap.innerHTML = AH_CUADROS.map(function(c){
+  // Dic-2026: agrupados por sección (si hay secciones).
+  var gruposCh = ahGruposPorSeccion_(AH_CUADROS, function(c){ return c.id; }, function(c){ return c.nombre; });
+  var titulosCh = gruposCh.length > 1 || (gruposCh[0] && gruposCh[0].sec);
+  wrap.innerHTML = gruposCh.map(function(g){
+    var ha = g.items.reduce(function(t, c){ return t + ahAreaHectareas_(c.poligono); }, 0);
+    return (titulosCh ? '<div style="flex-basis:100%;margin:6px 0 0;font-size:13px;border-bottom:1px solid var(--line);"><b>' + escapeHtml(g.nombre) + '</b> <span class="mnt-subtext" style="display:inline;">· ' + g.items.length + ' cuadro' + (g.items.length === 1 ? '' : 's') + ' · ' + ahTextoHectareas_(ha) + '</span></div>' : '') + g.items.map(function(c){
     var surcosTexto = (c.surcos !== null && c.surcos !== undefined) ? (c.surcos + ' surcos') : 'sin surcos';
     var tieneDir = c.direccionSurcos !== null && c.direccionSurcos !== undefined;
     return '<span class="ah-cuadro-chip">' + escapeHtml(c.nombre)
@@ -10292,6 +10359,7 @@ function ahRenderCuadrosChips_(){
       + ' <a href="#" data-id="' + c.id + '" data-surcos="' + (c.surcos === null || c.surcos === undefined ? '' : c.surcos) + '" class="ah-cuadro-surcos" title="Definir/cambiar el número de surcos de este cuadro">· ' + surcosTexto + ' ✏️</a>'
       + ' <a href="#" data-id="' + c.id + '" class="ah-cuadro-direccion' + (tieneDir ? '' : ' ah-cuadro-direccion-falta') + '" title="Trazar en el mapa hacia dónde van los surcos de este cuadro">· ' + (tieneDir ? (ahFlechaRumbo_(c.direccionSurcos) + ' dirección') : 'sin dirección') + ' ✏️</a>'
       + ' <a href="#" data-id="' + c.id + '" class="ah-cuadro-eliminar" title="Borrar este cuadro">✕</a></span>';
+  }).join('');
   }).join('');
 }
 
@@ -10585,11 +10653,22 @@ function ahPoblarSelectAsignarCatalogo_(){
 }
 
 function ahPoblarAsignarCuadrosGrid_(){
-  var grid = document.getElementById('ah-asignar-cuadros-grid');
-  grid.innerHTML = (AH_CUADROS || []).map(function(c){
-    return '<label class="usr-huerta-check"><input type="checkbox" value="' + c.id + '"> ' + escapeHtml(c.nombre) + '</label>';
-  }).join('');
+  ahPintarAsignarCuadrosGrid_();
   ahPintarSecciones_();
+}
+// Dic-2026: agrupado por sección, con "Seleccionar todos" y casilla por sección. Conserva lo ya marcado.
+function ahPintarAsignarCuadrosGrid_(){
+  var grid = document.getElementById('ah-asignar-cuadros-grid');
+  var marcados = {}; grid.querySelectorAll('input.ah-cchk:checked').forEach(function(cb){ marcados[cb.value] = true; });
+  var grupos = ahGruposPorSeccion_(AH_CUADROS || [], function(c){ return c.id; }, function(c){ return c.nombre; });
+  var conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].sec);
+  grid.innerHTML = ((AH_CUADROS || []).length ? ahHtmlEncabezadoGrupo_(null, '', true) : '') + grupos.map(function(g, gi){
+    return (conTitulos ? ahHtmlEncabezadoGrupo_(g, gi, true) : '') + g.items.map(function(c){
+      return '<label class="usr-huerta-check"><input type="checkbox" class="ah-cchk" data-grp="' + gi + '" value="' + c.id + '"' + (marcados[String(c.id)] ? ' checked' : '') + '> ' + escapeHtml(c.nombre) + '</label>';
+    }).join('');
+  }).join('');
+  ahActivarGrupos_('ah-asignar-cuadros-grid');
+  ahSyncGrupos_(grid);
 }
 
 function ahRenderAsignarSeccion_(){
@@ -11565,7 +11644,7 @@ function ahDibujarPoligonosSeleccionables_(){
 function ahAbrirModalSeleccionMapa_(){
   // Precarga lo que ya estuviera marcado a mano en la lista de casillas.
   AH_SELECCION_CUADROS_MAPA = new Set(
-    Array.prototype.filter.call(document.querySelectorAll('#ah-asignar-cuadros-grid input[type=checkbox]'), function(cb){ return cb.checked; })
+    Array.prototype.filter.call(document.querySelectorAll('#ah-asignar-cuadros-grid input.ah-cchk'), function(cb){ return cb.checked; })
       .map(function(cb){ return Number(cb.value); })
   );
   document.getElementById('ah-mapa-seleccion-status').textContent = '';
@@ -11590,9 +11669,10 @@ document.getElementById('ah-mapa-seleccion-overlay').addEventListener('click', f
   if(ev.target === document.getElementById('ah-mapa-seleccion-overlay')) ahCerrarModalSeleccionMapa_();
 });
 document.getElementById('ah-mapa-seleccion-btn-listo').addEventListener('click', function(){
-  document.querySelectorAll('#ah-asignar-cuadros-grid input[type=checkbox]').forEach(function(cb){
+  document.querySelectorAll('#ah-asignar-cuadros-grid input.ah-cchk').forEach(function(cb){
     cb.checked = AH_SELECCION_CUADROS_MAPA.has(Number(cb.value));
   });
+  ahSyncGrupos_('ah-asignar-cuadros-grid');
   ahCerrarModalSeleccionMapa_();
 });
 
@@ -11805,7 +11885,7 @@ document.getElementById('ah-btn-asignar-cuadros').addEventListener('click', func
   var statusEl = document.getElementById('ah-asignar-status');
   var huerta = AH_HUERTA_ACTUAL;
   var catalogoId = Number(document.getElementById('ah-f-asignar-catalogo').value);
-  var cuadroIds = Array.from(document.querySelectorAll('#ah-asignar-cuadros-grid input[type=checkbox]:checked')).map(function(cb){ return Number(cb.value); });
+  var cuadroIds = Array.from(document.querySelectorAll('#ah-asignar-cuadros-grid input.ah-cchk:checked')).map(function(cb){ return Number(cb.value); });
   var equipoCodigo = document.getElementById('ah-f-asignar-equipo').value;
   var implementoCodigo = document.getElementById('ah-f-asignar-implemento').value;
   var operadorNombre = document.getElementById('ah-f-asignar-operador').value;
@@ -11836,7 +11916,8 @@ document.getElementById('ah-btn-asignar-cuadros').addEventListener('click', func
       if(result.omitidas) partes.push(result.omitidas + (result.omitidas === 1 ? ' ya la tenía' : ' ya la tenían'));
       statusEl.textContent = partes.length ? partes.join(', ') + '.' : 'Listo.';
       statusEl.className = 'maq-modal-status show ok';
-      document.querySelectorAll('#ah-asignar-cuadros-grid input[type=checkbox]').forEach(function(cb){ cb.checked = false; });
+      document.querySelectorAll('#ah-asignar-cuadros-grid input.ah-cchk').forEach(function(cb){ cb.checked = false; });
+      ahSyncGrupos_('ah-asignar-cuadros-grid');
       document.getElementById('ah-f-asignar-equipo').value = '';
       document.getElementById('ah-f-asignar-implemento').value = '';
       document.getElementById('ah-f-asignar-operador').value = '';

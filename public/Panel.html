@@ -4795,6 +4795,16 @@
               </div>
               <div id="ahg-op"></div><div class="ahg-tip"></div>
             </div>
+            <div class="ahg-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                <div><h4>Costo de diesel por cuadro</h4><div class="ahg-sub" id="ahg-costo-sub"></div></div>
+                <div class="maq-field" style="margin-bottom:0;min-width:200px;"><label for="ahg-costo-medida">Mostrar</label>
+                  <select id="ahg-costo-medida"><option value="costoHa">Diesel $ por ha</option><option value="costo">Costo total de diesel</option></select></div>
+              </div>
+              <div class="ahg-leyenda" id="ahg-costo-ley"></div>
+              <div id="ahg-costo-mapa" style="width:100%;height:420px;border-radius:6px;border:1.5px solid var(--line);overflow:hidden;"></div>
+              <div id="ahg-costo-vacio" class="ahg-vacio" style="display:none;"></div>
+            </div>
           </div>
           <!-- Predicción de avance y terminación (nov-2026, Carlos). Ver ahPrediccion_. -->
           <div id="ah-pred-wrap" style="display:none;">
@@ -10800,7 +10810,7 @@ function ahResumenPorActividad_(actividades, cuadros){
   var orden = [];
   (actividades || []).forEach(function(a){
     var t = a.trabajo || '';
-    if(!porTrabajo[t]){ porTrabajo[t] = { trabajo: t, haCompletadas: 0, haPonderadas: 0, haAsignadas: 0, cuadros: 0, completados: 0, enAvance: 0, operadores: {}, dias: {}, opDias: {}, equipoDias: {}, equipoNombres: {} }; orden.push(t); }
+    if(!porTrabajo[t]){ porTrabajo[t] = { trabajo: t, haCompletadas: 0, haPonderadas: 0, haAsignadas: 0, cuadros: 0, completados: 0, enAvance: 0, operadores: {}, dias: {}, opDias: {}, equipoDias: {}, equipoNombres: {}, eqDiaCuadro: {} }; orden.push(t); }
     var r = porTrabajo[t];
     var ha = haCuadro[a.cuadroId] || 0;
     var completado = a.estado === 'completado';
@@ -10843,7 +10853,9 @@ function ahResumenPorActividad_(actividades, cuadros){
       if(p >= 0.05){ od.cuadros[a.cuadroId] = true; if(x.equipo) od.equipos[x.equipo] = true; }
       // Por tractor y día (predicción de avance): ha de cada tractor cada día.
       var eq = x.equipoCodigo || x.equipo || '';
-      if(eq){ var ed = r.equipoDias[eq] || (r.equipoDias[eq] = {}); ed[x.dia] = (ed[x.dia] || 0) + ha * usable; r.equipoNombres[eq] = x.equipo || eq; }
+      if(eq){ var ed = r.equipoDias[eq] || (r.equipoDias[eq] = {}); ed[x.dia] = (ed[x.dia] || 0) + ha * usable; r.equipoNombres[eq] = x.equipo || eq;
+        // Dic-2026: ha de cada tractor por día y CUADRO (para el costo de diesel por cuadro).
+        var edc = r.eqDiaCuadro[eq] || (r.eqDiaCuadro[eq] = {}), edcd = edc[x.dia] || (edc[x.dia] = {}); edcd[a.cuadroId] = (edcd[a.cuadroId] || 0) + ha * usable; }
       if(p >= 0.05){
         d.cuadros[a.cuadroId] = true;
         var g = (x.operador || 'Sin nombre') + (x.equipo ? ' · ' + x.equipo : '');
@@ -11137,8 +11149,83 @@ function ahRenderGraficasAvance_(){
     contOp.innerHTML = svg + '</svg>';
     ahgActivarTip_(contOp);
   }
+  ahgRenderMapaCosto_(acts, desde, hasta);
 }
-['ahg-desde', 'ahg-hasta', 'ahg-op-medida', 'ahg-ver', 'ahg-pie-act'].forEach(function(id){ var el = document.getElementById(id); if(el) el.addEventListener('change', ahRenderGraficasAvance_); });
+// Dic-2026 (Carlos): costo de diesel por cuadro en el mapa. Costo de un tractor en un día (ver
+// ahHorasDieselPorEquipoDia_) se reparte entre los cuadros que trabajó ese día según sus ha; se suman las
+// actividades visibles (filtro de actividad) en las fechas elegidas. Color = escala de un solo tono (más oscuro = más caro).
+var AHG_MAPA_COSTO = null, AHG_MAPA_COSTO_OBJ = [], AHG_MAPA_COSTO_INFO = null;
+var AHG_SECUENCIAL = ['#fde4c8', '#f9b97a', '#f08a3c', '#d4621a', '#a54210'];
+function ahgCostoPorCuadro_(acts, diesel, haEquipoDia, desde, hasta){
+  var out = {};
+  (acts || []).forEach(function(r){
+    Object.keys(r.eqDiaCuadro || {}).forEach(function(eq){
+      Object.keys(r.eqDiaCuadro[eq]).forEach(function(dia){
+        if(dia < desde || dia > hasta) return;
+        var x = diesel && diesel[eq] ? diesel[eq][dia] : null, tot = (haEquipoDia[eq] || {})[dia] || 0;
+        var cs = r.eqDiaCuadro[eq][dia];
+        Object.keys(cs).forEach(function(cid){
+          var o = out[cid] || (out[cid] = { costo: 0, haConCosto: 0, ha: 0, litros: 0 });
+          o.ha += cs[cid];
+          if(x && x.costo !== null && tot > 0){ o.costo += x.costo * cs[cid] / tot; o.litros += (x.litros || 0) * cs[cid] / tot; o.haConCosto += cs[cid]; }
+        });
+      });
+    });
+  });
+  return out;
+}
+function ahgRenderMapaCosto_(acts, desde, hasta){
+  var cont = document.getElementById('ahg-costo-mapa'), vacio = document.getElementById('ahg-costo-vacio');
+  if(!cont) return;
+  var medida = document.getElementById('ahg-costo-medida').value;
+  var datos = ahgCostoPorCuadro_(acts, AH_GRAF.diesel, AH_GRAF.haEquipoDia || {}, desde, hasta);
+  var val = function(o){ return !o || !(o.costo > 0) ? null : medida === 'costo' ? o.costo : o.costo / o.haConCosto; };
+  var vals = Object.keys(datos).map(function(k){ return val(datos[k]); }).filter(function(v){ return v !== null; }).sort(function(a, b){ return a - b; });
+  var total = 0, haTot = 0; Object.keys(datos).forEach(function(k){ total += datos[k].costo; haTot += datos[k].haConCosto; });
+  document.getElementById('ahg-costo-sub').textContent = (AH_ACTIVIDADES_FILTRO_TRABAJO || 'Todas las actividades') + ' · ' + ahFechaDia_(desde) + ' a ' + ahFechaDia_(hasta)
+    + (total > 0 ? ' · ' + ahMoneda_(total) + ' en ' + vals.length + ' cuadro' + (vals.length === 1 ? '' : 's') + ' (' + ahMoneda_(total / haTot) + '/ha)' : '');
+  if(!vals.length){
+    cont.style.display = 'none'; vacio.style.display = '';
+    vacio.textContent = AH_GRAF.diesel ? 'Sin costo de diesel calculado en esas fechas (falta la carga de cierre o el precio de las entregas).' : 'Cargando el diesel…';
+    document.getElementById('ahg-costo-ley').innerHTML = ''; return;
+  }
+  // 5 tramos por cuantiles (cada color agrupa ~la misma cantidad de cuadros).
+  var cortes = [1, 2, 3, 4].map(function(i){ return vals[Math.min(vals.length - 1, Math.floor(vals.length * i / 5))]; });
+  var tramo = function(v){ var i = 0; while(i < 4 && v >= cortes[i]) i++; return i; };
+  var fmt = function(v){ return medida === 'costo' ? ahMoneda_(v) : ahMoneda_(v) + '/ha'; };
+  document.getElementById('ahg-costo-ley').innerHTML = AHG_SECUENCIAL.map(function(c, i){
+    var a = i === 0 ? vals[0] : cortes[i - 1], b = i === 4 ? vals[vals.length - 1] : cortes[i];
+    return '<span><i style="background:' + c + '"></i>' + fmt(a) + (b !== a ? ' – ' + fmt(b) : '') + '</span>';
+  }).join('') + '<span><i style="background:transparent;border:1px solid #9c9c9c"></i>Sin costo</span>';
+  if(typeof google === 'undefined' || !google.maps){ cont.style.display = 'none'; vacio.style.display = ''; vacio.textContent = 'El mapa no cargó (Google Maps).'; return; }
+  cont.style.display = ''; vacio.style.display = 'none';
+  if(!AHG_MAPA_COSTO){
+    AHG_MAPA_COSTO = new google.maps.Map(cont, { center: ahCentroInicialMapaGoogle_(), zoom: ahZoomInicialMapaGoogle_(), mapTypeId: 'satellite', streetViewControl: false, fullscreenControl: true });
+    AHG_MAPA_COSTO_INFO = new google.maps.InfoWindow();
+  }
+  AHG_MAPA_COSTO_OBJ.forEach(function(o){ o.setMap(null); });
+  AHG_MAPA_COSTO_OBJ = [];
+  var bounds = new google.maps.LatLngBounds();
+  (AH_CUADROS || []).filter(function(c){ return c.poligono && c.poligono.length >= 3; }).forEach(function(c){
+    var o = datos[c.id], v = val(o);
+    c.poligono.forEach(function(p){ bounds.extend(p); });
+    var color = v === null ? '#9A9D9E' : AHG_SECUENCIAL[tramo(v)];
+    var poly = new google.maps.Polygon({ paths: c.poligono, map: AHG_MAPA_COSTO, strokeColor: v === null ? '#ffffff' : color, strokeOpacity: v === null ? 0.35 : 1, strokeWeight: v === null ? 1 : 2, fillColor: color, fillOpacity: v === null ? 0.05 : 0.6 });
+    poly.addListener('click', function(ev){
+      AHG_MAPA_COSTO_INFO.setContent('<div style="color:#222;font-size:12.5px;line-height:1.5"><b>' + escapeHtml(c.nombre) + '</b> · ' + ahTextoHectareas_(ahHaCuadro_(c))
+        + (o ? '<br>Avance en esas fechas: ' + ahgNum_(o.ha) + ' ha' : '<br>Sin avance en esas fechas')
+        + (v !== null ? '<br>Diesel: ' + ahMoneda_(o.costo) + ' (' + ahgNum_(o.litros, 0) + ' L)<br>' + ahMoneda_(o.costo / o.haConCosto) + ' por ha avanzada' : '') + '</div>');
+      AHG_MAPA_COSTO_INFO.setPosition(ev.latLng); AHG_MAPA_COSTO_INFO.open(AHG_MAPA_COSTO);
+    });
+    AHG_MAPA_COSTO_OBJ.push(poly);
+    if(v !== null) AHG_MAPA_COSTO_OBJ.push(new google.maps.Marker({ position: ahCentroCuadro_(c.poligono), map: AHG_MAPA_COSTO, clickable: false, zIndex: 3,
+      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 0, fillOpacity: 0, strokeOpacity: 0 },
+      label: { text: ahNumeroCuadro_(c.nombre) + ' · ' + ahMoneda_(v), color: '#ffffff', fontSize: '11px', fontWeight: '700', className: 'ah-etiqueta-cuadro' } }));
+  });
+  if(!bounds.isEmpty() && !cont.dataset.ajustado){ AHG_MAPA_COSTO.fitBounds(bounds); cont.dataset.ajustado = AH_HUERTA_ACTUAL; }
+  else if(!bounds.isEmpty() && cont.dataset.ajustado !== AH_HUERTA_ACTUAL){ AHG_MAPA_COSTO.fitBounds(bounds); cont.dataset.ajustado = AH_HUERTA_ACTUAL; }
+}
+['ahg-desde', 'ahg-hasta', 'ahg-op-medida', 'ahg-ver', 'ahg-pie-act', 'ahg-costo-medida'].forEach(function(id){ var el = document.getElementById(id); if(el) el.addEventListener('change', ahRenderGraficasAvance_); });
 (function(){ var b = document.getElementById('ahg-todo'); if(b) b.addEventListener('click', function(){ document.getElementById('ahg-desde').value = ''; document.getElementById('ahg-hasta').value = ''; ahRenderGraficasAvance_(); }); })();
 
 // Dic-2026 (Carlos): horas, implemento y COSTO de diesel de la captura de diesel en "Avance por día".
@@ -11284,7 +11371,7 @@ function ahRenderAvancePorDia_(lista){
       + '<td class="num">' + num(tot.cuadros / n, 1) + '</td><td>Total: ' + num(tot.ha, 2) + ' ha' + (tot.horas > 0 ? ' · ' + num(tot.horas, 1) + ' h' : '') + (tot.costo > 0 ? ' · ' + ahMoneda_(tot.costo) : '') + '</td><td></td></tr>');
     return filas.join('');
   }).join('');
-  AH_GRAF = { acts: acts, filas: graf, nombresEq: nombresEq };
+  AH_GRAF = { acts: acts, filas: graf, nombresEq: nombresEq, diesel: diesel, haEquipoDia: haEquipoDia };
   ahRenderGraficasAvance_();
 }
 

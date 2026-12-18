@@ -9665,13 +9665,32 @@ async function getCuadrosHuerta(huerta) {
   const nombreHuerta = (huerta || '').toString().trim();
   if (!nombreHuerta) return [];
   const [rows] = await pool.query(
-    'SELECT id, nombre, poligono, surcos, direccion_surcos FROM huerta_cuadros WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre',
+    'SELECT id, nombre, poligono, surcos, direccion_surcos, hectareas FROM huerta_cuadros WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre',
     [nombreHuerta]
   );
   return rows.map((r) => ({
     id: r.id, nombre: r.nombre, poligono: parsearPoligono_(r.poligono), surcos: r.surcos,
     direccionSurcos: direccionValida_(r.direccion_surcos),
+    hectareas: r.hectareas === null || r.hectareas === undefined ? null : Number(r.hectareas),
   }));
+}
+
+// Dic-2026 (Carlos): ajustar la medida (ha) de un cuadro a mano. Vacío/null = volver a la del contorno dibujado.
+async function guardarHectareasCuadro(code, nombreUsuario, cuadroId, hectareas) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const id = Number(cuadroId);
+  if (!id) return { success: false, error: 'Falta indicar qué cuadro.' };
+  const [[c]] = await pool.query('SELECT id FROM huerta_cuadros WHERE id = ?', [id]);
+  if (!c) return { success: false, error: 'Ese cuadro ya no existe.' };
+  let ha = null;
+  const txt = hectareas === null || hectareas === undefined ? '' : String(hectareas).trim().replace(',', '.');
+  if (txt !== '') {
+    ha = Number(txt);
+    if (!Number.isFinite(ha) || ha <= 0 || ha > 10000) return { success: false, error: 'Escribe las hectáreas como número (p. ej. 1.45).' };
+    ha = Math.round(ha * 100) / 100;
+  }
+  await pool.query('UPDATE huerta_cuadros SET hectareas = ? WHERE id = ?', [ha, id]);
+  return { success: true, hectareas: ha };
 }
 
 // ------------------------------------------------------------
@@ -10554,6 +10573,8 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
 async function getSeccionesHuerta(code, nombreUsuario, huerta) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
   const [rows] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre', [String(huerta || '')]);
+  // Dic-2026: orden "natural" (Sección 2 antes que Sección 10).
+  rows.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true, sensitivity: 'base' }));
   return rows.map((r) => { let c = []; try { c = JSON.parse(r.cuadros || '[]'); } catch (e) { c = []; } return { id: r.id, nombre: r.nombre, cuadros: c.map(Number).filter(Boolean) }; });
 }
 async function guardarSeccionHuerta(code, nombreUsuario, data) {
@@ -10569,6 +10590,15 @@ async function guardarSeccionHuerta(code, nombreUsuario, data) {
   const id = Number(data.id) || 0;
   const [[dup]] = await pool.query('SELECT id FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND nombre = ? AND id <> ?', [huerta, nombre, id]);
   if (dup) return { success: false, error: 'Ya hay una sección con ese nombre en esta huerta.' };
+  // Dic-2026 (Carlos): un cuadro solo puede estar en UNA sección.
+  const [otras] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND id <> ?', [huerta, id]);
+  const ocupados = [];
+  otras.forEach((o) => { let c = []; try { c = JSON.parse(o.cuadros || '[]'); } catch (e) { c = []; } c.map(Number).forEach((cid) => { if (buenos.includes(cid)) ocupados.push({ cid, sec: o.nombre }); }); });
+  if (ocupados.length) {
+    const [nom] = await pool.query('SELECT id, nombre FROM huerta_cuadros WHERE id IN (?)', [ocupados.map((o) => o.cid)]);
+    const n = (cid) => (nom.find((x) => x.id === cid) || {}).nombre || ('#' + cid);
+    return { success: false, error: 'Estos cuadros ya están en otra sección: ' + ocupados.map((o) => n(o.cid) + ' (' + o.sec + ')').join(', ') + '.' };
+  }
   if (id) await pool.query('UPDATE huerta_secciones SET nombre = ?, cuadros = ? WHERE id = ?', [nombre, JSON.stringify(buenos), id]);
   else await pool.query('INSERT INTO huerta_secciones (huerta, nombre, cuadros, creado_por) VALUES (?, ?, ?, ?)', [huerta, nombre, JSON.stringify(buenos), (nombreUsuario || '').toString().slice(0, 255)]);
   return { success: true, secciones: await getSeccionesHuerta(code, nombreUsuario, huerta) };
@@ -16438,7 +16468,7 @@ module.exports = {
   getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
-  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
+  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

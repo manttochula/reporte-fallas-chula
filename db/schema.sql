@@ -4329,6 +4329,11 @@ CREATE TABLE IF NOT EXISTS huerta_secciones (
   UNIQUE KEY uq_huerta_seccion (huerta, nombre)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Dic-2026 (Carlos): medida (ha) capturada a mano por cuadro. NULL = la calculada con el contorno dibujado.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'huerta_cuadros' AND column_name = 'hectareas');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE huerta_cuadros ADD COLUMN hectareas DECIMAL(8,2) NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
 -- Dic-2026 (Carlos/Edith): segmento por partida en compras para almacén. La primera
 -- compra va sin segmento; la siguiente compra de esa pieza se reparte por el
 -- segmento de las unidades a las que se cargó la anterior (stock_consumos.arrastrado_en

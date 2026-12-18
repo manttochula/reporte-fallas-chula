@@ -354,8 +354,23 @@ function Revisar-Usuario([string]$paso) {
     # Dic-2026 (OCG 1351): poner referencia/activo/elaboró se puede repetir sin problema, así que
     # si alguien usa la PC a medio paso se reintenta solo cuando vuelva a estar libre (sin "Reintentar datos").
     if ($script:EsDatosOc) { Espera $paso 'Alguien empezó a usar la computadora; lo vuelvo a intentar cuando esté libre.' }
+    # Dic-2026: en la conversión, ANTES de Aceptar no se ha cambiado nada: se cierra sin guardar y se reintenta.
+    if ($script:ConvAntesAceptar) { Cerrar-ConversionSinGuardar; Espera $paso 'Alguien empezó a usar la computadora antes de convertir; lo vuelvo a intentar cuando esté libre.' }
     Falla $paso 'Alguien empezó a usar la computadora a media conversión; me detuve.'
   }
+}
+# Cierra (Esc / Cerrar, contestando No) la ventana de conversión y la OC abiertas por el agente.
+function Cerrar-ConversionSinGuardar {
+  try {
+    $pid0 = $script:ConvProcId
+    if (-not $pid0) { return }
+    foreach ($w in @([Cmx]::Ventanas($pid0))) {
+      $c = [Cmx]::Clase($w)
+      if ($c -eq 'TDlgMenuPrincipal' -or (Es-VentanaLibre $c) -or $c -match 'Vista|Listado') { continue }
+      [Cmx]::Cerrar($w); Start-Sleep -Milliseconds 500
+      foreach ($q in [Cmx]::Ventanas($pid0)) { if ([Cmx]::Clase($q) -match 'TMessageForm|#32770') { if (-not (Clic-Boton $q '^&?No$')) { [void](Clic-Boton $q 'No') } } }
+    }
+  } catch { }
 }
 function Esperar-Ventana([int]$procId, [string]$clase, [string]$titulo, [int]$segundos) {
   $fin = (Get-Date).AddSeconds($segundos)
@@ -848,7 +863,52 @@ function Comprobar-Documento([int]$procId, [string]$lst, [string]$serie, [string
 
 # ------------------------------------------------------------------
 # Una conversión. $g: { id, empresa, ocSerie, ocFolio, facturaSerie, facturaFolio, fechaFactura, fechaRecepcion, total }
+# Dic-2026: ¿el segmento y los datos del gasto van por SDK? Solo si la PC tiene el SDK configurado y el
+# mapa de conceptos (listar_conceptos_sdk.bat) tiene el documento destino de esa empresa.
+function Normal-Concepto([string]$t) {
+  $n = (($t.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToUpper() -replace '[^A-Z0-9 ]', ' ').Trim()
+  return ((($n -split '\s+') | Where-Object { $_ } | ForEach-Object { $_ -replace 'S$', '' }) -join ' ')
+}
+function Usar-SdkParaGasto($g, [string]$dest) {
+  $c = $script:CfgObj
+  if (-not ($c -and $c.segmentoSdk -and $c.sdkUsuario -and $c.conceptosSdk)) { return $false }
+  $emp = Normal-Concepto ([string]$g.empresa); $d = Normal-Concepto $dest
+  foreach ($pe in $c.conceptosSdk.PSObject.Properties) {
+    if ((Normal-Concepto $pe.Name) -ne $emp) { continue }
+    foreach ($pc in $pe.Value.PSObject.Properties) { if ((Normal-Concepto ([string]$pc.Value)) -eq $d) { return $true } }
+  }
+  return $false
+}
+# Pone segmento + referencia/observaciones/elaboró/forma de pago/póliza en el gasto ya guardado, con
+# segmento_sdk.ps1 (PowerShell de 32 bits). Si falla, la conversión queda hecha y se avisa "ponlo a mano".
+function Datos-GastoPorSdk($g, [string]$dest) {
+  try {
+    $dirT = Split-Path -Parent $Trabajo
+    $t = Join-Path $dirT 'gasto_sdk_trabajo.json'; $r = Join-Path $dirT 'gasto_sdk_resultado.json'
+    if (Test-Path $r) { Remove-Item $r -Force }
+    $job = [ordered]@{ id = 'G' + $g.id; empresa = [string]$g.empresa; ocConcepto = $dest; ocSerie = [string]$g.facturaSerie; ocFolio = [string]$g.facturaFolio
+      segmento = [string]$g.segmento; productos = @($g.productos); segmentos = @($g.segmentos); sinSegmentoMotivo = [string]$g.sinSegmentoMotivo
+      referencia = [string]$g.referencia; observaciones = [string]$g.observaciones; elaboro = [string]$g.elaboro; formaPago = [string]$g.formaPago; poliza = [string]$g.poliza }
+    (ConvertTo-Json -InputObject @($job) -Depth 6) | Set-Content -Path $t -Encoding UTF8
+    $ps32 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'; if (-not (Test-Path $ps32)) { $ps32 = 'powershell.exe' }
+    $cfgP = $(if ($Config) { $Config } else { Join-Path (Split-Path -Parent $dirT) 'agente_oc_config.json' })
+    $p = Start-Process -FilePath $ps32 -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'segmento_sdk.ps1') + '"'), '-Trabajo', ('"' + $t + '"'), '-Resultado', ('"' + $r + '"'), '-Config', ('"' + $cfgP + '"'), '-Log', ('"' + $(if ($Log) { $Log } else { Join-Path $dirT 'gasto_sdk.log' }) + '"'))
+    if (-not $p.WaitForExit(180 * 1000)) { try { $p.Kill() } catch { }; throw 'el SDK tardó más de 3 min' }
+    $x = @(Get-Content $r -Raw -Encoding UTF8 | ConvertFrom-Json) | Select-Object -First 1
+    if ($x -and $x.datosOk) { $m = ([string]$x.mensaje + ' ' + [string]$x.mensajeDatos).Trim(); Write-L ('Gasto por SDK: ' + $m); return ('(SDK) ' + $m) }
+    $m = $(if ($x) { [string]$x.mensaje + ' ' + [string]$x.mensajeDatos } else { 'sin resultado' })
+    Write-L ('Datos del gasto por SDK: ' + $m)
+    return ('Segmento/datos del gasto: NO se pudieron poner por SDK (' + $m.Trim() + '); ponlos a mano.')
+  } catch {
+    Write-L ('Datos del gasto por SDK: ' + $_.Exception.Message)
+    return ('Segmento/datos del gasto: NO se pudieron poner por SDK (' + $_.Exception.Message + '); ponlos a mano.')
+  }
+}
 function Convertir-Gasto($g, [int]$procId) {
+  $script:ConvAntesAceptar = $true; $script:ConvProcId = $procId
+  try { return (Convertir-GastoPasos $g $procId) } finally { $script:ConvAntesAceptar = $false }
+}
+function Convertir-GastoPasos($g, [int]$procId) {
   # Nov-2026: también OC VRZ (refacciones con número de parte) → COMPRA EN PESOS.
   $lst = $(if ($g.ocConcepto) { ([string]$g.ocConcepto).Trim().ToUpper() } else { 'ORDEN DE COMPRA GENERALES' })
   $dest = $(if ($g.destino) { ([string]$g.destino).Trim().ToUpper() } else { 'GASTOS EN PESOS' })
@@ -894,6 +954,8 @@ function Convertir-Gasto($g, [int]$procId) {
   Confirmar-Probar ('Fecha ' + $fFact + ', Vencimiento ' + $fVen + ' (' + $dias + ' días), Recepción ' + $fRec + '. Revisa la ventana de conversión; voy a dar ACEPTAR.')
 
   # 4) Aceptar y Continuar
+  Revisar-Usuario 'Antes de aceptar la conversión'
+  $script:ConvAntesAceptar = $false
   $paso = 'Aceptar conversión'
   if (-not [Cmx]::Activar($dlg)) { Falla $paso 'No pude traer al frente la ventana de conversión.' }
   # La barra de la conversión: Aceptar (1º), Cancelar (2º) y a veces otro más. Sus nombres no se pueden leer.
@@ -946,10 +1008,16 @@ function Convertir-Gasto($g, [int]$procId) {
   Revisar-Usuario $paso
 
   # 5b) Pestañas "3 Información Adicional" y "6 Usuario" (nov-2026)
+  # Dic-2026: si el SDK está configurado y se conoce el concepto del gasto en esta empresa, el segmento y los
+  # datos se ponen DESPUÉS con el SDK (sin pantalla) y aquí solo se guarda la serie y el folio.
   $paso = 'Datos adicionales del gasto'
-  $resSeg = Poner-SegmentoPartidas $gas $g $procId ('Gasto ' + $g.facturaSerie + ' ' + $g.facturaFolio)
-  $resumen = Llenar-DatosAdicionales $gas $g $paso
-  $resumen += "`n" + $resSeg
+  $porSdk = Usar-SdkParaGasto $g $dest
+  if ($porSdk) { $resSeg = ''; $resumen = '(segmento y datos: los pone el SDK después de guardar)' }
+  else {
+    $resSeg = Poner-SegmentoPartidas $gas $g $procId ('Gasto ' + $g.facturaSerie + ' ' + $g.facturaFolio)
+    $resumen = Llenar-DatosAdicionales $gas $g $paso
+    $resumen += "`n" + $resSeg
+  }
   Revisar-Usuario $paso
   Confirmar-Probar ('Gasto con Serie ' + $g.facturaSerie + ' Folio ' + $g.facturaFolio + ' y fecha ' + $cFecha.Text + '.' + "`n" + $resumen + "`n`nRevisa las pestañas 3 y 6. Voy a dar GUARDAR.")
 
@@ -976,6 +1044,7 @@ function Convertir-Gasto($g, [int]$procId) {
   # 7) Nov-2026: se comprueba que el gasto/compra SÍ quedó, abriéndolo desde su lista (OF-00025 salió ✓ y no existía).
   $paso = 'Comprobar en Comercial'
   Comprobar-Documento $procId $dest ([string]$g.facturaSerie) ([string]$g.facturaFolio) ([string]$g.codigoProveedor) $paso
+  if ($porSdk) { $resSeg = Datos-GastoPorSdk $g $dest }
   return ('Convertida por el agente a ' + $dest + ': ' + $g.facturaSerie + ' ' + $g.facturaFolio + ' con fecha ' + $fFact + ' (comprobado en Comercial). ' + $resSeg)
 }
 
@@ -1248,7 +1317,9 @@ if (Test-Path $journalPath) { try { (Get-Content $journalPath -Raw -Encoding UTF
 
 $motivoEspera = $null
 if ([Cmx]::SesionBloqueada()) { $motivoEspera = 'La sesión de Windows está bloqueada.' }
-elseif (-not $Forzar -and [Cmx]::SegundosLibre() -lt $MinutosLibre * 60) { $motivoEspera = 'La computadora está en uso; se convierte cuando lleve ' + $MinutosLibre + ' min sin usarse.' }
+# Dic-2026 (Carlos): las conversiones ya no esperan 10 min sin usar la PC: como los datos, solo unos segundos
+# sin mouse/teclado (Revisar-LibreDatos). Si alguien usa la PC ANTES de Aceptar la conversión, se cierra
+# sin guardar y se reintenta después; el segmento y los datos del gasto los pone el SDK sin pantalla.
 # Dic-2026 (Carlos): los DATOS de la OC (segmento, referencia, elaboró) se ponen justo después de crearla:
 # no esperan los 10 min sin usar la PC, solo unos segundos sin mouse/teclado (si se mueve a medio paso, se reintenta).
 $motivoDatos = $null; $datosRevisado = $false
@@ -1265,7 +1336,7 @@ function Revisar-LibreDatos {
     if ($libre -ge $SegundosLibreDatos) { return $null }
     $p = New-Object Cmx+POINT; [void][Cmx]::GetCursorPos([ref]$p); if ($p.X -ne $p0.X -or $p.Y -ne $p0.Y) { $movio = $true }
     if ((Get-Date) -ge $fin) {
-      return ('La computadora está en uso; los datos se ponen en cuanto lleve ' + $SegundosLibreDatos + ' s sin usarse. (Revisado ' + (Get-Date -Format 'HH:mm') +
+      return ('La computadora está en uso; se hace en cuanto lleve ' + $SegundosLibreDatos + ' s sin usarse. (Revisado ' + (Get-Date -Format 'HH:mm') +
         $(if ($EsperarDatos -gt 0) { ': en ' + $EsperarDatos + ' s lo más que llevó sin usarse fue ' + $maxLibre + ' s; ' + $(if ($movio) { 'se movió el mouse' } else { 'el mouse no se movió (algo más la está usando: teclado u otro programa)' }) } else { '' }) +
         '; al frente: ' + [Cmx]::AlFrente() + ')')
     }
@@ -1294,8 +1365,8 @@ foreach ($g in $gastos) {
   # Dic-2026: los DATOS no se saltan por el registro local: si el sistema los vuelve a pedir es porque
   # dieron "Reintentar datos" (OCG 1370 contestaba "ya se habían puesto" sin abrir Comercial). Repetirlos no hace daño.
   if (-not $esDatos -and $journal.ContainsKey($clave)) { $salida += @{ id = $g.id; ok = $true; mensaje = 'Ya se había convertido en una vuelta anterior.' }; continue }
-  if ($esDatos -and -not $datosRevisado) { $motivoDatos = Revisar-LibreDatos; $datosRevisado = $true }
-  $motivoAhora = $(if ($esDatos) { $motivoDatos } else { $motivoEspera })
+  if (-not $datosRevisado) { $motivoDatos = Revisar-LibreDatos; $datosRevisado = $true }
+  $motivoAhora = $(if ($motivoEspera) { $motivoEspera } else { $motivoDatos })
   if ($motivoAhora) { $salida += @{ id = $g.id; esperar = $true; mensaje = $(if ($sdkSeg) { $sdkSeg + ' · Faltan referencia, activo y elaboró: ' + $motivoAhora } else { $motivoAhora }) }; continue }
   if ($esDatos) {
     # Nov-2026: la PRIMERA vez se hace en modo prueba (probar_conversion_gasto.bat), con pregunta antes de Guardar.
@@ -1352,7 +1423,8 @@ foreach ($g in $gastos) {
       Write-L ('Error: ' + $e.Message)
     }
     # Después de un error no se sigue con las demás: que alguien revise Comercial primero.
-    $motivoEspera = 'Se detuvo por un problema con otra OC; revisa Comercial.'
+    # (Si solo fue que alguien usó la PC antes de Aceptar, las demás esperan con ese mismo aviso.)
+    $motivoEspera = $(if ($e -is [PasoError] -and $e.Esperar) { $e.Message } else { 'Se detuvo por un problema con otra OC; revisa Comercial.' })
     $motivoDatos = $motivoEspera
   }
 }

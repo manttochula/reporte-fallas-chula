@@ -91,6 +91,7 @@ function Crear-Oc($oc, [string]$codConcepto, [long]$folio) {
 $sesion = $false; $abierta = $null
 try {
   $cfg = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
+  Cargar-MapaConceptosSdk $cfg
   if (-not $cfg.segmentoSdk -or -not $cfg.sdkUsuario -or -not $cfg.sdkClaveCifrada) { throw 'El SDK no está configurado en esta PC (corre configurar_segmento_sdk.bat).' }
   [void](Cargar-SdkComercial)
   $secCt = $(if ($cfg.sdkContaUsuario -and $cfg.sdkContaClaveCifrada) { ConvertTo-SecureString ([string]$cfg.sdkContaClaveCifrada) } else { $null })
@@ -109,10 +110,11 @@ try {
         if ($abierta -ne $ce.Ruta) {
           if ($abierta) { [Sdk]::fCierraEmpresa(); $abierta = $null }
           $r = [Sdk]::fAbreEmpresa($ce.Ruta); if ($r -ne 0) { throw ('no pude abrir la empresa ' + $ce.Nombre + ': ' + [Sdk]::Err($r)) }
+          Reiniciar-ConceptosSdk
           $abierta = $ce.Ruta; $conceptos = @{}
         }
         $lst = ([string]$oc.concepto).Trim().ToUpper()
-        if (-not $conceptos.ContainsKey($lst)) { $conceptos[$lst] = Codigo-ConceptoSdk $lst }
+        if (-not $conceptos.ContainsKey($lst)) { $conceptos[$lst] = Codigo-ConceptoSdk $lst $ce.Nombre }
         $cod = $conceptos[$lst]; if (-not $cod) { throw ('no encontré el concepto ' + $lst) }
         $tot = Total-Oc $oc
         $clave = [string]$e.empresaId + '|' + $serie + '|' + $folioSistema + '|' + (Neto-Oc $oc).ToString('0.00', $INV)

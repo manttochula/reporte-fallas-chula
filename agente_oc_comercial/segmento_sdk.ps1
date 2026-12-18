@@ -23,6 +23,7 @@ function Firma($g) { return ([string]$g.segmento).Trim() + '|' + ((@($g.segmento
 $sesion = $false; $abierta = $null
 try {
   $cfg = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
+  Cargar-MapaConceptosSdk $cfg
   if (-not $cfg.segmentoSdk -or -not $cfg.sdkUsuario -or -not $cfg.sdkClaveCifrada) { throw 'El segmento por SDK no está configurado en esta PC (corre configurar_segmento_sdk.bat).' }
   $sdk = Cargar-SdkComercial
   $secCt = $(if ($cfg.sdkContaUsuario -and $cfg.sdkContaClaveCifrada) { ConvertTo-SecureString ([string]$cfg.sdkContaClaveCifrada) } else { $null })
@@ -49,10 +50,11 @@ try {
       if ($abierta -ne $e.Ruta) {
         if ($abierta) { [Sdk]::fCierraEmpresa(); $abierta = $null }
         $r = [Sdk]::fAbreEmpresa($e.Ruta); if ($r -ne 0) { throw ('no pude abrir la empresa ' + $e.Nombre + ': ' + [Sdk]::Err($r)) }
+        Reiniciar-ConceptosSdk
         $abierta = $e.Ruta; $conceptos = @{}
       }
       $lst = ([string]$g.ocConcepto).Trim().ToUpper()
-      if (-not $conceptos.ContainsKey($lst)) { $conceptos[$lst] = Codigo-ConceptoSdk $lst }
+      if (-not $conceptos.ContainsKey($lst)) { $conceptos[$lst] = Codigo-ConceptoSdk $lst $e.Nombre }
       if (-not $conceptos[$lst]) { throw ('no encontré el concepto ' + $lst) }
       $r = [Sdk]::fBuscarDocumento($conceptos[$lst], [string]$g.ocSerie, [string]$g.ocFolio)
       if ($r -ne 0) { throw ('no encontré la ' + $quien + ': ' + [Sdk]::Err($r)) }
@@ -97,6 +99,8 @@ try {
           'Elaboró' = @('CTEXTOEXTRA3', ([string]$g.elaboro).Trim())
           'Forma de pago' = @('CTEXTOEXTRA2', ([string]$g.formaPago).Trim())
         }
+        # Gasto/compra convertida (dic-2026): también el "Nombre de la Póliza Contable".
+        if ($g.PSObject.Properties['poliza'] -and ([string]$g.poliza).Trim()) { $campos['Póliza'] = @('CTEXTOEXTRA1', ([string]$g.poliza).Trim()) }
         if ($campos['Referencia'][1].Length -gt 20) { $campos['Referencia'][1] = $campos['Referencia'][1].Substring(0, 20) }
         $partes = @()
         $r = [Sdk]::fBuscarIdDocumento($idDoc); if ($r -ne 0) { throw ('no encontré el documento: ' + [Sdk]::Err($r)) }

@@ -33,6 +33,8 @@ public static class Sdk {
   [DllImport(D)] public static extern int fPosPrimerConceptoDocto();
   [DllImport(D)] public static extern int fPosSiguienteConceptoDocto();
   [DllImport(D)] public static extern int fLeeDatoConceptoDocto(string c, StringBuilder v, int l);
+  [DllImport(D)] public static extern int fBuscaIdConceptoDocto(int id);
+  [DllImport(D)] public static extern int fBuscaConceptoDocto(string codigo);
   [DllImport(D)] public static extern int fBuscarDocumento(string concepto, string serie, string folio);
   [DllImport(D)] public static extern int fLeeDatoDocumento(string c, StringBuilder v, int l);
   [DllImport(D)] public static extern int fSetFiltroMovimiento(int idDocto);
@@ -60,8 +62,8 @@ public static class Sdk {
   [DllImport(D)] public static extern int fLeeDatoCteProv(string c, StringBuilder v, int l);
   [DllImport(D)] public static extern int fBuscaIdAlmacen(int id);
   [DllImport(D)] public static extern int fLeeDatoAlmacen(string c, StringBuilder v, int l);
-  public static string CteProv(string c) { var s = new StringBuilder(256); int r = fLeeDatoCteProv(c, s, 256); return r == 0 ? s.ToString() : null; }
-  public static string Almacen(string c) { var s = new StringBuilder(256); int r = fLeeDatoAlmacen(c, s, 256); return r == 0 ? s.ToString() : null; }
+  public static string CteProv(string c) { var s = new StringBuilder(B); int r = fLeeDatoCteProv(c, s, B); return r == 0 ? s.ToString() : null; }
+  public static string Almacen(string c) { var s = new StringBuilder(B); int r = fLeeDatoAlmacen(c, s, B); return r == 0 ? s.ToString() : null; }
   [StructLayout(LayoutKind.Sequential, Pack = 4, CharSet = CharSet.Ansi)]
   public struct tDocumento {
     public double aFolio; public int aNumMoneda; public double aTipoCambio; public double aImporte;
@@ -82,11 +84,14 @@ public static class Sdk {
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string aReferencia;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 31)] public string aCodClasificacion;
   }
+  // Dic-2026: buffers grandes. Con 256, un campo largo (memo) desbordaba la memoria (AccessViolation
+  // al cerrar la empresa y lecturas cruzadas entre documentos en leer_conversion_sdk).
+  const int B = 16384;
   public static string Err(int c) { var s = new StringBuilder(512); fError(c, s, 512); return c + ": " + s.ToString(); }
-  public static string Mov(string c) { var s = new StringBuilder(256); int r = fLeeDatoMovimiento(c, s, 256); return r == 0 ? s.ToString() : null; }
-  public static string Doc(string c) { var s = new StringBuilder(256); int r = fLeeDatoDocumento(c, s, 256); return r == 0 ? s.ToString() : null; }
-  public static string Con(string c) { var s = new StringBuilder(256); int r = fLeeDatoConceptoDocto(c, s, 256); return r == 0 ? s.ToString() : ""; }
-  public static string Prod(string c) { var s = new StringBuilder(256); int r = fLeeDatoProducto(c, s, 256); return r == 0 ? s.ToString() : null; }
+  public static string Mov(string c) { var s = new StringBuilder(B); int r = fLeeDatoMovimiento(c, s, B); return r == 0 ? s.ToString() : null; }
+  public static string Doc(string c) { var s = new StringBuilder(B); int r = fLeeDatoDocumento(c, s, B); return r == 0 ? s.ToString() : null; }
+  public static string Con(string c) { var s = new StringBuilder(B); int r = fLeeDatoConceptoDocto(c, s, B); return r == 0 ? s.ToString() : ""; }
+  public static string Prod(string c) { var s = new StringBuilder(B); int r = fLeeDatoProducto(c, s, B); return r == 0 ? s.ToString() : null; }
 }
 '@
   }
@@ -109,6 +114,7 @@ function Entrar-SdkComercial([string]$usu, $secClave, [string]$usuCt, $secClaveC
   if ($r -ne 0) { throw ('No pude entrar al SDK con el usuario ' + $usu + ' (' + [Sdk]::Err($r) + '). Revisa el usuario y la clave con configurar_segmento_sdk.bat.') }
 }
 
+function Reiniciar-ConceptosSdk { $script:ConceptosSdk = $null }
 function Empresas-SdkComercial {
   $id = 0; $l = @()
   $nom = New-Object Text.StringBuilder 256; $dir = New-Object Text.StringBuilder 512
@@ -121,25 +127,71 @@ function Empresas-SdkComercial {
   return $l
 }
 
-function Codigo-ConceptoSdk([string]$nombre) {
+# Dic-2026: fPosSiguienteConceptoDocto no avanza en esta versión del SDK (se quedaba en el mismo
+# concepto), así que se recorren los conceptos por id (fBuscaIdConceptoDocto 1..600).
+$script:ConceptosSdk = $null
+function Conceptos-Sdk {
+  if ($script:ConceptosSdk) { return $script:ConceptosSdk }
+  $l = @(); $vacios = 0
+  for ($id = 1; $id -le 600 -and $vacios -lt 80; $id++) {
+    if ([Sdk]::fBuscaIdConceptoDocto($id) -ne 0) { $vacios++; continue }
+    $vacios = 0
+    $l += [pscustomobject]@{ Id = $id; Codigo = [Sdk]::Con('CCODIGOCONCEPTO').Trim(); Nombre = [Sdk]::Con('CNOMBRECONCEPTO').Trim() }
+  }
+  $script:ConceptosSdk = $l
+  return $l
+}
+# Dic-2026: nombre "normal" de un concepto para compararlo: sin acentos, sin espacios dobles y sin la S
+# final de cada palabra (en GOLFO es "GASTO EN PESOS" y en MEXICO "GASTOS EN PESOS").
+function Normal-ConceptoSdk([string]$t) {
+  $n = (($t.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToUpper() -replace '[^A-Z0-9 ]', ' ').Trim()
+  return ((($n -split '\s+') | Where-Object { $_ } | ForEach-Object { $_ -replace 'S$', '' }) -join ' ')
+}
+# Mapa de conceptos por empresa que guarda listar_conceptos_sdk.bat en la config:
+#   conceptosSdk = { "CHULA BRAND MEXICO": { "19": "ORDEN DE COMPRA VRZ", "21": "COMPRA EN PESOS", ... } }
+$script:MapaConceptosSdk = $null
+function Cargar-MapaConceptosSdk($cfg) { $script:MapaConceptosSdk = $(if ($cfg -and $cfg.conceptosSdk) { $cfg.conceptosSdk } else { $null }) }
+function Codigo-ConceptoMapaSdk([string]$nombre, [string]$empresa) {
+  if (-not $script:MapaConceptosSdk -or -not $empresa) { return $null }
+  $emp = Normal-ConceptoSdk (($empresa -split ',')[0])
+  $buscado = Normal-ConceptoSdk $nombre
+  foreach ($pe in $script:MapaConceptosSdk.PSObject.Properties) {
+    if ((Normal-ConceptoSdk $pe.Name) -ne $emp) { continue }
+    foreach ($pc in $pe.Value.PSObject.Properties) { if ((Normal-ConceptoSdk ([string]$pc.Value)) -eq $buscado) { return [string]$pc.Name } }
+  }
+  return $null
+}
+function Codigo-ConceptoSdk([string]$nombre, [string]$empresa = '') {
+  # 1) El mapa de la config (listar_conceptos_sdk.bat).
+  $m = Codigo-ConceptoMapaSdk $nombre $empresa
+  if ($m) { return $m }
+  # 2) Método probado en producción (fPosPrimer/fPosSiguienteConceptoDocto). En el SDK 12.1 el cursor no
+  #    avanza y solo encuentra el concepto donde se queda; si no lo encuentra, el agente usa la pantalla/Excel.
+  #    (NO recorrer por id en el mismo proceso: el 17-dic eso dañó la memoria del SDK.)
+  $n = Normal-ConceptoSdk $nombre; $visto = @{}
   $r = [Sdk]::fPosPrimerConceptoDocto()
   for ($i = 0; $r -eq 0 -and $i -lt 3000; $i++) {
-    if ([Sdk]::Con('CNOMBRECONCEPTO').Trim().ToUpper() -eq $nombre.Trim().ToUpper()) { return [Sdk]::Con('CCODIGOCONCEPTO').Trim() }
+    $cod = [Sdk]::Con('CCODIGOCONCEPTO').Trim()
+    if ($visto.ContainsKey($cod)) { break }
+    $visto[$cod] = 1
+    if ((Normal-ConceptoSdk ([Sdk]::Con('CNOMBRECONCEPTO'))) -eq $n) { return $cod }
     $r = [Sdk]::fPosSiguienteConceptoDocto()
   }
   return $null
 }
-
 # Partidas de un documento: id del movimiento, código del producto y segmento actual.
 function Partidas-Sdk([int]$idDoc) {
   $movs = @()
   $r = [Sdk]::fSetFiltroMovimiento($idDoc); if ($r -ne 0) { throw ('No pude leer las partidas: ' + [Sdk]::Err($r)) }
   try {
-    $r = [Sdk]::fPosPrimerMovimiento()
+    $r = [Sdk]::fPosPrimerMovimiento(); $vistos = @{}
     for ($i = 0; $r -eq 0 -and $i -lt 500; $i++) {
       if ([Sdk]::fPosMovimientoEOF() -ne 0) { break }
+      $idm = [string]([Sdk]::Mov('CIDMOVIMIENTO'))
+      if ($vistos.ContainsKey($idm)) { break }   # el cursor ya no avanza
+      $vistos[$idm] = 1
       if ([string]([Sdk]::Mov('CIDDOCUMENTO')) -eq [string]$idDoc) {
-        $movs += [pscustomobject]@{ Id = [int]([Sdk]::Mov('CIDMOVIMIENTO')); IdProducto = [int]([Sdk]::Mov('CIDPRODUCTO')); Segmento = ([string]([Sdk]::Mov('CSCMOVTO'))).Trim(); Codigo = '' }
+        $movs += [pscustomobject]@{ Id = [int]$idm; IdProducto = [int]([Sdk]::Mov('CIDPRODUCTO')); Segmento = ([string]([Sdk]::Mov('CSCMOVTO'))).Trim(); Codigo = '' }
       }
       $r = [Sdk]::fPosSiguienteMovimiento()
     }

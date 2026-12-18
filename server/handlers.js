@@ -10570,6 +10570,30 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
 // Dic-2026 (Carlos): secciones de cuadros (agrupan varios cuadros para
 // seleccionarlos de un jalón al planear o al registrar avance a mano).
 // ------------------------------------------------------------
+// Dic-2026 (Carlos): horas (horómetro) e implemento de las cargas de diesel de los tractores de Avance Huerta,
+// para la tabla "Avance por día". Solo lectura; pide permiso de Avance Huerta (no de diesel).
+// Regresa { codigo: [{ fecha (ISO), dia (YYYY-MM-DD, hora de México), lectura|null, implemento }] } en orden de fecha.
+async function getDieselParaAvance(code, nombreUsuario, codigos, desde) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  const cods = Array.from(new Set((Array.isArray(codigos) ? codigos : []).map((c) => String(c || '').trim()).filter(Boolean))).slice(0, 200);
+  if (!cods.length) return { success: true, cargas: {} };
+  const d0 = /^\d{4}-\d{2}-\d{2}$/.test(String(desde || '')) ? new Date(desde + 'T00:00:00Z') : new Date(Date.now() - 120 * 86400000);
+  const inicio = new Date(d0.getTime() - 45 * 86400000);
+  const [rows] = await pool.query(
+    'SELECT codigo_unidad, fecha, lectura, implemento, codigo_implemento FROM diesel WHERE eliminado = 0 AND codigo_unidad IN (?) AND fecha >= ? ORDER BY fecha, id',
+    [cods, inicio]
+  );
+  const cargas = {};
+  rows.forEach((r) => {
+    const l = r.lectura === null || r.lectura === undefined || r.lectura === '' ? null : Number(r.lectura);
+    (cargas[r.codigo_unidad] = cargas[r.codigo_unidad] || []).push({
+      fecha: new Date(r.fecha).toISOString(), dia: fechaMx_(r.fecha), lectura: Number.isFinite(l) ? l : null,
+      implemento: (r.implemento || r.codigo_implemento || '').toString().trim(),
+    });
+  });
+  return { success: true, cargas };
+}
+
 async function getSeccionesHuerta(code, nombreUsuario, huerta) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
   const [rows] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre', [String(huerta || '')]);
@@ -16468,7 +16492,7 @@ module.exports = {
   getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
-  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
+  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

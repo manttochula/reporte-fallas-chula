@@ -4750,7 +4750,7 @@
             <div id="ah-avance-dias-promedios" class="ah-avance-dias-promedios"></div>
             <div class="table-wrap">
               <table class="ah-avance-operadores">
-                <thead><tr><th>Operador</th><th>Día</th><th>Actividad</th><th>Hectáreas</th><th>% de la huerta</th><th>Pasadas</th><th>Cuadros</th><th>Equipo(s)</th></tr></thead>
+                <thead><tr><th>Operador</th><th>Día</th><th>Actividad</th><th>Horas</th><th>Hectáreas</th><th title="Hectáreas por hora de horómetro">ha/h</th><th>% de la huerta</th><th>Pasadas</th><th>Cuadros</th><th>Equipo(s)</th><th>Implemento</th></tr></thead>
                 <tbody id="ah-avance-dias-body"></tbody>
               </table>
             </div>
@@ -10794,8 +10794,10 @@ function ahResumenPorActividad_(actividades, cuadros){
       d.pasadas += p;
       // Por operador y día (nov-2026, Carlos: "que el avance por día sea por operador").
       var nomOp = x.operador || 'Sin nombre';
-      var od = r.opDias[nomOp + '|' + x.dia] || (r.opDias[nomOp + '|' + x.dia] = { operador: nomOp, dia: x.dia, ha: 0, pasadas: 0, cuadros: {}, equipos: {} });
+      var od = r.opDias[nomOp + '|' + x.dia] || (r.opDias[nomOp + '|' + x.dia] = { operador: nomOp, dia: x.dia, ha: 0, pasadas: 0, cuadros: {}, equipos: {}, haEq: {} });
       od.ha += ha * usable;
+      var eqOd = x.equipoCodigo || x.equipo || '';
+      if(eqOd) od.haEq[eqOd] = (od.haEq[eqOd] || 0) + ha * usable; // dic-2026: para repartir las horas de diesel
       od.pasadas += p;
       if(p >= 0.05){ od.cuadros[a.cuadroId] = true; if(x.equipo) od.equipos[x.equipo] = true; }
       // Por tractor y día (predicción de avance): ha de cada tractor cada día.
@@ -10830,7 +10832,7 @@ function ahResumenPorActividad_(actividades, cuadros){
     r.porOperadorDia = Object.keys(r.opDias).map(function(k){
       var d = r.opDias[k];
       return { operador: d.operador, dia: d.dia, ha: d.ha, pct: totalHa > 0 ? (d.ha / totalHa) * 100 : 0,
-        pasadas: d.pasadas, cuadros: Object.keys(d.cuadros).length, equipos: Object.keys(d.equipos).sort() };
+        pasadas: d.pasadas, cuadros: Object.keys(d.cuadros).length, equipos: Object.keys(d.equipos).sort(), haEq: d.haEq };
     }).filter(function(d){ return d.cuadros > 0; });
     delete r.opDias;
     var haDias = r.porDia.reduce(function(s, d){ return s + d.ha; }, 0);
@@ -10899,6 +10901,43 @@ function ahFechaDia_(dia){
   return dn + ' ' + p[2] + '/' + p[1] + '/' + p[0];
 }
 
+// Dic-2026 (Carlos): horas e implemento de la captura de diesel en "Avance por día".
+// Horas de un tractor entre 2 cargas = lectura del horómetro de la carga − la de la carga anterior. Se reparten
+// entre los días que ese tractor trabajó en avance en ese periodo, en proporción a sus hectáreas. Un día cae en el
+// periodo de las cargas que rodean su mediodía (hora de México). Los días después de la última carga no tienen
+// horas todavía (falta la lectura de cierre). Implemento = el de la última carga del tractor hasta ese día.
+// cargasPorEquipo: {codigo: [{fecha ISO, dia, lectura, implemento}]}; haEquipoDia: {codigo: {dia: ha}}
+// Regresa {codigo: {dia: {horas|null, implemento}}}.
+function ahHorasDieselPorEquipoDia_(cargasPorEquipo, haEquipoDia){
+  var out = {};
+  var medio = function(dia){ return new Date(dia + 'T12:00:00-06:00').getTime(); };
+  Object.keys(haEquipoDia || {}).forEach(function(eq){
+    var dias = haEquipoDia[eq] || {};
+    var cs = ((cargasPorEquipo || {})[eq] || []).map(function(c){ return { ms: new Date(c.fecha).getTime(), dia: c.dia, lectura: c.lectura, implemento: c.implemento || '' }; })
+      .filter(function(c){ return isFinite(c.ms); }).sort(function(a, b){ return a.ms - b.ms; });
+    var res = out[eq] = {};
+    Object.keys(dias).forEach(function(d){
+      var imp = ''; cs.forEach(function(c){ if(c.dia <= d && c.implemento) imp = c.implemento; });
+      res[d] = { horas: null, implemento: imp };
+    });
+    var conLect = cs.filter(function(c){ return c.lectura !== null && c.lectura !== undefined && isFinite(Number(c.lectura)); });
+    for(var i = 1; i < conLect.length; i++){
+      var a = conLect[i - 1], b = conLect[i];
+      var h = Number(b.lectura) - Number(a.lectura);
+      if(!(h > 0) || h > 400) continue; // lectura repetida, fuera de orden o con error de captura
+      var enPeriodo = Object.keys(dias).filter(function(d){ var m = medio(d); return m > a.ms && m <= b.ms; });
+      if(!enPeriodo.length) continue;
+      var haTot = enPeriodo.reduce(function(t, d){ return t + (dias[d] || 0); }, 0);
+      enPeriodo.forEach(function(d){
+        var parte = haTot > 0 ? (dias[d] || 0) / haTot : 1 / enPeriodo.length;
+        res[d].horas = (res[d].horas || 0) + h * parte;
+      });
+    }
+  });
+  return out;
+}
+var AH_DIESEL_AVANCE = { clave: '', cargas: null, pidiendo: '' };
+
 function ahRenderAvancePorDia_(lista){
   var wrap = document.getElementById('ah-avance-dias-wrap');
   var tbody = document.getElementById('ah-avance-dias-body');
@@ -10916,33 +10955,72 @@ function ahRenderAvancePorDia_(lista){
         + 'Total en esos días: ' + num(r.haEnDias, 2) + ' ha</div></div>';
     }).join('');
   }
+  // Hectáreas de cada tractor por día, sumando TODAS las actividades (las horas del horómetro son del tractor).
+  var haEquipoDia = {}, nombresEq = {}, minDia = '';
+  (lista || []).forEach(function(r){
+    (r.porOperadorDia || []).forEach(function(d){
+      Object.keys(d.haEq || {}).forEach(function(eq){ var x = haEquipoDia[eq] || (haEquipoDia[eq] = {}); x[d.dia] = (x[d.dia] || 0) + d.haEq[eq]; });
+      if(!minDia || d.dia < minDia) minDia = d.dia;
+    });
+    Object.keys(r.equipoNombres || {}).forEach(function(k){ nombresEq[k] = r.equipoNombres[k]; });
+  });
+  var codigos = Object.keys(haEquipoDia).sort();
+  var clave = AH_HUERTA_ACTUAL + '|' + minDia + '|' + codigos.join(',');
+  if(AH_DIESEL_AVANCE.clave !== clave && AH_DIESEL_AVANCE.pidiendo !== clave && codigos.length){
+    AH_DIESEL_AVANCE.pidiendo = clave;
+    google.script.run.withSuccessHandler(function(r){
+      AH_DIESEL_AVANCE = { clave: clave, cargas: (r && r.cargas) || {}, pidiendo: '' };
+      ahRenderAvancePorDia_(lista);
+    }).withFailureHandler(function(){ AH_DIESEL_AVANCE = { clave: clave, cargas: {}, pidiendo: '' }; })
+      .getDieselParaAvance(ACCESS_CODE, PANEL_USUARIO, codigos, minDia);
+  }
+  var diesel = AH_DIESEL_AVANCE.clave === clave ? ahHorasDieselPorEquipoDia_(AH_DIESEL_AVANCE.cargas, haEquipoDia) : null;
+  // Horas de un renglón (operador-día-actividad) = horas del tractor ese día × su parte de las ha del tractor ese día.
+  var horasFila = function(d){
+    if(!diesel) return { horas: null, implementos: [] };
+    var h = null, imps = {};
+    Object.keys(d.haEq || {}).forEach(function(eq){
+      var x = (diesel[eq] || {})[d.dia]; if(!x) return;
+      if(x.implemento) imps[x.implemento] = true;
+      var tot = (haEquipoDia[eq] || {})[d.dia] || 0;
+      if(x.horas !== null && tot > 0) h = (h || 0) + x.horas * d.haEq[eq] / tot;
+    });
+    return { horas: h, implementos: Object.keys(imps).sort() };
+  };
   // Un bloque por operador: sus días (lo más reciente arriba) y su promedio por día trabajado.
   var ops = {};
   acts.forEach(function(r){
     (r.porOperadorDia || []).forEach(function(d){
       var op = ops[d.operador] || (ops[d.operador] = { operador: d.operador, filas: [], dias: {} });
-      op.filas.push({ trabajo: r.trabajo, d: d });
-      var x = op.dias[d.dia] || (op.dias[d.dia] = { ha: 0, pct: 0, pasadas: 0, cuadros: 0 });
+      var hf = horasFila(d);
+      op.filas.push({ trabajo: r.trabajo, d: d, h: hf });
+      var x = op.dias[d.dia] || (op.dias[d.dia] = { ha: 0, pct: 0, pasadas: 0, cuadros: 0, horas: 0, haConHoras: 0 });
       x.ha += d.ha; x.pct += d.pct; x.pasadas += d.pasadas; x.cuadros += d.cuadros;
+      if(hf.horas !== null){ x.horas += hf.horas; x.haConHoras += d.ha; }
     });
   });
-  var lista = Object.keys(ops).sort(function(a, b){ return a.localeCompare(b, 'es'); }).map(function(k){ return ops[k]; });
-  tbody.innerHTML = lista.map(function(op){
+  var txtHoras = function(h){ return h === null || h === undefined ? '<span class="mnt-subtext" style="display:inline;" title="Sin lectura de horómetro para ese periodo (o falta la siguiente carga)">—</span>' : num(h, 1) + ' h'; };
+  var txtRend = function(ha, h){ return h > 0 ? num(ha / h, 2) : '—'; };
+  var listaOps = Object.keys(ops).sort(function(a, b){ return a.localeCompare(b, 'es'); }).map(function(k){ return ops[k]; });
+  tbody.innerHTML = listaOps.map(function(op){
     op.filas.sort(function(a, b){ return a.d.dia < b.d.dia ? 1 : a.d.dia > b.d.dia ? -1 : a.trabajo.localeCompare(b.trabajo, 'es'); });
     var dias = Object.keys(op.dias);
-    var tot = { ha: 0, pct: 0, pasadas: 0, cuadros: 0 };
-    dias.forEach(function(k){ var x = op.dias[k]; tot.ha += x.ha; tot.pct += x.pct; tot.pasadas += x.pasadas; tot.cuadros += x.cuadros; });
+    var tot = { ha: 0, pct: 0, pasadas: 0, cuadros: 0, horas: 0, haConHoras: 0 };
+    dias.forEach(function(k){ var x = op.dias[k]; tot.ha += x.ha; tot.pct += x.pct; tot.pasadas += x.pasadas; tot.cuadros += x.cuadros; tot.horas += x.horas; tot.haConHoras += x.haConHoras; });
     var n = dias.length || 1;
+    var diasConHoras = dias.filter(function(k){ return op.dias[k].horas > 0; }).length;
     var filas = op.filas.map(function(f, i){
       var d = f.d;
       return '<tr>' + (i === 0 ? '<td class="ah-op-nombre" rowspan="' + (op.filas.length + 1) + '">👤 ' + escapeHtml(op.operador) + '</td>' : '')
-        + '<td>' + escapeHtml(ahFechaDia_(d.dia)) + '</td><td>' + escapeHtml(f.trabajo) + '</td><td class="num">' + num(d.ha, 2) + ' ha</td>'
+        + '<td>' + escapeHtml(ahFechaDia_(d.dia)) + '</td><td>' + escapeHtml(f.trabajo) + '</td><td class="num">' + txtHoras(f.h.horas) + '</td><td class="num">' + num(d.ha, 2) + ' ha</td>'
+        + '<td class="num">' + (f.h.horas ? txtRend(d.ha, f.h.horas) : '—') + '</td>'
         + '<td class="num">' + num(d.pct, 1) + '%</td><td class="num">' + num(d.pasadas, 1) + '</td><td class="num">' + d.cuadros + '</td>'
-        + '<td>' + escapeHtml(d.equipos.join(', ')) + '</td></tr>';
+        + '<td>' + escapeHtml(d.equipos.join(', ')) + '</td><td>' + escapeHtml(f.h.implementos.join(', ')) + '</td></tr>';
     });
     filas.push('<tr class="ah-op-total"><td colspan="2">Promedio por día (' + dias.length + ' día' + (dias.length === 1 ? '' : 's') + ' trabajado' + (dias.length === 1 ? '' : 's') + ')</td>'
-      + '<td class="num">' + num(tot.ha / n, 2) + ' ha</td><td class="num">' + num(tot.pct / n, 1) + '%</td><td class="num">' + num(tot.pasadas / n, 1) + '</td>'
-      + '<td class="num">' + num(tot.cuadros / n, 1) + '</td><td>Total: ' + num(tot.ha, 2) + ' ha</td></tr>');
+      + '<td class="num">' + (diasConHoras ? num(tot.horas / diasConHoras, 1) + ' h' : '—') + '</td>'
+      + '<td class="num">' + num(tot.ha / n, 2) + ' ha</td><td class="num">' + txtRend(tot.haConHoras, tot.horas) + '</td><td class="num">' + num(tot.pct / n, 1) + '%</td><td class="num">' + num(tot.pasadas / n, 1) + '</td>'
+      + '<td class="num">' + num(tot.cuadros / n, 1) + '</td><td>Total: ' + num(tot.ha, 2) + ' ha' + (tot.horas > 0 ? ' · ' + num(tot.horas, 1) + ' h' : '') + '</td><td></td></tr>');
     return filas.join('');
   }).join('');
 }

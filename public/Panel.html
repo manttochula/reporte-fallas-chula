@@ -11186,7 +11186,7 @@ function ahgCostoPorCuadro_(acts, diesel, haEquipoDia, desde, hasta){
   });
   return out;
 }
-// Dic-2026 (Carlos): tabla de cuadros debajo del mapa: costo por actividad marcada, total, $/ha del cuadro,
+// Dic-2026 (Carlos): tabla de cuadros debajo del mapa (sin columna por actividad, a petición de Carlos): total, $/ha del cuadro,
 // litros y % del diesel de lo marcado. Se actualiza al marcar/desmarcar actividades.
 function ahgTablaCosto_(datos, elegidas, haCuadroDe, total, totalTodas){
   var wrap = document.getElementById('ahg-costo-tabla-wrap'), tabla = document.getElementById('ahg-costo-tabla');
@@ -11208,14 +11208,12 @@ function ahgTablaCosto_(datos, elegidas, haCuadroDe, total, totalTodas){
     var o = datos[k], ha = haCuadroDe[k] || 0; tot.ha += ha; tot.litros += o.litros;
     acts.forEach(function(t){ tot.porAct[t] = (tot.porAct[t] || 0) + (o.porAct[t] || 0); });
     return '<tr>' + (hayS ? '<td>' + escapeHtml(secDe[k] || '—') + '</td>' : '') + '<td><b>' + escapeHtml(nombreDe[k] || ('#' + k)) + '</b></td><td class="num">' + ahgNum_(ha) + '</td>'
-      + acts.map(function(t){ return '<td class="num">' + (o.porAct[t] ? ahMoneda_(o.porAct[t]) : '—') + '</td>'; }).join('')
       + '<td class="num"><b>' + ahMoneda_(o.costo) + '</b></td><td class="num">' + (ha > 0 ? ahMoneda_(o.costo / ha) : '—') + '</td><td class="num">' + ahgNum_(o.litros, 0) + ' L</td>'
       + '<td class="num">' + ahgNum_(o.costo / total * 100, 1) + '%</td></tr>';
   });
-  tabla.innerHTML = '<thead><tr>' + (hayS ? '<th>Sección</th>' : '') + '<th>Cuadro</th><th class="num">ha</th>' + acts.map(function(t){ return '<th class="num">' + escapeHtml(t) + '</th>'; }).join('')
+  tabla.innerHTML = '<thead><tr>' + (hayS ? '<th>Sección</th>' : '') + '<th>Cuadro</th><th class="num">ha</th>'
     + '<th class="num">Total diesel</th><th class="num">$/ha del cuadro</th><th class="num">Litros</th><th class="num">% de lo marcado</th></tr></thead><tbody>' + filas.join('')
     + '<tr class="ah-op-total">' + (hayS ? '<td></td>' : '') + '<td>Total (' + ids.length + ' cuadros)</td><td class="num">' + ahgNum_(tot.ha) + '</td>'
-    + acts.map(function(t){ return '<td class="num">' + ahMoneda_(tot.porAct[t]) + '<br><span class="mnt-subtext" style="display:inline;">' + ahgNum_(tot.porAct[t] / totalTodas * 100, 1) + '% del diesel</span></td>'; }).join('')
     + '<td class="num">' + ahMoneda_(total) + (totalTodas > 0 ? '<br><span class="mnt-subtext" style="display:inline;">' + ahgNum_(total / totalTodas * 100, 1) + '% del diesel</span>' : '') + '</td><td class="num">' + (tot.ha > 0 ? ahMoneda_(total / tot.ha) : '—') + '</td><td class="num">' + ahgNum_(tot.litros, 0) + ' L</td><td class="num">100%</td></tr></tbody>';
 }
 function ahgRenderMapaCosto_(acts, desde, hasta){

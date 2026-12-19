@@ -4025,6 +4025,9 @@ document.addEventListener('visibilitychange', function(){
 window.addEventListener('load', function(){ avanceProgramarSync_(2000); });
 var AVANCE_CUADROS = []; // de getCuadrosHuerta: [{id, nombre, poligono: [{lat,lng}, ...]}]
 var AVANCE_ACTIVIDADES = []; // de getActividadesHuerta: [{id, cuadroId, cuadroNombre, trabajo, estado, ...}]
+// Dic-2026 (Carlos): actividades de CAMINOS entre cuadros (retro, bote, escrepa) con caminos pendientes.
+// De getActividadesCaminosHuerta: [{trabajo, caminos, completos, metros, largo, equipos, lineas}]
+var AVANCE_CAMINOS = [];
 
 function poblarSelectHuertaAvance(){
   var sel = document.getElementById('avance-f-huerta');
@@ -4158,6 +4161,17 @@ function avanceDibujarCuadrosGoogle_(){
     });
     AVANCE_POLIGONOS_CUADROS.push(pol);
   });
+  // Dic-2026: caminos pendientes de la actividad elegida (línea gruesa amarilla).
+  if(trabajoElegido){
+    (AVANCE_CAMINOS || []).forEach(function(c){
+      if(c.trabajo !== trabajoElegido) return;
+      (c.lineas || []).forEach(function(l){
+        if(!l.linea || l.linea.length < 2) return;
+        AVANCE_POLIGONOS_CUADROS.push(new google.maps.Polyline({ path: l.linea, strokeColor: '#facc15', strokeOpacity: 0.95, strokeWeight: 7, map: AVANCE_GOOGLE_MAP, clickable: false }));
+        if(!primerPunto) primerPunto = l.linea[0];
+      });
+    });
+  }
   if(primerPunto){
     AVANCE_GOOGLE_MAP.setCenter({ lat: primerPunto.lat, lng: primerPunto.lng });
   }
@@ -4350,6 +4364,12 @@ function avancePoblarSelectTrabajo_(){
     }
     conteoPorTrabajo[a.trabajo]++;
   });
+  var caminosPorTrabajo = {};
+  (AVANCE_CAMINOS || []).forEach(function(c){
+    if(!(c.caminos > 0)) return;
+    caminosPorTrabajo[c.trabajo] = c;
+    if(!Object.prototype.hasOwnProperty.call(conteoPorTrabajo, c.trabajo)){ conteoPorTrabajo[c.trabajo] = 0; ordenTrabajo.push(c.trabajo); }
+  });
   var valorAnterior = sel.value;
   sel.innerHTML = '';
   var placeholder = document.createElement('option');
@@ -4361,8 +4381,11 @@ function avancePoblarSelectTrabajo_(){
   ordenTrabajo.forEach(function(trabajo){
     var opt = document.createElement('option');
     opt.value = trabajo;
-    var n = conteoPorTrabajo[trabajo];
-    opt.textContent = trabajo + ' (' + n + ' cuadro' + (n === 1 ? '' : 's') + ' pendiente' + (n === 1 ? '' : 's') + ')';
+    var n = conteoPorTrabajo[trabajo], cam = caminosPorTrabajo[trabajo];
+    var partes = [];
+    if(n) partes.push(n + ' cuadro' + (n === 1 ? '' : 's'));
+    if(cam) partes.push(cam.caminos + ' camino' + (cam.caminos === 1 ? '' : 's'));
+    opt.textContent = (cam && !n ? '🛤 ' : '') + trabajo + ' (' + partes.join(' y ') + ' pendiente' + ((n || 0) + (cam ? cam.caminos : 0) === 1 ? '' : 's') + ')';
     sel.appendChild(opt);
   });
   // Conserva la selección si sigue existiendo en la lista (por ejemplo,
@@ -4741,6 +4764,11 @@ function avanceCargarCuadrosYActividades_(){
       if(AVANCE_HUERTA_ACTUAL !== huerta) return;
       AVANCE_DATOS_SIN_SENAL = false;
       AVANCE_CUADROS = cuadros || [];
+      // Caminos: aparte, sin frenar los cuadros (si falla, solo no salen en la lista).
+      google.script.run
+        .withSuccessHandler(function(cam){ if(AVANCE_HUERTA_ACTUAL !== huerta) return; AVANCE_CAMINOS = Array.isArray(cam) ? cam : []; avancePoblarSelectTrabajo_(); })
+        .withFailureHandler(function(){})
+        .getActividadesCaminosHuerta(huerta);
       google.script.run
         .withSuccessHandler(function(actividades){
           AVANCE_ACTIVIDADES = actividades || [];
@@ -4767,6 +4795,7 @@ function cargarAvanceHuerta(huerta){
   AVANCE_PUNTOS_SESION = [];
   AVANCE_CUADROS = [];
   AVANCE_ACTIVIDADES = [];
+  AVANCE_CAMINOS = [];
   document.getElementById('avance-sin-huerta').style.display = huerta ? 'none' : '';
   document.getElementById('avance-con-mapa').style.display = 'none';
   if(!huerta) return;

@@ -14,6 +14,7 @@ const exportarOc = require('./exportarOcContpaqi');
 const ocProv = require('./ordenCompraProveedor');
 const facComb = require('./facturasCombustible.js');
 const llFact = require('./llantasFactura.js');
+const caminosGeo = require('./caminos.js');
 const {
   preguntarleAClaudeSobreDocumento_,
   preguntarleAClaudeSobreImagen_,
@@ -10458,6 +10459,9 @@ async function marcarCuadrosCompletadosPorPunto_(huerta, avanceId, lat, lng, ava
     }
   }
   await moverAncla();
+  // Dic-2026: caminos entre cuadros (retro, bote, escrepa): metros lineales y horas sobre el camino.
+  try { await marcarCaminosPorTramo_(huerta, avanceId, anterior, actual, anclaEn, tPunto, avanceTrabajo, avanceEquipo); }
+  catch (err) { console.error('[caminos] avance_id=' + avanceId + ':', err.message); }
   if (cuadros.length === 0) return completadas;
   for (const c of cuadros) {
     const poligono = parsearPoligono_(c.poligono);
@@ -11010,6 +11014,216 @@ async function getOrdenesParaBitacoraInocuidad(code, nombreUsuario, huerta, desd
       WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND fecha_salida BETWEEN ? AND ? ORDER BY fecha_salida, orden`, [huerta, d0, d1]);
   return { success: true, ordenes: rows.map((r) => ({ orden: r.orden, codigoUnidad: r.codigo_unidad, unidad: r.unidad, descripcion: (r.descripcion || '').split('\n')[0].slice(0, 300),
     trabajo: (r.trabajo_realizado || '').slice(0, 500), fecha: fechaYmd_(r.fecha_salida), atendio: r.atendio_por || '' })) };
+}
+
+
+// ---- Caminos entre cuadros (dic-2026) ----
+// Ver server/caminos.js. Los tramos se generan solos de los cuadros vecinos (generarCaminosHuerta), a
+// cada tramo se le asignan actividades de camino (asignarActividadCaminos) y el avance se acredita por GPS
+// desde marcarCuadrosCompletadosPorPunto_ (mismo tramo ancla→punto que usan los cuadros) cuando el
+// recorrido es de esa actividad (y del equipo asignado, si se asignó uno).
+const CAMINOS_SEG_MAX_TRAMO = 180; // un hueco de más de 3 min sin puntos no suma horas
+function celdasStr_(n, prev) { const p = String(prev || ''); return p.length === n ? p : (p + '0'.repeat(n)).slice(0, n); }
+function metrosDeCeldas_(celdas, largo) {
+  let m = 0; const n = celdas.length, C = caminosGeo.CELDA_M;
+  for (let i = 0; i < n; i++) if (celdas[i] === '1') m += (i === n - 1 ? Math.max(0, largo - C * (n - 1)) : C);
+  return Math.round(m * 10) / 10;
+}
+function caminoDeFila_(r) { let l = []; try { l = typeof r.linea === 'string' ? JSON.parse(r.linea) : r.linea; } catch (e) { l = []; } return { id: r.id, nombre: r.nombre, linea: l, largo: Number(r.largo_m) || 0, ancho: Number(r.ancho_m) || 0 }; }
+async function marcarCaminosPorTramo_(huerta, avanceId, anterior, actual, anclaEn, tPunto, avanceTrabajo, avanceEquipo) {
+  if (!normalizarTrabajoAvance_(avanceTrabajo)) return;
+  const [acts] = await pool.query(
+    `SELECT a.id, a.camino_id, a.trabajo, a.celdas, a.equipo_codigo, c.nombre, c.linea, c.largo_m, c.ancho_m
+       FROM huerta_caminos_actividades a JOIN huerta_caminos c ON c.id = a.camino_id
+      WHERE LOWER(TRIM(a.huerta)) = LOWER(TRIM(?)) AND a.estado = 'pendiente' AND c.activo = 1`, [huerta]);
+  const mias = acts.filter((a) => mismoTrabajoAvance_(avanceTrabajo, a.trabajo) && coincideConAsignado_(a.equipo_codigo, avanceEquipo));
+  if (!mias.length) return;
+  const dt = anclaEn ? Math.max(0, (tPunto.getTime() - anclaEn.getTime()) / 1000) : 0;
+  const largoTramo = distanciaMetros_(anterior, actual);
+  for (const a of mias) {
+    const t = caminoDeFila_(a);
+    const r = caminosGeo.celdasTocadas(t, anterior, actual);
+    if (!r.celdas.size) continue;
+    const n = caminosGeo.numCeldas(t.largo);
+    const arr = celdasStr_(n, a.celdas).split('');
+    r.celdas.forEach((i) => { arr[i] = '1'; });
+    const celdas = arr.join(''), antes = metrosDeCeldas_(celdasStr_(n, a.celdas), t.largo), metros = metrosDeCeldas_(celdas, t.largo);
+    const seg = dt > 0 && dt <= CAMINOS_SEG_MAX_TRAMO && largoTramo > 0 ? Math.round(dt * Math.min(1, r.metrosDentro / largoTramo)) : 0;
+    const completo = t.largo > 0 && metros >= t.largo * PORCENTAJE_COMPLETADO;
+    await pool.query('UPDATE huerta_caminos_actividades SET celdas = ?, metros = ?, estado = ?, completado_en = ? WHERE id = ?',
+      [completo ? '1'.repeat(n) : celdas, completo ? t.largo : metros, completo ? 'completado' : 'pendiente', completo ? tPunto : null, a.id]);
+    await pool.query(
+      `INSERT INTO huerta_caminos_aportes (actividad_id, avance_id, dia, metros, segundos) VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE metros = metros + VALUES(metros), segundos = segundos + VALUES(segundos)`,
+      [a.id, avanceId, diaMexico_(tPunto), Math.max(0, (completo ? t.largo : metros) - antes), seg]);
+  }
+}
+
+// Regenera los tramos de la huerta a partir de sus cuadros. Conserva los que ya existían (misma clave,
+// con su activo/actividades) y solo borra los que ya no salen Y no tienen actividades.
+async function generarCaminosHuerta(code, nombreUsuario, huerta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const h = String(huerta || '').trim();
+  if (!h) return { success: false, error: 'Elige la huerta.' };
+  const [cs] = await pool.query('SELECT id, nombre, poligono FROM huerta_cuadros WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
+  const tramos = caminosGeo.generarCaminos(cs.map((c) => ({ id: c.id, nombre: c.nombre, poligono: parsearPoligono_(c.poligono).map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) })) })));
+  const [prev] = await pool.query('SELECT id, clave FROM huerta_caminos WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
+  let nuevos = 0, actualizados = 0, borrados = 0;
+  for (const t of tramos) {
+    const ya = prev.find((p) => p.clave === t.clave);
+    // conserva el nombre (pudo cambiarse en el Panel) y el ancho capturado a mano no se pisa si se ajustó
+    if (ya) { await pool.query('UPDATE huerta_caminos SET cuadro_a = ?, cuadro_b = ?, linea = ?, largo_m = ?, generado_en = NOW() WHERE id = ?', [t.cuadroA, t.cuadroB, JSON.stringify(t.linea), t.largo, ya.id]); actualizados++; }
+    else { await pool.query('INSERT INTO huerta_caminos (huerta, clave, nombre, cuadro_a, cuadro_b, linea, largo_m, ancho_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [h, t.clave, t.nombre, t.cuadroA, t.cuadroB, JSON.stringify(t.linea), t.largo, t.ancho]); nuevos++; }
+  }
+  for (const p of prev) {
+    if (tramos.some((t) => t.clave === p.clave)) continue;
+    const [[x]] = await pool.query('SELECT COUNT(*) AS n FROM huerta_caminos_actividades WHERE camino_id = ?', [p.id]);
+    if (Number(x.n)) await pool.query('UPDATE huerta_caminos SET activo = 0 WHERE id = ?', [p.id]);
+    else { await pool.query('DELETE FROM huerta_caminos WHERE id = ?', [p.id]); borrados++; }
+  }
+  await registrarAuditoria_('huerta_caminos', h, 'generar', nombreUsuario, tramos.length + ' tramos (' + nuevos + ' nuevos, ' + borrados + ' quitados)');
+  return { success: true, tramos: tramos.length, nuevos, actualizados, borrados, metros: Math.round(tramos.reduce((s2, t) => s2 + t.largo, 0)) };
+}
+
+async function getCaminosHuerta(code, nombreUsuario, huerta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  const h = String(huerta || '').trim();
+  const [cs] = await pool.query('SELECT * FROM huerta_caminos WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
+  const [acts] = await pool.query(
+    `SELECT a.*, m.unidad AS equipo_unidad FROM huerta_caminos_actividades a LEFT JOIN maquinaria m ON m.codigo_unidad = a.equipo_codigo
+      WHERE LOWER(TRIM(a.huerta)) = LOWER(TRIM(?))`, [h]);
+  const ids = acts.map((a) => a.id);
+  const [aps] = ids.length ? await pool.query(
+    `SELECT x.actividad_id, x.dia, x.metros, x.segundos, ah.nombre, ah.codigo_unidad, mm.unidad
+       FROM huerta_caminos_aportes x JOIN avance_huerta ah ON ah.id = x.avance_id LEFT JOIN maquinaria mm ON mm.codigo_unidad = ah.codigo_unidad
+      WHERE x.actividad_id IN (?) ORDER BY x.dia`, [ids]) : [[]];
+  const caminos = cs.map((c) => Object.assign(caminoDeFila_(c), { activo: !!Number(c.activo), cuadroA: c.cuadro_a, cuadroB: c.cuadro_b }))
+    .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }));
+  const actividades = acts.map((a) => ({
+    id: a.id, caminoId: a.camino_id, trabajo: a.trabajo, estado: a.estado, metros: Number(a.metros) || 0, celdas: a.celdas || '', equipoCodigo: a.equipo_codigo || '', equipoUnidad: a.equipo_unidad || '',
+    completadoEn: isoOrNull(a.completado_en),
+    aportes: aps.filter((x) => x.actividad_id === a.id).map((x) => ({ dia: fechaYmd_(x.dia), metros: Number(x.metros) || 0, horas: Math.round((Number(x.segundos) || 0) / 36) / 100, operador: x.nombre || '', equipo: x.unidad || x.codigo_unidad || '' })),
+  }));
+  const eq = await equiposAvanceHuerta_();
+  const [cuadros] = await pool.query('SELECT id, nombre, poligono FROM huerta_cuadros WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
+  return { success: true, huerta: h, caminos, actividades, celdaM: caminosGeo.CELDA_M, equipos: eq.equipos.map((e) => ({ codigo: e.codigo, unidad: e.unidad })),
+    cuadros: cuadros.map((c) => ({ id: c.id, nombre: c.nombre, poligono: parsearPoligono_(c.poligono) })) };
+}
+
+async function guardarCaminoHuerta(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const d = data || {}, id = Number(d.id) || 0;
+  const [[c]] = await pool.query('SELECT id FROM huerta_caminos WHERE id = ?', [id]);
+  if (!c) return { success: false, error: 'Ese camino ya no existe.' };
+  const sets = [], vals = [];
+  if (d.nombre !== undefined) { const n = String(d.nombre || '').trim().slice(0, 120); if (!n) return { success: false, error: 'Escribe el nombre del camino.' }; sets.push('nombre = ?'); vals.push(n); }
+  if (d.activo !== undefined) { sets.push('activo = ?'); vals.push(d.activo ? 1 : 0); }
+  if (d.ancho !== undefined) { const a = Number(d.ancho); if (!(a > 0 && a <= 50)) return { success: false, error: 'Ancho no válido.' }; sets.push('ancho_m = ?'); vals.push(a); }
+  if (!sets.length) return { success: true };
+  await pool.query('UPDATE huerta_caminos SET ' + sets.join(', ') + ' WHERE id = ?', vals.concat([id]));
+  return { success: true };
+}
+
+// data: { huerta, trabajo, caminos:[id], equipoCodigo? , quitar? }
+async function asignarActividadCaminos(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const d = data || {}, h = String(d.huerta || '').trim(), trabajo = normalizarTrabajoAvance_(d.trabajo);
+  if (!h || !trabajo) return { success: false, error: 'Elige la actividad.' };
+  const ids = Array.from(new Set((Array.isArray(d.caminos) ? d.caminos : []).map(Number).filter(Boolean)));
+  if (!ids.length) return { success: false, error: 'Marca al menos un camino.' };
+  const [val] = await pool.query('SELECT id, largo_m FROM huerta_caminos WHERE id IN (?) AND LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [ids, h]);
+  if (d.quitar) {
+    const [del] = await pool.query('SELECT id FROM huerta_caminos_actividades WHERE camino_id IN (?) AND LOWER(TRIM(trabajo)) = LOWER(TRIM(?))', [val.map((v) => v.id), trabajo]);
+    if (del.length) { await pool.query('DELETE FROM huerta_caminos_aportes WHERE actividad_id IN (?)', [del.map((x) => x.id)]); await pool.query('DELETE FROM huerta_caminos_actividades WHERE id IN (?)', [del.map((x) => x.id)]); }
+    return { success: true, quitados: del.length };
+  }
+  const equipo = String(d.equipoCodigo || '').trim() || null;
+  let n = 0;
+  for (const v of val) {
+    const [r] = await pool.query(
+      `INSERT INTO huerta_caminos_actividades (huerta, camino_id, trabajo, celdas, equipo_codigo, creado_por) VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE equipo_codigo = VALUES(equipo_codigo)`, [h, v.id, trabajo, '0'.repeat(caminosGeo.numCeldas(v.largo_m)), equipo, nombreUsuario || null]);
+    if (r.affectedRows === 1) n++;
+  }
+  // Lo que ya se trabajó antes de asignarla también cuenta.
+  const rec = await recalcularCaminosHuerta_(h, trabajo);
+  await registrarAuditoria_('huerta_caminos', h, 'asignar', nombreUsuario, trabajo + ' en ' + val.length + ' camino(s)' + (equipo ? ' · ' + equipo : ''));
+  return { success: true, asignados: n, recalculados: rec };
+}
+
+// Vuelve a medir desde los recorridos GPS guardados (al asignar una actividad o con el botón "Recalcular").
+async function recalcularCaminosHuerta_(huerta, soloTrabajo) {
+  const [acts] = await pool.query(
+    `SELECT a.id, a.trabajo, a.equipo_codigo, c.id AS camino_id, c.linea, c.largo_m, c.ancho_m, c.nombre FROM huerta_caminos_actividades a
+       JOIN huerta_caminos c ON c.id = a.camino_id WHERE LOWER(TRIM(a.huerta)) = LOWER(TRIM(?)) AND c.activo = 1`, [huerta]);
+  const lista = acts.filter((a) => !soloTrabajo || mismoTrabajoAvance_(soloTrabajo, a.trabajo));
+  if (!lista.length) return 0;
+  const trabajos = Array.from(new Set(lista.map((a) => normalizarTrabajoAvance_(a.trabajo).toLowerCase())));
+  const [ses] = await pool.query("SELECT id, trabajo, codigo_unidad FROM avance_huerta WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND (manual IS NULL OR manual = 0) AND trabajo IS NOT NULL", [huerta]);
+  const sesiones = ses.filter((x) => trabajos.includes(String(normalizarTrabajoAvance_(x.trabajo) || '').toLowerCase()));
+  const estado = new Map(lista.map((a) => { const t = caminoDeFila_(Object.assign({}, a, { id: a.camino_id })); return [a.id, { a, t, n: caminosGeo.numCeldas(t.largo), celdas: '0'.repeat(caminosGeo.numCeldas(t.largo)).split(''), aportes: new Map(), completo: null }]; }));
+  const caja = caminosGeo.cajaTramos(lista.map((a) => caminoDeFila_(a)));
+  for (const sx of sesiones) {
+    const mias = Array.from(estado.values()).filter((e) => mismoTrabajoAvance_(sx.trabajo, e.a.trabajo) && coincideConAsignado_(e.a.equipo_codigo, sx.codigo_unidad));
+    if (!mias.length) continue;
+    const [pts] = await pool.query('SELECT lat, lng, capturado_en FROM avance_huerta_puntos WHERE avance_id = ? ORDER BY capturado_en, id', [sx.id]);
+    const buenos = filtrarSaltosGps_(pts.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), t: new Date(p.capturado_en) })));
+    let ancla = null;
+    for (const p of buenos) {
+      if (!ancla) { ancla = p; continue; }
+      const dist = distanciaMetros_(ancla, p);
+      if (dist < AVANCE_TRAMO_MINIMO_METROS) continue;
+      const enCaja = [ancla, p].some((q) => q.lat >= caja.a && q.lat <= caja.b && q.lng >= caja.c && q.lng <= caja.d);
+      if (enCaja) {
+        const dt = (p.t - ancla.t) / 1000;
+        for (const e of mias) {
+          if (e.completo) continue;
+          const r = caminosGeo.celdasTocadas(e.t, ancla, p);
+          if (!r.celdas.size) continue;
+          const antes = metrosDeCeldas_(e.celdas.join(''), e.t.largo);
+          r.celdas.forEach((i) => { e.celdas[i] = '1'; });
+          let metros = metrosDeCeldas_(e.celdas.join(''), e.t.largo);
+          if (e.t.largo > 0 && metros >= e.t.largo * PORCENTAJE_COMPLETADO) { e.completo = p.t; e.celdas = '1'.repeat(e.n).split(''); metros = e.t.largo; }
+          const k = sx.id + '|' + diaMexico_(p.t), ap = e.aportes.get(k) || { avance: sx.id, dia: diaMexico_(p.t), metros: 0, seg: 0 };
+          ap.metros += Math.max(0, metros - antes);
+          if (dt > 0 && dt <= CAMINOS_SEG_MAX_TRAMO && dist > 0) ap.seg += dt * Math.min(1, r.metrosDentro / dist);
+          e.aportes.set(k, ap);
+        }
+      }
+      ancla = p;
+    }
+  }
+  for (const e of estado.values()) {
+    const celdas = e.celdas.join(''), metros = e.completo ? e.t.largo : metrosDeCeldas_(celdas, e.t.largo);
+    await pool.query('UPDATE huerta_caminos_actividades SET celdas = ?, metros = ?, estado = ?, completado_en = ? WHERE id = ?', [celdas, metros, e.completo ? 'completado' : 'pendiente', e.completo || null, e.a.id]);
+    await pool.query('DELETE FROM huerta_caminos_aportes WHERE actividad_id = ?', [e.a.id]);
+    for (const ap of e.aportes.values()) {
+      await pool.query('INSERT INTO huerta_caminos_aportes (actividad_id, avance_id, dia, metros, segundos) VALUES (?, ?, ?, ?, ?)', [e.a.id, ap.avance, ap.dia, Math.round(ap.metros * 10) / 10, Math.round(ap.seg)]);
+    }
+  }
+  return estado.size;
+}
+// Abierta (como getActividadesHuerta): la app del celular la usa para ofrecer las actividades de camino
+// pendientes al iniciar un recorrido. [{trabajo, caminos (pendientes), metros, largo, equipoCodigo}]
+async function getActividadesCaminosHuerta(huerta) {
+  const h = String(huerta || '').trim();
+  if (!h) return [];
+  const [rows] = await pool.query(
+    `SELECT a.trabajo, a.estado, a.metros, a.equipo_codigo, c.largo_m, c.nombre, c.linea FROM huerta_caminos_actividades a JOIN huerta_caminos c ON c.id = a.camino_id
+      WHERE LOWER(TRIM(a.huerta)) = LOWER(TRIM(?)) AND c.activo = 1`, [h]);
+  const porT = {};
+  rows.forEach((r) => {
+    const t = porT[r.trabajo] = porT[r.trabajo] || { trabajo: r.trabajo, caminos: 0, completos: 0, metros: 0, largo: 0, equipos: [], lineas: [] };
+    if (r.estado === 'completado') t.completos++; else { t.caminos++; t.lineas.push({ nombre: r.nombre, linea: caminoDeFila_(r).linea }); }
+    t.metros += Number(r.metros) || 0; t.largo += Number(r.largo_m) || 0;
+    if (r.equipo_codigo && !t.equipos.includes(r.equipo_codigo)) t.equipos.push(r.equipo_codigo);
+  });
+  return Object.values(porT).map((t) => Object.assign(t, { metros: Math.round(t.metros), largo: Math.round(t.largo) }));
+}
+async function recalcularCaminosHuerta(code, nombreUsuario, huerta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const n = await recalcularCaminosHuerta_(String(huerta || '').trim(), null);
+  return { success: true, recalculadas: n };
 }
 
 async function getSeccionesHuerta(code, nombreUsuario, huerta) {
@@ -16784,6 +16998,8 @@ async function getPanelInicio(code, nombreUsuario) {
 }
 
 module.exports = {
+  getActividadesCaminosHuerta,
+  generarCaminosHuerta, getCaminosHuerta, guardarCaminoHuerta, asignarActividadCaminos, recalcularCaminosHuerta, recalcularCaminosHuerta_,
   getMecanicosTaller, guardarMecanicoTaller, verPasswordMecanicoTaller,
   gastosPorConvertir_,
   agenteGastosResultado,

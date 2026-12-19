@@ -4510,3 +4510,48 @@ PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'folio');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN folio VARCHAR(20) DEFAULT NULL, ADD INDEX idx_le_folio (folio)', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- Dic-2026 (Carlos): caminos entre cuadros. Los tramos los saca el sistema (server/caminos.js) de los
+-- cuadros vecinos; las actividades de camino (retro, bote, escrepa) se miden en metros lineales por GPS
+-- (celdas de 5 m: '1' = trabajada) y en horas de máquina sobre el camino.
+CREATE TABLE IF NOT EXISTS huerta_caminos (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  huerta      VARCHAR(255) NOT NULL,
+  clave       VARCHAR(60)  NOT NULL,
+  nombre      VARCHAR(120) NOT NULL,
+  cuadro_a    INT DEFAULT NULL,
+  cuadro_b    INT DEFAULT NULL,
+  linea       JSON NOT NULL,
+  largo_m     DECIMAL(10,1) NOT NULL DEFAULT 0,
+  ancho_m     DECIMAL(6,1) NOT NULL DEFAULT 0,
+  activo      TINYINT(1) NOT NULL DEFAULT 1,
+  generado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_huerta_camino (huerta, clave),
+  INDEX idx_hc_huerta (huerta)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS huerta_caminos_actividades (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  huerta          VARCHAR(255) NOT NULL,
+  camino_id       INT NOT NULL,
+  trabajo         VARCHAR(255) NOT NULL,
+  estado          VARCHAR(20)  NOT NULL DEFAULT 'pendiente',
+  celdas          TEXT DEFAULT NULL,
+  metros          DECIMAL(10,1) NOT NULL DEFAULT 0,
+  equipo_codigo   VARCHAR(50) DEFAULT NULL,
+  completado_en   DATETIME DEFAULT NULL,
+  creado_por      VARCHAR(255) DEFAULT NULL,
+  creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_hca (camino_id, trabajo),
+  INDEX idx_hca_huerta (huerta)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS huerta_caminos_aportes (
+  actividad_id INT NOT NULL,
+  avance_id    INT NOT NULL,
+  dia          DATE NOT NULL,
+  metros       DECIMAL(10,1) NOT NULL DEFAULT 0,
+  segundos     INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (actividad_id, avance_id, dia),
+  INDEX idx_hcap_avance (avance_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

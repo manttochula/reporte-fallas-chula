@@ -516,6 +516,17 @@
   .ahg-mult-tit{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; color:var(--text); }
   .ahg-mult-tit i{ width:10px; height:10px; border-radius:3px; display:inline-block; }
   .ahg-mult-tit span{ color:var(--text-dim); font-size:12px; }
+  .cam-tarjeta{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:4px 12px 10px; margin:12px 0; }
+  .cam-resumen{ display:flex; flex-wrap:wrap; gap:8px; margin:6px 0; }
+  .cam-resumen .seg-tarjeta{ min-width:170px; }
+  .cam-mapa{ height:380px; border-radius:8px; margin:8px 0; background:#1b1d1e; }
+  .cam-asignar{ display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; margin:6px 0 8px; }
+  .cam-asignar .maq-field{ min-width:220px; margin:0; }
+  .cam-tabla{ min-width:0 !important; }
+  .cam-chip{ display:inline-block; border-radius:6px; padding:1px 7px; margin:1px 3px 1px 0; font-size:12px; border:1px solid var(--line); white-space:nowrap; }
+  .cam-chip.ok{ border-color:#16a34a; color:#4ade80; }
+  .cam-chip b{ font-weight:600; }
+  .cam-inactivo td{ opacity:.45; }
   .ahg-card{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:10px 12px 6px; margin-bottom:12px; position:relative; }
   .ahg-card h4{ margin:0 0 2px; font-size:13.5px; color:var(--text); font-weight:700; }
   .ahg-sub{ font-size:12px; color:#9c9c9c; margin-bottom:6px; }
@@ -4849,6 +4860,25 @@
                 <tbody id="ah-avance-dias-body"></tbody>
               </table>
             </div>
+          </div>
+          <!-- Dic-2026 (Carlos): caminos entre cuadros (retro, bote, escrepa). Ver camCargar_. -->
+          <div id="cam-tarjeta" class="cam-tarjeta" style="display:none;">
+            <div class="avance-paso" style="margin:14px 0 4px;">Caminos entre cuadros</div>
+            <div class="mnt-subtext" style="margin-bottom:6px;">El sistema saca los caminos solo, uno por cada par de cuadros vecinos (por el espacio que los separa). Asigna a los caminos las actividades de camino (bacheo, nivelación, revestimiento…) y, si quieres, el equipo (retro, tractor con bote o escrepa): cuando ese equipo hace un recorrido de esa actividad en la app, se miden los <b>metros lineales</b> trabajados y las <b>horas</b> sobre el camino. Un camino se completa al 95%.</div>
+            <div class="toolbar" style="flex-wrap:wrap;">
+              <button class="export-btn" id="cam-generar" title="Vuelve a sacar los caminos de los cuadros (conserva nombres, actividades y avance)">⚙ Generar caminos</button>
+              <button class="export-btn" id="cam-recalcular" title="Vuelve a medir con todos los recorridos guardados">↻ Recalcular avance</button>
+              <span class="seg-status" id="cam-status"></span>
+            </div>
+            <div id="cam-resumen" class="cam-resumen"></div>
+            <div id="cam-mapa" class="cam-mapa"></div>
+            <div class="cam-asignar" id="cam-asignar">
+              <div class="maq-field"><label>Actividad de camino</label><input type="text" id="cam-act" list="cam-act-lista" placeholder="Ej. Bacheo, Nivelación, Revestimiento" autocomplete="off"><datalist id="cam-act-lista"></datalist></div>
+              <div class="maq-field"><label>Equipo <span style="font-weight:400;">(opcional)</span></label><input type="text" id="cam-equipo" list="cam-equipo-lista" placeholder="Cualquier equipo" autocomplete="off"><datalist id="cam-equipo-lista"></datalist></div>
+              <button class="export-btn" id="cam-asignar-btn">Asignar a los marcados</button>
+              <button class="export-btn" id="cam-quitar-btn">Quitar de los marcados</button>
+            </div>
+            <div class="table-wrap"><table class="cam-tabla"><thead><tr><th><input type="checkbox" id="cam-todos" style="width:auto;" title="Marcar todos"></th><th>Camino</th><th class="num">Largo</th><th class="num">Ancho</th><th>Actividades (avance · horas)</th><th>Activo</th><th></th></tr></thead><tbody id="cam-tbody"></tbody></table></div>
           </div>
           <!-- Dic-2026 (Carlos): gráficas de avance. Ver ahRenderGraficasAvance_. -->
           <div id="ahg-wrap" class="ahg-wrap" style="display:none;">
@@ -13170,6 +13200,7 @@ document.getElementById('ah-actividades-table-body').addEventListener('click', f
 // el mapa primero".
 function cargarAvanceHuertaPanel_(huerta){
   AH_HUERTA_ACTUAL = huerta;
+  try { camCargar_(huerta); } catch (e) { /* caminos: no frena Avance */ }
   AH_HISTORICO_CACHE = [];
   AH_HISTORICO_FILTRO_OPERADOR = ''; // no arrastrar a la huerta nueva los filtros del mapa de la anterior
   AH_HISTORICO_FILTRO_TRABAJO = '';
@@ -13221,6 +13252,123 @@ document.getElementById('ah-f-huerta').addEventListener('change', function(){
 });
 document.getElementById('ah-btn-actualizar').addEventListener('click', function(){
   if(AH_HUERTA_ACTUAL) cargarAvanceHuertaPanel_(AH_HUERTA_ACTUAL);
+});
+
+// ---- Caminos entre cuadros (dic-2026) ----
+var CAM_DATOS = null, CAM_MAPA = null, CAM_CAPAS = [];
+function camStatus_(msg, err){ var el = document.getElementById('cam-status'); el.textContent = msg || ''; el.style.color = err ? 'var(--danger)' : ''; }
+function camPuede_(){ return puedeCapturarPestana('avance_huerta'); }
+function camCargar_(huerta, msg){
+  var card = document.getElementById('cam-tarjeta');
+  if(!huerta){ card.style.display = 'none'; return; }
+  card.style.display = '';
+  camStatus_('Cargando caminos...');
+  google.script.run
+    .withSuccessHandler(function(r){
+      if(!r || !r.success || r.huerta !== AH_HUERTA_ACTUAL && AH_HUERTA_ACTUAL && r.huerta.toLowerCase() !== AH_HUERTA_ACTUAL.toLowerCase()){ if(r && !r.success) camStatus_(r.error || 'No se pudieron leer los caminos.', true); return; }
+      CAM_DATOS = r; camStatus_(msg || ''); camPintar_();
+    })
+    .withFailureHandler(function(e){ camStatus_((e && e.message) || 'No se pudieron leer los caminos.', true); })
+    .getCaminosHuerta(ACCESS_CODE, PANEL_USUARIO, huerta);
+}
+function camFmtM_(m){ return Number(m || 0).toLocaleString('es-MX', { maximumFractionDigits: 0 }) + ' m'; }
+function camHoras_(a){ return a.aportes.reduce(function(s, x){ return s + x.horas; }, 0); }
+function camPintar_(){
+  var d = CAM_DATOS; if(!d) return;
+  var puede = camPuede_();
+  ['cam-generar', 'cam-recalcular'].forEach(function(id){ document.getElementById(id).style.display = puede ? '' : 'none'; });
+  document.getElementById('cam-asignar').style.display = puede && d.caminos.length ? '' : 'none';
+  var acts = {}; (AH_CATALOGO || []).forEach(function(a){ acts[a.trabajo] = 1; }); d.actividades.forEach(function(a){ acts[a.trabajo] = 1; });
+  document.getElementById('cam-act-lista').innerHTML = Object.keys(acts).sort().map(function(t){ return '<option value="' + escapeHtml(t) + '">'; }).join('');
+  document.getElementById('cam-equipo-lista').innerHTML = (d.equipos || []).map(function(e){ return '<option value="' + escapeHtml(e.codigo) + '">' + escapeHtml(e.unidad || '') + '</option>'; }).join('');
+  var porCam = {}; d.actividades.forEach(function(a){ (porCam[a.caminoId] = porCam[a.caminoId] || []).push(a); });
+  var camPorId = {}; d.caminos.forEach(function(c){ camPorId[c.id] = c; });
+  // Resumen por actividad
+  var res = {};
+  d.actividades.forEach(function(a){
+    var c = camPorId[a.caminoId]; if(!c || !c.activo) return;
+    var r = res[a.trabajo] = res[a.trabajo] || { total: 0, hechos: 0, horas: 0, caminos: 0, completos: 0 };
+    r.total += c.largo; r.hechos += a.metros; r.horas += camHoras_(a); r.caminos++; if(a.estado === 'completado') r.completos++;
+  });
+  var totalCam = d.caminos.filter(function(c){ return c.activo; }).reduce(function(s, c){ return s + c.largo; }, 0);
+  document.getElementById('cam-resumen').innerHTML = '<div class="seg-tarjeta"><div class="n">' + camFmtM_(totalCam) + '</div><div class="t">' + d.caminos.filter(function(c){ return c.activo; }).length + ' caminos en la huerta</div></div>'
+    + Object.keys(res).sort().map(function(t){ var r = res[t], p = r.total ? r.hechos / r.total * 100 : 0;
+      return '<div class="seg-tarjeta"><div class="n">' + p.toFixed(0) + '%</div><div class="t"><b>' + escapeHtml(t) + '</b> · ' + camFmtM_(r.hechos) + ' de ' + camFmtM_(r.total) + ' · ' + r.completos + '/' + r.caminos + ' caminos · ' + r.horas.toFixed(r.horas < 1 ? 2 : 1) + ' h' + (r.horas > 0 ? ' · ' + Math.round(r.hechos / r.horas) + ' m/h' : '') + '</div></div>'; }).join('');
+  document.getElementById('cam-tbody').innerHTML = d.caminos.length ? d.caminos.map(function(c){
+    var chips = (porCam[c.id] || []).map(function(a){ var p = c.largo ? Math.min(100, a.metros / c.largo * 100) : 0, hs = camHoras_(a);
+      var tip = a.aportes.map(function(x){ return x.dia + ' · ' + x.equipo + ' ' + x.operador + ' · ' + Math.round(x.metros) + ' m · ' + x.horas.toFixed(2) + ' h'; }).join('\n');
+      return '<span class="cam-chip' + (a.estado === 'completado' ? ' ok' : '') + '" title="' + escapeHtml(tip || 'Sin recorridos todavía') + '"><b>' + escapeHtml(a.trabajo) + '</b> ' + p.toFixed(0) + '% (' + Math.round(a.metros) + ' m)' + (hs ? ' · ' + hs.toFixed(hs < 1 ? 2 : 1) + ' h' : '') + (a.equipoCodigo ? ' · ' + escapeHtml(a.equipoUnidad || a.equipoCodigo) : '') + '</span>'; }).join('') || '<span class="mnt-subtext" style="display:inline;">—</span>';
+    return '<tr data-id="' + c.id + '"' + (c.activo ? '' : ' class="cam-inactivo"') + '><td><input type="checkbox" class="cam-chk" value="' + c.id + '" style="width:auto;"' + (c.activo ? '' : ' disabled') + '></td><td><b>' + escapeHtml(c.nombre) + '</b></td><td class="num">' + camFmtM_(c.largo) + '</td><td class="num">' + c.ancho + ' m</td><td>' + chips + '</td>'
+      + '<td><input type="checkbox" class="cam-activo" data-id="' + c.id + '"' + (c.activo ? ' checked' : '') + (puede ? '' : ' disabled') + ' style="width:auto;" title="Quítalo si no es camino (no cuenta en el avance)"></td>'
+      + '<td>' + (puede ? '<button type="button" class="seg-btn-claro cam-renombrar" data-id="' + c.id + '" title="Cambiar nombre" style="padding:1px 8px;">✏️</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="mnt-subtext" style="padding:12px;">' + (puede ? 'Todavía no hay caminos en esta huerta. Dale "⚙ Generar caminos" (necesita los cuadros dibujados).' : 'Sin caminos.') + '</td></tr>';
+  camDibujarMapa_();
+}
+function camColor_(p){ return p >= 95 ? '#22c55e' : p >= 50 ? '#eab308' : p > 0 ? '#f97316' : '#9ca3af'; }
+function camDibujarMapa_(){
+  var el = document.getElementById('cam-mapa'), d = CAM_DATOS;
+  if(!d || !d.caminos.length || typeof google === 'undefined' || !google.maps){ el.style.display = d && d.caminos.length ? '' : 'none'; if(d && d.caminos.length){ el.style.height = 'auto'; el.innerHTML = '<div class="mnt-subtext" style="padding:10px;">El mapa no cargó (Google Maps).</div>'; } return; }
+  el.style.display = ''; el.style.height = '';
+  if(!CAM_MAPA || CAM_MAPA.getDiv() !== el){ el.innerHTML = ''; CAM_MAPA = new google.maps.Map(el, { mapTypeId: 'satellite', tilt: 0, streetViewControl: false, fullscreenControl: true }); }
+  CAM_CAPAS.forEach(function(x){ x.setMap(null); }); CAM_CAPAS = [];
+  var b = new google.maps.LatLngBounds();
+  (d.cuadros || []).forEach(function(c){ if(!c.poligono || c.poligono.length < 3) return; CAM_CAPAS.push(new google.maps.Polygon({ map: CAM_MAPA, paths: c.poligono, strokeColor: '#ffffff', strokeOpacity: .5, strokeWeight: 1, fillOpacity: 0, clickable: false })); });
+  var porCam = {}; d.actividades.forEach(function(a){ (porCam[a.caminoId] = porCam[a.caminoId] || []).push(a); });
+  var info = new google.maps.InfoWindow();
+  d.caminos.forEach(function(c){
+    var acts = porCam[c.id] || [], p = acts.length ? Math.min.apply(null, acts.map(function(a){ return c.largo ? a.metros / c.largo * 100 : 0; })) : -1;
+    var color = !c.activo ? '#6b7280' : p < 0 ? '#60a5fa' : camColor_(p);
+    c.linea.forEach(function(q){ b.extend(q); });
+    var pl = new google.maps.Polyline({ map: CAM_MAPA, path: c.linea, strokeColor: color, strokeOpacity: c.activo ? .95 : .4, strokeWeight: Math.max(4, Math.min(10, c.ancho)) });
+    pl.addListener('click', function(ev){
+      info.setContent('<div style="color:#111;font-size:12.5px;"><b>' + escapeHtml(c.nombre) + '</b><br>' + camFmtM_(c.largo) + ' × ' + c.ancho + ' m' + acts.map(function(a){ return '<br>' + escapeHtml(a.trabajo) + ': ' + Math.round(a.metros) + ' m (' + (c.largo ? (a.metros / c.largo * 100).toFixed(0) : 0) + '%) · ' + camHoras_(a).toFixed(1) + ' h'; }).join('') + '</div>');
+      info.setPosition(ev.latLng); info.open(CAM_MAPA);
+      var chk = document.querySelector('#cam-tbody .cam-chk[value="' + c.id + '"]'); if(chk && !chk.disabled) chk.checked = !chk.checked;
+    });
+    CAM_CAPAS.push(pl);
+  });
+  if(!b.isEmpty()) CAM_MAPA.fitBounds(b);
+}
+function camMarcados_(){ return Array.prototype.map.call(document.querySelectorAll('#cam-tbody .cam-chk:checked'), function(x){ return Number(x.value); }); }
+document.getElementById('cam-todos').addEventListener('change', function(){ var v = this.checked; document.querySelectorAll('#cam-tbody .cam-chk:not(:disabled)').forEach(function(x){ x.checked = v; }); });
+document.getElementById('cam-generar').addEventListener('click', function(){
+  var b = this; b.disabled = true; camStatus_('Sacando los caminos de los cuadros...');
+  google.script.run.withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ camStatus_((r && r.error) || 'No se pudo.', true); return; }
+      camCargar_(AH_HUERTA_ACTUAL, '✔ ' + r.tramos + ' caminos (' + Number(r.metros).toLocaleString('es-MX') + ' m)' + (r.nuevos ? ' · ' + r.nuevos + ' nuevos' : '') + (r.borrados ? ' · ' + r.borrados + ' quitados' : '') + (r.tramos ? '' : ' — revisa que los cuadros estén dibujados y separados por el camino.')); })
+    .withFailureHandler(function(e){ b.disabled = false; camStatus_((e && e.message) || 'No se pudo.', true); })
+    .generarCaminosHuerta(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL);
+});
+document.getElementById('cam-recalcular').addEventListener('click', function(){
+  var b = this; b.disabled = true; camStatus_('Recalculando con los recorridos guardados...');
+  google.script.run.withSuccessHandler(function(r){ b.disabled = false; camCargar_(AH_HUERTA_ACTUAL, r && r.success ? '✔ Recalculado.' : ''); })
+    .withFailureHandler(function(e){ b.disabled = false; camStatus_((e && e.message) || 'No se pudo.', true); })
+    .recalcularCaminosHuerta(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL);
+});
+function camAsignar_(quitar){
+  var ids = camMarcados_(), act = document.getElementById('cam-act').value.trim();
+  if(!act){ camStatus_('Escribe o elige la actividad de camino.', true); return; }
+  if(!ids.length){ camStatus_('Marca los caminos (casilla a la izquierda o clic en el mapa).', true); return; }
+  if(quitar && !confirm('¿Quitar "' + act + '" de ' + ids.length + ' camino(s)? Se borra su avance en esos caminos.')) return;
+  camStatus_(quitar ? 'Quitando...' : 'Asignando y midiendo lo ya trabajado...');
+  google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ camStatus_((r && r.error) || 'No se pudo.', true); return; }
+      document.getElementById('cam-todos').checked = false;
+      camCargar_(AH_HUERTA_ACTUAL, quitar ? '✔ Quitada de ' + r.quitados + ' camino(s).' : '✔ ' + act + ' asignada a ' + ids.length + ' camino(s).'); })
+    .withFailureHandler(function(e){ camStatus_((e && e.message) || 'No se pudo.', true); })
+    .asignarActividadCaminos(ACCESS_CODE, PANEL_USUARIO, { huerta: AH_HUERTA_ACTUAL, trabajo: act, caminos: ids, equipoCodigo: document.getElementById('cam-equipo').value.trim(), quitar: !!quitar });
+}
+document.getElementById('cam-asignar-btn').addEventListener('click', function(){ camAsignar_(false); });
+document.getElementById('cam-quitar-btn').addEventListener('click', function(){ camAsignar_(true); });
+document.getElementById('cam-tbody').addEventListener('change', function(e){
+  var c = e.target.closest('.cam-activo'); if(!c) return;
+  google.script.run.withSuccessHandler(function(){ camCargar_(AH_HUERTA_ACTUAL); }).withFailureHandler(function(er){ camStatus_((er && er.message) || 'No se pudo.', true); })
+    .guardarCaminoHuerta(ACCESS_CODE, PANEL_USUARIO, { id: Number(c.dataset.id), activo: c.checked });
+});
+document.getElementById('cam-tbody').addEventListener('click', function(e){
+  var b = e.target.closest('.cam-renombrar'); if(!b) return;
+  var c = CAM_DATOS.caminos.find(function(x){ return String(x.id) === b.dataset.id; }); if(!c) return;
+  var n = prompt('Nombre del camino:', c.nombre); if(n === null || !n.trim()) return;
+  google.script.run.withSuccessHandler(function(r){ if(r && !r.success) camStatus_(r.error, true); camCargar_(AH_HUERTA_ACTUAL); })
+    .guardarCaminoHuerta(ACCESS_CODE, PANEL_USUARIO, { id: c.id, nombre: n.trim() });
 });
 
 // ---- Operadores de la app (nov-2026) ----

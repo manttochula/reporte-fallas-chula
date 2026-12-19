@@ -4490,3 +4490,13 @@ CREATE TABLE IF NOT EXISTS inocuidad_notas (
   actualizado_en  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ino_nota (huerta, tipo, clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026 (Carlos): a qué bitácora de inocuidad pertenece cada actividad (por nombre de actividad,
+-- igual para todas las huertas). clave = nombre normalizado (claveActividad_ en handlers.js).
+CREATE TABLE IF NOT EXISTS inocuidad_actividad_bitacora (
+  clave           VARCHAR(255) NOT NULL PRIMARY KEY,
+  trabajo         VARCHAR(255) NOT NULL,
+  bitacora        VARCHAR(120) NOT NULL,
+  actualizado_por VARCHAR(255) DEFAULT NULL,
+  actualizado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

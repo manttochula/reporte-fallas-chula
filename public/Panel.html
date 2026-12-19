@@ -4728,6 +4728,7 @@
                 <tr>
                   <th>Actividad</th>
                   <th>Cada cuántos surcos</th>
+                  <th title="A qué bitácora de inocuidad pertenece (módulo Inocuidad)">Bitácora de inocuidad</th>
                   <th></th>
                   <th></th>
                 </tr>
@@ -5404,6 +5405,8 @@
         <button type="button" class="ino-tipo" data-tipo="limpieza">🧽 Limpieza y mantenimiento</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+        <div class="maq-field" id="ino-bitacora-wrap" style="margin-bottom:0;min-width:230px;"><label for="ino-bitacora">Bitácora</label><select id="ino-bitacora"><option value="">Todas las actividades</option></select></div>
+        <button type="button" class="export-btn" id="ino-asignar-bit" title="Decir a qué bitácora de inocuidad pertenece cada actividad">⚙ Actividades por bitácora</button>
         <button type="button" class="export-btn" id="ino-nuevo" style="display:none;">+ Nuevo registro</button>
         <button type="button" class="export-btn" id="ino-excel">⬇ Excel</button>
         <button type="button" class="export-btn" id="ino-pdf">⬇ PDF para firmar</button>
@@ -10772,6 +10775,7 @@ function ahTextoIntervaloSurcos_(valor){
   return 'cada ' + n + ' surcos';
 }
 
+var AH_BITACORAS = null, AH_BITACORAS_PIDIENDO = false;
 function ahRenderCatalogoTabla_(){
   var tbody = document.getElementById('ah-catalogo-table-body');
   var vacio = document.getElementById('ah-catalogo-vacio');
@@ -10788,10 +10792,31 @@ function ahRenderCatalogoTabla_(){
     return '<tr>'
       + '<td>' + escapeHtml(a.trabajo || '') + '</td>'
       + '<td>' + escapeHtml(ahTextoIntervaloSurcos_(a.intervaloSurcos)) + '</td>'
+      + '<td><input type="text" class="ah-cat-bitacora" list="ah-dl-bitacoras" maxlength="120" placeholder="—" style="min-width:170px;padding:4px 6px;font-size:12px;" data-trabajo="' + escapeHtml(a.trabajo || '').replace(/"/g, '&quot;') + '" value="' + escapeHtml(((AH_BITACORAS && AH_BITACORAS.mapa) || {})[String(a.trabajo || '').trim().toLowerCase()] || '').replace(/"/g, '&quot;') + '"' + (puedeCapturarPestana('avance_huerta') ? '' : ' disabled') + '></td>'
       + '<td><a href="#" data-id="' + a.id + '" class="ah-catalogo-editar" title="Editar">✏️</a></td>'
       + '<td><a href="#" data-id="' + a.id + '" class="ah-catalogo-eliminar" title="Quitar del catálogo (no afecta lo ya asignado)">✕</a></td>'
       + '</tr>';
   }).join('');
+  // Dic-2026: bitácora de inocuidad de cada actividad (se guarda al salir del campo).
+  if(!AH_BITACORAS && !AH_BITACORAS_PIDIENDO){
+    AH_BITACORAS_PIDIENDO = true;
+    google.script.run.withSuccessHandler(function(r){ AH_BITACORAS_PIDIENDO = false; AH_BITACORAS = r && r.success ? r : { mapa: {}, bitacoras: [] }; ahRenderCatalogoTabla_(); })
+      .withFailureHandler(function(){ AH_BITACORAS_PIDIENDO = false; AH_BITACORAS = { mapa: {}, bitacoras: [] }; }).getBitacorasActividades(ACCESS_CODE, PANEL_USUARIO);
+  }
+  var dl = document.getElementById('ah-dl-bitacoras');
+  if(!dl){ dl = document.createElement('datalist'); dl.id = 'ah-dl-bitacoras'; document.body.appendChild(dl); }
+  dl.innerHTML = ((AH_BITACORAS && AH_BITACORAS.bitacoras) || []).map(function(b){ return '<option value="' + escapeHtml(b) + '">'; }).join('');
+  tbody.querySelectorAll('.ah-cat-bitacora').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      var st = document.getElementById('ah-catalogo-status');
+      google.script.run.withSuccessHandler(function(r){
+        if(!r || !r.success){ if(st){ st.textContent = (r && r.error) || 'No se guardó la bitácora.'; st.className = 'maq-modal-status show err'; } return; }
+        AH_BITACORAS = r; if(st){ st.textContent = inp.dataset.trabajo + ' → ' + (inp.value || 'sin bitácora de inocuidad'); st.className = 'maq-modal-status show ok'; }
+        dl.innerHTML = r.bitacoras.map(function(b){ return '<option value="' + escapeHtml(b) + '">'; }).join('');
+      }).withFailureHandler(function(e){ if(st){ st.textContent = (e && e.message) || 'No se guardó.'; st.className = 'maq-modal-status show err'; } })
+        .guardarBitacoraActividad(ACCESS_CODE, PANEL_USUARIO, inp.dataset.trabajo, inp.value);
+    });
+  });
 }
 
 function ahPoblarSelectAsignarCatalogo_(){
@@ -11480,6 +11505,9 @@ function inoIniciar_(){
       INO.tipo = b.dataset.tipo; INO.editando = null; inoEl_('ino-form').style.display = 'none'; inoCargar_();
     });
     inoEl_('ino-nuevo').addEventListener('click', function(){ inoAbrirForm_(null); });
+    inoEl_('ino-bitacora').addEventListener('change', function(){ inoAplicarFiltroBitacora_(); inoRender_(); });
+    inoEl_('ino-asignar-bit').addEventListener('click', function(){ inoCargarBitacoras_().then(inoAbrirAsignarBitacoras_); });
+    inoCargarBitacoras_();
     inoEl_('ino-excel').addEventListener('click', function(){ inoExportar_('excel'); });
     inoEl_('ino-pdf').addEventListener('click', function(){ inoExportar_('pdf'); });
     inoRun_('getSemanas', [ACCESS_CODE, PANEL_USUARIO]).then(function(r){
@@ -11511,6 +11539,7 @@ function inoCargar_(){
   var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value;
   var cont = inoEl_('ino-contenido');
   inoEl_('ino-nuevo').style.display = INO.tipo !== 'actividades' && puedeCapturarPestana('inocuidad') && huerta ? '' : 'none';
+  inoEl_('ino-bitacora-wrap').style.display = inoEl_('ino-asignar-bit').style.display = INO.tipo === 'actividades' ? '' : 'none';
   if(!huerta || !desde || !hasta){ cont.innerHTML = '<div class="avance-aviso">Elige la huerta y la semana.</div>'; return; }
   var id = ++INO.cargaId;
   inoStatus_('Cargando...');
@@ -11567,23 +11596,68 @@ function inoArmarActividades_(huerta, desde, hasta){
         var clave = d.dia + '|' + r.trabajo + '|' + d.operador;
         filas.push({ clave: clave, dia: d.dia, diaNombre: inoDiaSemana_(d.dia), fecha: inoFechaMx_(d.dia), cuadros: inoNombreCuadros_(d.cuadroIds), actividad: r.trabajo,
           haCuadros: haCuadros, ha: d.ha, tractor: (d.equipos || []).join(', '), implemento: Object.keys(imps).sort().join(', '), operador: d.operador,
-          horas: horas, obs: INO.notas[clave] || '' });
-        var x = dias[d.dia] || (dias[d.dia] = { dia: d.dia, ha: 0, horas: 0, haConHoras: 0, litros: 0, costo: 0, haConCosto: 0, ops: {} });
-        x.ha += d.ha; x.ops[d.operador] = true;
-        if(horas !== null){ x.horas += horas; x.haConHoras += d.ha; }
-        if(litros !== null) x.litros += litros;
-        if(costo !== null){ x.costo += costo; x.haConCosto += d.ha; }
+          horas: horas, litros: litros, costo: costo, obs: INO.notas[clave] || '' });
       });
     });
     filas.sort(function(a, b){ return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : a.actividad.localeCompare(b.actividad, 'es') || a.operador.localeCompare(b.operador, 'es'); });
-    INO.filasAct = filas;
-    INO.diasAct = Object.keys(dias).sort().map(function(k){ return dias[k]; });
+    INO.filasTodas = filas;
+    inoAplicarFiltroBitacora_();
+  });
+}
+// Dic-2026 (Carlos): filtrar la bitácora de actividades por bitácora de inocuidad (la que se asignó a cada actividad).
+function inoBitacoraDe_(trabajo){ return ((INO.bitacoras && INO.bitacoras.mapa) || {})[String(trabajo || '').trim().toLowerCase()] || ''; }
+function inoAplicarFiltroBitacora_(){
+  var b = (inoEl_('ino-bitacora') || {}).value || '';
+  var filas = (INO.filasTodas || []).filter(function(f){ if(!b) return true; var x = inoBitacoraDe_(f.actividad); return b === '__sin' ? !x : x === b; });
+  var dias = {};
+  filas.forEach(function(f){
+    var x = dias[f.dia] || (dias[f.dia] = { dia: f.dia, ha: 0, horas: 0, haConHoras: 0, litros: 0, costo: 0, haConCosto: 0, ops: {} });
+    x.ha += f.ha; x.ops[f.operador] = true;
+    if(f.horas !== null){ x.horas += f.horas; x.haConHoras += f.ha; }
+    if(f.litros !== null) x.litros += f.litros;
+    if(f.costo !== null){ x.costo += f.costo; x.haConCosto += f.ha; }
+  });
+  INO.filasAct = filas;
+  INO.diasAct = Object.keys(dias).sort().map(function(k){ return dias[k]; });
+}
+function inoTituloActividades_(){
+  var b = (inoEl_('ino-bitacora') || {}).value || '';
+  return 'Control de actividades de campo' + (b && b !== '__sin' ? ' · ' + b : b === '__sin' ? ' · actividades sin bitácora' : '');
+}
+function inoPintarSelectBitacoras_(){
+  var sel = inoEl_('ino-bitacora'); if(!sel) return;
+  var prev = sel.value, lista = (INO.bitacoras && INO.bitacoras.bitacoras) || [];
+  sel.innerHTML = '<option value="">Todas las actividades</option>' + lista.map(function(b){ return '<option value="' + escapeHtml(b) + '">' + escapeHtml(b) + '</option>'; }).join('') + '<option value="__sin">Sin bitácora asignada</option>';
+  sel.value = prev && (prev === '__sin' || lista.indexOf(prev) >= 0) ? prev : '';
+}
+function inoCargarBitacoras_(){
+  return inoRun_('getBitacorasActividades', [ACCESS_CODE, PANEL_USUARIO]).then(function(r){ INO.bitacoras = r && r.success ? r : { mapa: {}, bitacoras: [], actividades: [] }; inoPintarSelectBitacoras_(); })
+    .catch(function(){ INO.bitacoras = { mapa: {}, bitacoras: [], actividades: [] }; });
+}
+// Panel para asignar actividades a bitácoras (escribe o elige el nombre; vacío = sin bitácora).
+function inoAbrirAsignarBitacoras_(){
+  var f = inoEl_('ino-form'), d = INO.bitacoras || { actividades: [], bitacoras: [] }, puede = puedeCapturarPestana('inocuidad') || puedeCapturarPestana('avance_huerta');
+  f.innerHTML = '<b style="color:var(--text);">Actividades y su bitácora de inocuidad</b><div class="mnt-subtext" style="margin:4px 0 8px;">Escribe o elige la bitácora a la que pertenece cada actividad (por ejemplo "Poda y mantenimiento" o "Control de malezas"). Vale para todas las huertas. Vacío = no entra en ninguna bitácora.</div>'
+    + '<datalist id="ino-dl-bit">' + (d.bitacoras || []).map(function(b){ return '<option value="' + escapeHtml(b) + '">'; }).join('') + '</datalist>'
+    + '<div class="ino-form-grid">' + (d.actividades || []).map(function(a){ return '<div class="maq-field"><label>' + escapeHtml(a.trabajo) + '</label><input type="text" class="ino-bit-act" list="ino-dl-bit" maxlength="120" data-trabajo="' + escapeHtml(a.trabajo).replace(/"/g, '&quot;') + '" value="' + escapeHtml(a.bitacora || '').replace(/"/g, '&quot;') + '"' + (puede ? '' : ' disabled') + '></div>'; }).join('') + '</div>'
+    + '<div style="margin-top:10px;"><button type="button" class="export-btn" id="ino-bit-cerrar">Cerrar</button></div>';
+  f.style.display = '';
+  inoEl_('ino-bit-cerrar').addEventListener('click', function(){ f.style.display = 'none'; });
+  f.querySelectorAll('.ino-bit-act').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      inoRun_('guardarBitacoraActividad', [ACCESS_CODE, PANEL_USUARIO, inp.dataset.trabajo, inp.value]).then(function(r){
+        if(!r || !r.success){ inoStatus_((r && r.error) || 'No se guardó.', true); return; }
+        INO.bitacoras = r; inoPintarSelectBitacoras_(); inoStatus_('Guardado: ' + inp.dataset.trabajo + ' → ' + (inp.value || 'sin bitácora'));
+        var dl = inoEl_('ino-dl-bit'); if(dl) dl.innerHTML = r.bitacoras.map(function(b){ return '<option value="' + escapeHtml(b) + '">'; }).join('');
+        if(INO.tipo === 'actividades'){ inoAplicarFiltroBitacora_(); inoRender_(); }
+      }).catch(function(e){ inoStatus_((e && e.message) || 'No se guardó.', true); });
+    });
   });
 }
 function inoRender_(){
   var cont = inoEl_('ino-contenido');
   var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value;
-  var titulo = INO.tipo === 'actividades' ? 'Control de actividades de campo' : INO_DEF[INO.tipo].titulo;
+  var titulo = INO.tipo === 'actividades' ? inoTituloActividades_() : INO_DEF[INO.tipo].titulo;
   var banda = '<div class="ino-banda">' + (inoNumSemana_() ? 'SEMANA ' + escapeHtml(inoNumSemana_()) + ' · ' : '') + escapeHtml(titulo) + '</div>'
     + '<div class="ino-sub">' + escapeHtml(huerta) + ' · del ' + inoFechaMx_(desde) + ' al ' + inoFechaMx_(hasta) + (inoEl_('ino-encabezado').value ? ' · ' + escapeHtml(inoEl_('ino-encabezado').value) : '') + '</div>';
   var num = function(v, d){ return v === null || v === undefined || v === '' ? '—' : Number(v).toFixed(d === undefined ? 2 : d); };
@@ -11705,7 +11779,7 @@ function inoAbrirForm_(reg){
 // Modelo para /export/bitacora (Excel y PDF).
 function inoModeloExport_(){
   var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value, sem = inoNumSemana_();
-  var titulo = INO.tipo === 'actividades' ? 'Control de actividades de campo' : INO_DEF[INO.tipo].titulo;
+  var titulo = INO.tipo === 'actividades' ? inoTituloActividades_() : INO_DEF[INO.tipo].titulo;
   var m = { titulo: (sem ? 'SEMANA ' + sem + ' · ' : '') + titulo,
     datos: [{ etiqueta: 'Semana', valor: sem || '—' }, { etiqueta: 'Del', valor: inoFechaMx_(desde) }, { etiqueta: 'Al', valor: inoFechaMx_(hasta) }, { etiqueta: 'Huerta', valor: huerta }],
     subtitulo: inoEl_('ino-encabezado').value || huerta, secciones: [], firmas: [] };

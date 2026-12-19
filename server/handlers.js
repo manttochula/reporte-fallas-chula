@@ -10649,6 +10649,31 @@ async function inoHuertaPermitida_(nombreUsuario, huerta) {
   const r = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
   if (!huertaPermitida_(r, huerta)) throw new Error('Tu usuario no tiene acceso a la huerta ' + huerta + '.');
 }
+// Dic-2026 (Carlos): cada actividad se puede asignar a una bitácora de inocuidad (p. ej. "Poda y
+// mantenimiento", "Control de malezas") para filtrar la bitácora de actividades de campo por bitácora.
+// Regresa el mapa {clave: bitacora}, la lista de bitácoras y las actividades del catálogo (para asignarlas).
+async function getBitacorasActividades(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar');
+  const [rows] = await pool.query('SELECT clave, trabajo, bitacora FROM inocuidad_actividad_bitacora');
+  const [cat] = await pool.query('SELECT trabajo FROM actividades_catalogo');
+  const mapa = {}; rows.forEach((r) => { mapa[r.clave] = r.bitacora; });
+  const vistos = new Set(), actividades = [];
+  cat.concat(rows).forEach((r) => { const k = claveActividad_(r.trabajo); if (k && !vistos.has(k)) { vistos.add(k); actividades.push({ clave: k, trabajo: String(r.trabajo).trim(), bitacora: mapa[k] || '' }); } });
+  actividades.sort((a, b) => a.trabajo.localeCompare(b.trabajo, 'es', { numeric: true }));
+  const bitacoras = Array.from(new Set(rows.map((r) => r.bitacora))).sort((a, b) => a.localeCompare(b, 'es'));
+  return { success: true, mapa, bitacoras, actividades };
+}
+async function guardarBitacoraActividad(code, nombreUsuario, trabajo, bitacora) {
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'capturar');
+  const t = String(trabajo || '').trim(), k = claveActividad_(t);
+  const b = String(bitacora || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  if (!k) return { success: false, error: 'Falta la actividad.' };
+  if (!b) await pool.query('DELETE FROM inocuidad_actividad_bitacora WHERE clave = ?', [k]);
+  else await pool.query('INSERT INTO inocuidad_actividad_bitacora (clave, trabajo, bitacora, actualizado_por) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE trabajo = VALUES(trabajo), bitacora = VALUES(bitacora), actualizado_por = VALUES(actualizado_por)',
+    [k, t.slice(0, 255), b, String(nombreUsuario || '').slice(0, 255)]);
+  await registrarAuditoria_('inocuidad', 0, 'bitacora_actividad', nombreUsuario, t + ' → ' + (b || '(sin bitácora)'));
+  return getBitacorasActividades(code, nombreUsuario);
+}
 async function getRegistrosInocuidad(code, nombreUsuario, filtro) {
   await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'visualizar');
   const f = filtro || {};
@@ -16627,7 +16652,7 @@ module.exports = {
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance,
-  getRegistrosInocuidad, guardarRegistroInocuidad, eliminarRegistroInocuidad, getNotasInocuidad, guardarNotaInocuidad, getOrdenesParaBitacoraInocuidad, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
+  getBitacorasActividades, guardarBitacoraActividad, getRegistrosInocuidad, guardarRegistroInocuidad, eliminarRegistroInocuidad, getNotasInocuidad, guardarNotaInocuidad, getOrdenesParaBitacoraInocuidad, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

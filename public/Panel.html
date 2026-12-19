@@ -214,6 +214,14 @@
   .ll-chip.sin, .ll-chip.sinlectura, .ll-chip.sintope{ background:rgba(140,140,140,0.15); color:var(--text-dim); }
   #ll-tbody tr, #ll-gasto-tbody tr{ cursor:pointer; }
   .ll-num{ text-align:right; white-space:nowrap; }
+  /* Dic-2026: la ventana de la unidad es blanca; sus tablas y títulos heredaban el tema oscuro (texto oscuro sobre fondo oscuro). */
+  #ll-overlay .avance-paso{ color:#1c1c1c !important; }
+  #ll-overlay .table-wrap{ background:#fff !important; border-color:#d6d6d6 !important; scrollbar-color:#c9a24a #f0f0f0; }
+  #ll-overlay table{ min-width:0 !important; }
+  #ll-overlay thead th{ color:#555 !important; background:#f3f3f3 !important; border-bottom-color:#d6d6d6 !important; }
+  #ll-overlay tbody td{ color:#1c1c1c !important; border-bottom-color:#e6e6e6 !important; background:#fff !important; }
+  #ll-overlay tbody tr:hover td{ background:#f7f4ea !important; }
+  #ll-overlay .seg-sub{ color:#666 !important; }
 
   .usr-form{ display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
   /* Nov-2026: tablero de diesel por huerta (como la hoja "Control de diesel") */

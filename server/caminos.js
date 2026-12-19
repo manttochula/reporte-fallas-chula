@@ -12,6 +12,10 @@ const GAP_MAX_M = 30;              // separación máxima
 const TRASLAPE_MIN_M = 8;          // largo mínimo del tramo
 const ANGULO_MAX_GRADOS = 12;      // bordes casi paralelos
 const TOLERANCIA_M = 4;            // margen del GPS a cada lado del camino
+// Dic-2026 (Carlos: "las orillas también son caminos"): por fuera de los bordes que no dan a otro cuadro
+// corre un camino de orilla. No se sabe su ancho: se supone ANCHO_ORILLA_M (editable por tramo en el Panel).
+const ANCHO_ORILLA_M = 6;
+const PASO_ORILLA_M = 2;
 
 function proyeccion_(puntos) {
   let lat0 = 0, lng0 = 0;
@@ -129,6 +133,69 @@ function generarCaminos(cuadros) {
   return tramos;
 }
 
+function dentroPoligono_(q, pts) {
+  let dentro = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) dentro = !dentro;
+  }
+  return dentro;
+}
+function rumbo_(n) { // normal hacia afuera → lado del cuadro
+  const ang = Math.atan2(n.y, n.x) * 180 / Math.PI; // 0 = este, 90 = norte
+  if (ang >= 45 && ang < 135) return 'Norte';
+  if (ang >= -45 && ang < 45) return 'Este';
+  if (ang >= -135 && ang < -45) return 'Sur';
+  return 'Oeste';
+}
+// Caminos de orilla: tramos de los bordes de cada cuadro que NO tienen otro cuadro enfrente (hasta
+// GAP_MAX_M); la línea va ANCHO_ORILLA_M/2 por fuera del borde.
+function generarOrillas(cuadros) {
+  const validos = (cuadros || []).filter((c) => Array.isArray(c.poligono) && c.poligono.length >= 3);
+  if (!validos.length) return [];
+  const todos = []; validos.forEach((c) => c.poligono.forEach((p) => todos.push(p)));
+  const pr = proyeccion_(todos);
+  const cs = validos.map((c) => { const pts = c.poligono.map(pr.a); return { id: c.id, nombre: c.nombre, pts, bordes: bordes_(pts), cen: centroide_(pts) }; });
+  const distancias = [1.5, 3, 5, 8, 12, 16, 20, 25, GAP_MAX_M];
+  const tramos = [];
+  cs.forEach((A) => {
+    const vecinos = cs.filter((B) => B !== A && largo(resta(A.cen, B.cen)) < 1500);
+    A.bordes.forEach((e, ie) => {
+      const v = resta(e.b, e.a), L = largo(v), u = por(v, 1 / L);
+      let nrm = { x: -u.y, y: u.x };
+      const medio = suma(e.a, por(v, 0.5));
+      if (dentroPoligono_(suma(medio, por(nrm, 0.5)), A.pts)) nrm = por(nrm, -1); // que apunte hacia afuera
+      const pasos = Math.max(1, Math.round(L / PASO_ORILLA_M));
+      const libre = [];
+      for (let k = 0; k <= pasos; k++) {
+        const p = suma(e.a, por(u, L * k / pasos));
+        libre.push(!distancias.some((d) => { const q = suma(p, por(nrm, d)); return vecinos.some((B) => dentroPoligono_(q, B.pts)); }));
+      }
+      // intervalos seguidos libres
+      let ini = null, n = 0;
+      for (let k = 0; k <= pasos + 1; k++) {
+        const ok = k <= pasos && libre[k];
+        if (ok && ini === null) ini = k;
+        if (!ok && ini !== null) {
+          const t0 = L * ini / pasos, t1 = L * (k - 1) / pasos;
+          if (t1 - t0 >= TRASLAPE_MIN_M) {
+            const off = por(nrm, ANCHO_ORILLA_M / 2);
+            const q0 = suma(suma(e.a, por(u, t0)), off), q1 = suma(suma(e.a, por(u, t1)), off);
+            tramos.push({ clave: 'o' + A.id + '-' + ie + '-' + n, nombre: 'Orilla ' + etiqueta_(A.nombre) + ' · ' + rumbo_(nrm), cuadroA: A.id, cuadroB: null, orilla: true,
+              linea: [pr.de(q0), pr.de(q1)], largo: Math.round((t1 - t0) * 10) / 10, ancho: ANCHO_ORILLA_M });
+            n++;
+          }
+          ini = null;
+        }
+      }
+    });
+  });
+  const cuenta = {};
+  tramos.sort((a, b) => nombreNatural_(a.nombre, b.nombre));
+  tramos.forEach((t) => { cuenta[t.nombre] = (cuenta[t.nombre] || 0) + 1; if (cuenta[t.nombre] > 1) t.nombre += ' (' + cuenta[t.nombre] + ')'; });
+  return tramos;
+}
+
 function numCeldas(largoM) { return Math.max(1, Math.ceil((Number(largoM) || 0) / CELDA_M)); }
 
 // Celdas del tramo que toca el segmento GPS a→b ({lat,lng}). Regresa {celdas:Set, metrosDentro}.
@@ -162,4 +229,4 @@ function cajaTramos(tramos) {
   return { a: a - m, b: b + m, c: c - m, d: d + m };
 }
 
-module.exports = { generarCaminos, celdasTocadas, numCeldas, cajaTramos, CELDA_M };
+module.exports = { generarCaminos, generarOrillas, celdasTocadas, numCeldas, cajaTramos, CELDA_M };

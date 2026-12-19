@@ -11066,7 +11066,9 @@ async function generarCaminosHuerta(code, nombreUsuario, huerta) {
   const h = String(huerta || '').trim();
   if (!h) return { success: false, error: 'Elige la huerta.' };
   const [cs] = await pool.query('SELECT id, nombre, poligono FROM huerta_cuadros WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
-  const tramos = caminosGeo.generarCaminos(cs.map((c) => ({ id: c.id, nombre: c.nombre, poligono: parsearPoligono_(c.poligono).map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) })) })));
+  const cuadrosGeo = cs.map((c) => ({ id: c.id, nombre: c.nombre, poligono: parsearPoligono_(c.poligono).map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) })) }));
+  // Entre cuadros vecinos + orillas (bordes que no dan a otro cuadro; dic-2026)
+  const tramos = caminosGeo.generarCaminos(cuadrosGeo).concat(caminosGeo.generarOrillas(cuadrosGeo));
   const [prev] = await pool.query('SELECT id, clave FROM huerta_caminos WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [h]);
   let nuevos = 0, actualizados = 0, borrados = 0;
   for (const t of tramos) {
@@ -11082,7 +11084,9 @@ async function generarCaminosHuerta(code, nombreUsuario, huerta) {
     else { await pool.query('DELETE FROM huerta_caminos WHERE id = ?', [p.id]); borrados++; }
   }
   await registrarAuditoria_('huerta_caminos', h, 'generar', nombreUsuario, tramos.length + ' tramos (' + nuevos + ' nuevos, ' + borrados + ' quitados)');
-  return { success: true, tramos: tramos.length, nuevos, actualizados, borrados, metros: Math.round(tramos.reduce((s2, t) => s2 + t.largo, 0)) };
+  const orillas = tramos.filter((t) => t.orilla);
+  return { success: true, tramos: tramos.length, nuevos, actualizados, borrados, metros: Math.round(tramos.reduce((s2, t) => s2 + t.largo, 0)),
+    orillas: orillas.length, metrosOrillas: Math.round(orillas.reduce((s2, t) => s2 + t.largo, 0)) };
 }
 
 async function getCaminosHuerta(code, nombreUsuario, huerta) {
@@ -11097,7 +11101,7 @@ async function getCaminosHuerta(code, nombreUsuario, huerta) {
     `SELECT x.actividad_id, x.dia, x.metros, x.segundos, ah.nombre, ah.codigo_unidad, mm.unidad
        FROM huerta_caminos_aportes x JOIN avance_huerta ah ON ah.id = x.avance_id LEFT JOIN maquinaria mm ON mm.codigo_unidad = ah.codigo_unidad
       WHERE x.actividad_id IN (?) ORDER BY x.dia`, [ids]) : [[]];
-  const caminos = cs.map((c) => Object.assign(caminoDeFila_(c), { activo: !!Number(c.activo), cuadroA: c.cuadro_a, cuadroB: c.cuadro_b }))
+  const caminos = cs.map((c) => Object.assign(caminoDeFila_(c), { activo: !!Number(c.activo), cuadroA: c.cuadro_a, cuadroB: c.cuadro_b, orilla: /^o/.test(c.clave) }))
     .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }));
   const actividades = acts.map((a) => ({
     id: a.id, caminoId: a.camino_id, trabajo: a.trabajo, estado: a.estado, metros: Number(a.metros) || 0, celdas: a.celdas || '', equipoCodigo: a.equipo_codigo || '', equipoUnidad: a.equipo_unidad || '',

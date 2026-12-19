@@ -2712,8 +2712,19 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
 // Reportar fallas. "Huertas que atiende" = usuarios.huertas_ordenes (vacío = todas), igual que en Usuarios.
 // Permiso: 'mecanicos' u 'operadores'.
 const PERMISO_MECANICOS_ = ['mecanicos', 'operadores'];
-const esMecanicoFila_ = (u) => !u.panel_permisos && !!u.nombre && (tieneAccesoModulo_(u.modulos, 'taller'))
-  && String(u.modulos || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).every((x) => ['taller', 'soldadura', 'reportar'].includes(x));
+// e322: igual que la categoría "Taller" de Usuarios: tiene Taller o Soldadura y NO tiene el módulo Panel
+// (sus panel_permisos de órdenes solo dicen qué secciones ve en el Taller).
+const esMecanicoFila_ = (u) => {
+  const m = String(u.modulos || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return !!u.nombre && !m.includes('panel') && (m.includes('taller') || m.includes('soldadura'));
+};
+const SECCIONES_TALLER_ = ['principal', 'soldadura', 'automotriz', 'llantas', 'terceros', 'agencia'];
+function seccionesTallerDeFila_(u) {
+  const m = String(u.modulos || '').split(',').map((x) => x.trim().toLowerCase());
+  if (!m.includes('taller')) return ['soldadura'];
+  if (!u.panel_permisos) return SECCIONES_TALLER_.slice();
+  return SECCIONES_TALLER_.filter((sec) => tienePermisoPanel_(u.panel_permisos, permisoDeSeccionOrden_(sec), 'visualizar'));
+}
 async function getMecanicosTaller(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PERMISO_MECANICOS_, 'visualizar');
   const [us] = await pool.query('SELECT id, nombre, nombre_completo, modulos, panel_permisos, huertas_ordenes, app_inactivo, password_hash, password_cifrada FROM usuarios ORDER BY nombre');
@@ -2732,6 +2743,7 @@ async function getMecanicosTaller(code, nombreUsuario) {
     let hs = []; try { hs = u.huertas_ordenes ? JSON.parse(u.huertas_ordenes) : []; } catch (e) { hs = []; }
     const est = mes.find((x) => x.m === k(u.nombre)) || {};
     return { id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', tipo: mods.includes('taller') ? 'taller' : 'soldador', reportar: mods.includes('reportar'),
+      secciones: seccionesTallerDeFila_(u),
       huertas: Array.isArray(hs) ? hs : [], activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash, claveVisible: !!u.password_cifrada,
       enProceso: abiertos.filter((a) => k(a.mecanico) === k(u.nombre)).map((a) => ({ orden: a.orden, unidad: a.unidad || '', huerta: a.huerta || '', descripcion: String(a.descripcion || '').slice(0, 120), desde: isoOrNull(a.inicio) })),
       ordenes30: Number(est.ordenes) || 0, horas30: Math.round((Number(est.horas) || 0) * 10) / 10, terminadas30: Number((term.find((x) => x.m === k(u.nombre)) || {}).n) || 0,
@@ -2753,9 +2765,28 @@ async function guardarMecanicoTaller(code, nombreUsuario, data) {
   if (id) {
     const [a] = await pool.query('SELECT id, nombre, modulos, panel_permisos FROM usuarios WHERE id = ?', [id]);
     if (!a.length) return { success: false, error: 'Ese mecánico ya no existe.' };
-    if (!esMecanicoFila_(a[0])) return { success: false, error: 'Ese usuario también entra al Panel u otros módulos: edítalo en Usuarios.' };
+    if (!esMecanicoFila_(a[0])) return { success: false, error: 'Ese usuario también entra al Panel: edítalo en Usuarios.' };
   } else if (!pass) return { success: false, error: 'Asigna una contraseña al mecánico nuevo.' };
-  const modulos = [d.tipo === 'soldador' ? 'Soldadura' : 'Taller'].concat(d.reportar ? ['Reportar'] : []).join(',');
+  // Conserva los demás módulos que ya tenía (menos Taller/Soldadura/Reportar, que se ponen aquí)
+  let otrosMods = [], permisos = {};
+  if (id) {
+    const [[prev]] = await pool.query('SELECT modulos, panel_permisos FROM usuarios WHERE id = ?', [id]);
+    otrosMods = String(prev.modulos || '').split(',').map((x) => x.trim()).filter((x) => x && !['taller', 'soldadura', 'reportar'].includes(x.toLowerCase()));
+    try { permisos = prev.panel_permisos ? JSON.parse(prev.panel_permisos) || {} : {}; } catch (e) { permisos = {}; }
+  }
+  const modulos = [d.tipo === 'soldador' ? 'Soldadura' : 'Taller'].concat(d.reportar ? ['Reportar'] : [], otrosMods).join(',');
+  // Secciones de órdenes que ve en el Taller (panel_permisos ordenes_*). Todas/ninguna marcada = todas.
+  if (d.tipo !== 'soldador' && Array.isArray(d.secciones)) {
+    const sel = d.secciones.filter((x) => SECCIONES_TALLER_.includes(x));
+    const todas = !sel.length || sel.length === SECCIONES_TALLER_.length;
+    SECCIONES_TALLER_.forEach((sec) => {
+      const k = permisoDeSeccionOrden_(sec);
+      if (todas || sel.includes(sec)) permisos[k] = permisos[k] || 'capturar'; else delete permisos[k];
+    });
+    const otrasLlaves = Object.keys(permisos).filter((k) => !SECCIONES_TALLER_.map(permisoDeSeccionOrden_).includes(k));
+    if (todas && !otrasLlaves.length) permisos = {};
+  }
+  const permisosStr = Object.keys(permisos).length ? JSON.stringify(permisos) : null;
   const [hs] = await pool.query('SELECT nombre FROM huertas');
   const validas = new Set(hs.map((h) => String(h.nombre).trim().toUpperCase()));
   const huertas = Array.from(new Set((Array.isArray(d.huertas) ? d.huertas : []).map((h) => String(h || '').trim()).filter((h) => validas.has(h.toUpperCase()))));
@@ -2764,15 +2795,15 @@ async function guardarMecanicoTaller(code, nombreUsuario, data) {
   const completo = String(d.nombreCompleto || '').trim().slice(0, 255) || null;
   let nuevoId = id;
   if (id) {
-    await pool.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, modulos = ?, huertas_ordenes = ?, huerta = COALESCE(?, huerta), app_inactivo = ?' + (pass ? ', password_hash = ?, password_cifrada = ?' : '') + ' WHERE id = ?',
-      [nombre, completo, modulos, huertasStr, huertas[0] || null, inactivo].concat(pass ? [await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass)] : [], [id]));
+    await pool.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, modulos = ?, panel_permisos = ?, huertas_ordenes = ?, huerta = COALESCE(?, huerta), app_inactivo = ?' + (pass ? ', password_hash = ?, password_cifrada = ?' : '') + ' WHERE id = ?',
+      [nombre, completo, modulos, permisosStr, huertasStr, huertas[0] || null, inactivo].concat(pass ? [await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass)] : [], [id]));
   } else {
-    const [r] = await pool.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, password_hash, password_cifrada, modulos, huertas_ordenes, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [nombre, completo, huertas[0] || '', await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass), modulos, huertasStr, inactivo]);
+    const [r] = await pool.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, password_hash, password_cifrada, modulos, panel_permisos, huertas_ordenes, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [nombre, completo, huertas[0] || '', await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass), modulos, permisosStr, huertasStr, inactivo]);
     nuevoId = r.insertId;
   }
   await registrarAuditoria_('usuarios', nombre, id ? 'editar_mecanico' : 'crear_mecanico', nombreUsuario,
-    modulos + ' · huertas: ' + (huertas.join(', ') || 'todas') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
+    modulos + ' · órdenes: ' + (permisosStr ? Object.keys(permisos).filter((k) => /^ordenes/.test(k)).join(', ') : 'todas') + ' · huertas: ' + (huertas.join(', ') || 'todas') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
   return { success: true, id: nuevoId };
 }
 async function verPasswordMecanicoTaller(code, nombreUsuario, id) {

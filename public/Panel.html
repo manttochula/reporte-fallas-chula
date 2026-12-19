@@ -5923,7 +5923,7 @@
     </div>
 
     <div id="pview-mecanicos" style="display:none;">
-      <div class="mnt-subtext" style="margin-bottom:8px;">Mecánicos que entran al <b>Taller</b> (en la app del celular o en la web) a iniciar, pausar y finalizar reparaciones, pedir refacciones y subir fotos. <b>Soldador</b> = solo ve las órdenes de soldadura. "Huertas que atiende" limita las órdenes que ve (vacío = todas). Los que también entran al Panel se editan en Usuarios.</div>
+      <div class="mnt-subtext" style="margin-bottom:8px;">Mecánicos que entran al <b>Taller</b> (en la app del celular o en la web) a iniciar, pausar y finalizar reparaciones, pedir refacciones y subir fotos. <b>Soldador</b> = solo ve las órdenes de soldadura. "Huertas que atiende" limita las órdenes que ve (vacío = todas). Los que también tienen el módulo Panel se editan en Usuarios.</div>
       <div class="toolbar">
         <input type="text" id="mec-buscar" placeholder="Buscar mecánico, huerta u orden...">
         <select id="mec-f-tipo"><option value="">Todos</option><option value="taller">Taller</option><option value="soldador">Soldadores</option></select>
@@ -5955,6 +5955,9 @@
             <label style="display:inline-flex;align-items:center;gap:5px;"><input type="radio" name="mec-tipo" value="soldador" style="width:auto;"> Soldador (solo órdenes de soldadura)</label>
             <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="mec-reportar" style="width:auto;"> También puede reportar fallas</label>
           </div>
+        </div>
+        <div class="maq-field" id="mec-secciones-caja"><label>Órdenes que ve en el Taller <span style="font-weight:400;color:#888;">(vacío = todas)</span></label>
+          <div id="mec-secciones" style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:#222;"></div>
         </div>
         <div class="maq-field"><label>Huertas que atiende <span style="font-weight:400;color:#888;">(vacío = todas)</span></label>
           <div id="mec-huertas" style="max-height:170px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:4px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));"></div>
@@ -13463,7 +13466,13 @@ function mecCargar_(msg){
     .withFailureHandler(function(e){ mecStatus_('mec-status', (e && e.message) || 'No se pudo cargar.', true); })
     .getMecanicosTaller(ACCESS_CODE, PANEL_USUARIO);
 }
-function mecHace_(m){ return (m.tipo === 'soldador' ? 'Soldador' : 'Taller') + (m.reportar ? ' + Reportar fallas' : ''); }
+var MEC_SECC_ = [['principal', 'Agrícola'], ['soldadura', 'Soldadura'], ['automotriz', 'Automotriz'], ['llantas', 'Llantas'], ['terceros', 'Terceros'], ['agencia', 'Agencia']];
+function mecHace_(m){
+  var sec = m.tipo === 'soldador' || !m.secciones || m.secciones.length === MEC_SECC_.length ? '' : ': ' + (m.secciones.length ? MEC_SECC_.filter(function(x){ return m.secciones.indexOf(x[0]) !== -1; }).map(function(x){ return x[1]; }).join(', ') : 'ninguna sección');
+  return (m.tipo === 'soldador' ? 'Soldador' : 'Taller' + sec) + (m.reportar ? ' + Reportar fallas' : '');
+}
+function mecToggleSecc_(){ var t = document.querySelector('input[name="mec-tipo"]:checked'); document.getElementById('mec-secciones-caja').style.display = t && t.value === 'soldador' ? 'none' : ''; }
+document.querySelectorAll('input[name="mec-tipo"]').forEach(function(x){ x.addEventListener('change', mecToggleSecc_); });
 function mecHace2_(desde){ if(!desde) return ''; var h = (Date.now() - new Date(desde).getTime()) / 3600000; return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : (h < 48 ? h.toFixed(1) + ' h' : Math.round(h / 24) + ' días'); }
 function mecPintar_(){
   var d = MEC_DATOS; if(!d) return;
@@ -13503,6 +13512,9 @@ function mecAbrir_(m){
   document.querySelectorAll('input[name="mec-tipo"]').forEach(function(x){ x.checked = x.value === (m ? m.tipo : 'taller'); });
   document.getElementById('mec-reportar').checked = !!(m && m.reportar);
   document.getElementById('mec-activo').checked = m ? m.activo : true;
+  var secs = m && m.secciones && m.secciones.length < MEC_SECC_.length ? m.secciones : [];
+  document.getElementById('mec-secciones').innerHTML = MEC_SECC_.map(function(x){ return '<label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="mec-s" value="' + x[0] + '"' + (secs.indexOf(x[0]) !== -1 ? ' checked' : '') + ' style="width:auto;"> ' + x[1] + '</label>'; }).join('');
+  mecToggleSecc_();
   var hs = m ? m.huertas : [];
   document.getElementById('mec-huertas').innerHTML = MEC_DATOS.huertas.map(function(h){ return '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:#222;"><input type="checkbox" class="mec-h" value="' + escapeHtml(h) + '"' + (hs.indexOf(h) !== -1 ? ' checked' : '') + ' style="width:auto;"> ' + escapeHtml(h) + '</label>'; }).join('');
   mecStatus_('mec-form-status', '');
@@ -13527,7 +13539,8 @@ document.getElementById('mec-guardar').addEventListener('click', function(){
   var tipoSel = document.querySelector('input[name="mec-tipo"]:checked');
   var datos = { id: document.getElementById('mec-id').value, nombre: document.getElementById('mec-nombre').value, nombreCompleto: document.getElementById('mec-nombre-completo').value,
     password: document.getElementById('mec-pass').value, tipo: tipoSel ? tipoSel.value : 'taller', reportar: document.getElementById('mec-reportar').checked,
-    huertas: Array.prototype.map.call(document.querySelectorAll('#mec-huertas .mec-h:checked'), function(x){ return x.value; }), activo: document.getElementById('mec-activo').checked };
+    huertas: Array.prototype.map.call(document.querySelectorAll('#mec-huertas .mec-h:checked'), function(x){ return x.value; }),
+    secciones: Array.prototype.map.call(document.querySelectorAll('#mec-secciones .mec-s:checked'), function(x){ return x.value; }), activo: document.getElementById('mec-activo').checked };
   var b = this; b.disabled = true; mecStatus_('mec-form-status', 'Guardando...');
   google.script.run
     .withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ mecStatus_('mec-form-status', (r && r.error) || 'No se pudo guardar.', true); return; }

@@ -9426,8 +9426,11 @@ function pasadasNecesarias_(surcos, intervaloSurcos) {
 // completa podía quedarse para siempre en 98-99%: en el surco pegado a la
 // orilla parte del recorrido cae fuera del contorno por el error del GPS
 // y ese surco cuenta ~0.9 en vez de 1.
+// Dic-2026 (Carlos): con 95% de las pasadas el cuadro ya se da por completado (y se redondea a 100%:
+// avance_pasadas = necesarias). Antes era 98% (o media pasada como máximo).
+const PORCENTAJE_COMPLETADO = 0.95;
 function margenCompletado_(necesarias) {
-  return Math.min(0.5, Math.max(0.01, necesarias * 0.02));
+  return Math.max(0.01, necesarias * (1 - PORCENTAJE_COMPLETADO));
 }
 // Ver avanceDeTramo_ (cómo se mide el largo del cuadro junto a la orilla).
 const CUERDA_DESPLAZAMIENTO_METROS = 10;
@@ -9644,8 +9647,8 @@ async function actualizarSurcosCuadro(code, nombreUsuario, cuadroId, surcos) {
     const pasadas = Number(act.avance_pasadas) || 0;
     if (necesarias !== null && pasadas >= necesarias - margenCompletado_(necesarias)) {
       await pool.query(
-        `UPDATE huerta_actividades SET estado = 'completado', completado_en = NOW() WHERE id = ?`,
-        [act.id]
+        `UPDATE huerta_actividades SET estado = 'completado', completado_en = NOW(), avance_pasadas = ? WHERE id = ?`,
+        [necesarias, act.id]
       );
     }
   }
@@ -10234,7 +10237,7 @@ async function marcarCuadrosCompletadosPorPunto_(huerta, avanceId, lat, lng, ava
       if (completado) {
         await pool.query(
           `UPDATE huerta_actividades SET estado = 'completado', completado_en = NOW(), avance_id = ?, avance_metros = ?, avance_pasadas = ? WHERE id = ?`,
-          [avanceId, nuevosMetros, Math.min(nuevasPasadas, necesarias), act.id]
+          [avanceId, nuevosMetros, necesarias, act.id]
         );
         completadas.push({ id: act.id, cuadroNombre: c.cuadroNombre, trabajo: act.trabajo });
       } else {
@@ -10561,7 +10564,7 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
       }
     }
     const nuevoEstado = completadoEn ? 'completado' : 'pendiente';
-    const nuevasPasadas = Math.round((completadoEn ? Math.min(pasadas, necesarias) : pasadas) * 10000) / 10000;
+    const nuevasPasadas = Math.round((completadoEn && necesarias !== null ? necesarias : pasadas) * 10000) / 10000;
     const nuevosMetros = Math.round(metros * 100) / 100;
     const pasadasAntes = Number(a.avance_pasadas) || 0;
     // Quién aportó (equipo/operador de cada recorrido): se reescribe siempre

@@ -10926,12 +10926,19 @@ function ahResumenPorActividad_(actividades, cuadros){
     // huerta_actividades_aportes) convertidas a hectáreas: ha del cuadro ×
     // pasadas / pasadas necesarias (sin pasar de la ha del cuadro).
     var nec = Number(a.pasadasNecesarias) || 0;
+    // Dic-2026 (Carlos): un cuadro completado con 95%-99% de las pasadas cuenta como 100%: lo que
+    // aportó cada operador/día se escala para que sume la hectárea completa.
+    var escala = 1;
+    if(completado && nec > 0){
+      var totAp = (a.porDia || []).reduce(function(t, x){ return t + (Number(x.pasadas) || 0); }, 0);
+      if(totAp >= nec * 0.9 && totAp < nec) escala = nec / totAp;
+    }
     (a.aportes || []).forEach(function(x){
       var clave = (x.operador || 'Sin nombre') + '|' + (x.equipo || '');
       var o = r.operadores[clave] || (r.operadores[clave] = { operador: x.operador || 'Sin nombre', equipo: x.equipo || '', pasadas: 0, ha: 0, cuadros: {} });
       var p = Number(x.pasadas) || 0;
       o.pasadas += p;
-      if(nec > 0) o.ha += ha * Math.min(1, p / nec);
+      if(nec > 0) o.ha += ha * Math.min(1, p * escala / nec);
       if(p >= 0.05) o.cuadros[a.cuadroId] = true; // un roce de orilla no cuenta como cuadro trabajado
     });
     // Avance por día (nov-2026): las pasadas de cada día (a.porDia) en
@@ -10939,7 +10946,7 @@ function ahResumenPorActividad_(actividades, cuadros){
     var acum = 0;
     (a.porDia || []).forEach(function(x){
       var p = Number(x.pasadas) || 0;
-      var f = nec > 0 ? p / nec : 0;
+      var f = nec > 0 ? p * escala / nec : 0;
       var usable = Math.max(0, Math.min(f, 1 - acum));
       acum += f;
       var d = r.dias[x.dia] || (r.dias[x.dia] = { dia: x.dia, ha: 0, pasadas: 0, cuadros: {}, gente: {} });

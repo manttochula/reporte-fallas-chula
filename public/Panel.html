@@ -1612,6 +1612,11 @@
   #trep-tarjeta .trep-grid table{ min-width:0; }
   #trep-tarjeta th{ white-space:normal; }
   #trep-tarjeta td:first-child{ white-space:nowrap; }
+  /* Dic-2026: imprimir / Excel en cada indicador */
+  .ind-tarjeta{ position:relative; }
+  .ind-tarjeta-acciones{ position:absolute; top:10px; right:12px; display:flex; gap:6px; z-index:2; }
+  .ind-tarjeta-acciones button{ background:transparent; border:1px solid var(--line); color:var(--text-dim); border-radius:6px; padding:3px 9px; font-size:12px; cursor:pointer; }
+  .ind-tarjeta-acciones button:hover{ color:var(--amber); border-color:var(--amber); }
   .ind-tarjeta-titulo{ font-family:'Oswald',sans-serif; font-size:15px; letter-spacing:0.03em; color:var(--text); margin-bottom:10px; text-transform:uppercase; }
   .ind-sub{ font-family:'Inter',sans-serif; text-transform:none; color:var(--text-dim); font-size:12px; letter-spacing:0; }
   .ind-tabla-wrap{ border-top:1px solid #ddd; border-radius:6px; background:#fff; }
@@ -5715,7 +5720,7 @@
       </div>
       <div class="ind-status" id="ind-status"></div>
       <div class="ind-tarjeta">
-        <div class="ind-tarjeta-titulo">Por semana <span class="ind-sub">(toca una semana para ver el detalle)</span></div>
+        <div class="ind-tarjeta-titulo" data-exportar="Cumplimiento de programación semanal — por semana">Por semana <span class="ind-sub">(toca una semana para ver el detalle)</span></div>
         <div class="maq-table-wrap ind-tabla-wrap">
           <table class="maq-table ind-tabla" id="ind-tabla-semanas">
             <thead><tr>
@@ -29255,6 +29260,108 @@ function indColorPorcentaje_(p){
   if(p >= 70) return 'ind-pct-medio';
   return 'ind-pct-bajo';
 }
+// ---------------------------------------------------------------
+// Dic-2026 (Carlos): "que cada indicador permita imprimirlo y exportarlo a Excel". A cada tarjeta de
+// Indicadores se le agregan los botones 🖨 Imprimir y ⬇ Excel. Funcionan con lo que se ve en la
+// tarjeta (sus tablas), así que sirven para los indicadores que se agreguen después.
+// ---------------------------------------------------------------
+function indTituloTarjeta_(card){
+  var t = card.querySelector('.ind-tarjeta-titulo'); if(!t) return 'Indicador';
+  if(t.dataset.exportar) return t.dataset.exportar;
+  var c = t.cloneNode(true); c.querySelectorAll('.ind-sub').forEach(function(x){ x.remove(); });
+  return c.textContent.replace(/\s+/g, ' ').trim() || 'Indicador';
+}
+function indSubtituloExport_(){
+  var d = document.getElementById('ind-f-desde'), h = document.getElementById('ind-f-hasta');
+  var txt = d && h && d.value ? 'Semanas ' + d.value + ' a ' + h.value : '';
+  return (txt ? txt + ' · ' : '') + 'Generado ' + new Date().toLocaleString('es-MX');
+}
+var IND_ESTADO_DIA_ = { 'disp-trabajo': 'T', 'disp-inactivo': 'I', 'disp-falla': 'F', 'disp-mantenimiento': 'M', 'disp-descanso': 'D', 'disp-fuera': '' };
+function indTextoCelda_(td){
+  var dia = td.querySelector('.disp-dia');
+  if(dia){ var k = Array.from(dia.classList).find(function(c){ return IND_ESTADO_DIA_[c] !== undefined; }); return k ? IND_ESTADO_DIA_[k] : ''; }
+  var c = td.cloneNode(true);
+  c.querySelectorAll('button, .prep-claro-btn').forEach(function(b){ if(!b.classList.contains('activo')) b.remove(); });
+  c.querySelectorAll('input, select, textarea').forEach(function(i){ i.replaceWith(document.createTextNode(i.value || '')); });
+  c.querySelectorAll('br').forEach(function(b){ b.replaceWith(document.createTextNode(' ')); });
+  return c.textContent.replace(/\s+/g, ' ').trim();
+}
+// Tablas visibles de la tarjeta → secciones para /export/excel.
+function indSeccionesTarjeta_(card){
+  var secciones = [];
+  card.querySelectorAll('table').forEach(function(tb){
+    if(tb.offsetParent === null) return; // oculta
+    var head = tb.tHead && tb.tHead.rows.length ? tb.tHead.rows[tb.tHead.rows.length - 1] : null;
+    var cuerpo = Array.from(tb.tBodies).reduce(function(a, b){ return a.concat(Array.from(b.rows)); }, []);
+    if(!head && cuerpo.length){ head = cuerpo.shift(); }
+    if(!head) return;
+    var headers = Array.from(head.cells).map(function(th, i){ return indTextoCelda_(th) || (i === 0 ? '' : '·'); });
+    // Quita columnas sin título y sin datos (acciones)
+    var usar = headers.map(function(hd, i){ return hd !== '·' || cuerpo.some(function(r){ return r.cells[i] && indTextoCelda_(r.cells[i]); }); });
+    var cols = [];
+    headers.forEach(function(hd, i){ if(usar[i]) cols.push({ header: hd === '·' ? '' : hd, key: 'c' + i, width: Math.min(40, Math.max(8, hd.length + 2)) }); });
+    var filas = [];
+    cuerpo.forEach(function(r){
+      if(r.cells.length === 1 && r.cells[0].colSpan > 1){ return; } // "sin datos"
+      var f = {};
+      Array.from(r.cells).forEach(function(td, i){
+        if(!usar[i]) return;
+        var t = indTextoCelda_(td);
+        var num = /^-?\$?[\d,]+(\.\d+)?%?$/.test(t) ? Number(t.replace(/[$,%]/g, '')) : null;
+        f['c' + i] = num !== null && isFinite(num) ? num : t;
+        var col = cols.find(function(c){ return c.key === 'c' + i; });
+        if(col){ col.width = Math.min(45, Math.max(col.width, String(t).length + 2)); if(num !== null && /^\$/.test(t)) col.numFmt = '"$"#,##0.00'; else if(num !== null && /%$/.test(t)) col.numFmt = '0.0"%"'; else if(num !== null && !col.numFmt) col.numFmt = '#,##0.##'; }
+      });
+      filas.push(f);
+    });
+    var titulo = '';
+    var prev = tb.closest('.maq-table-wrap, .table-wrap') || tb; var p = prev.previousElementSibling;
+    while(p && !titulo){ if(/prep-subtitulo|ind-sub/.test(p.className) && p.textContent.trim()) titulo = p.textContent.replace(/\s+/g, ' ').trim(); p = p.previousElementSibling; }
+    secciones.push({ titulo: titulo, columnas: cols, filas: filas, mensajeVacio: 'Sin datos.' });
+  });
+  return secciones;
+}
+function indExcelTarjeta_(card){
+  var secciones = indSeccionesTarjeta_(card);
+  if(card.id === 'disp-tarjeta'){
+    var k = document.getElementById('disp-kpis');
+    if(k) secciones.unshift({ titulo: 'Resumen', columnas: [{ header: 'Indicador', key: 'a', width: 40 }, { header: 'Valor', key: 'b', width: 16 }],
+      filas: Array.from(k.querySelectorAll('.disp-kpi')).map(function(x){ return { a: x.querySelector('span').textContent, b: x.querySelector('b').textContent }; }) });
+    secciones.push({ titulo: 'Claves del día por día', columnas: [{ header: 'Letra', key: 'a', width: 8 }, { header: 'Significado', key: 'b', width: 30 }],
+      filas: [['T', 'Trabajó'], ['I', 'Inactivo'], ['F', 'Parado por falla'], ['M', 'Mantenimiento'], ['D', 'Domingo']].map(function(x){ return { a: x[0], b: x[1] }; }) });
+  }
+  if(!secciones.length){ alert('Esta tarjeta todavía no tiene datos para exportar.'); return; }
+  var titulo = indTituloTarjeta_(card);
+  descargarComoExcel_(titulo, indSubtituloExport_(), secciones, titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase());
+}
+function indImprimirTarjeta_(card){
+  var titulo = indTituloTarjeta_(card);
+  var clon = card.cloneNode(true);
+  clon.querySelectorAll('.ind-tarjeta-acciones, button, .ind-semana-form, .maq-field, datalist, .ind-status:empty').forEach(function(x){ x.remove(); });
+  clon.querySelectorAll('input, select, textarea').forEach(function(i){ i.replaceWith(document.createTextNode(i.value || '')); });
+  // Copia los valores de inputs que el clon no trae (campos dentro de tablas)
+  var estilos = Array.from(document.querySelectorAll('style')).map(function(st){ return st.outerHTML; }).join('');
+  var w = window.open('', '_blank');
+  if(!w){ alert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para este sitio.'); return; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escapeHtml(titulo) + '</title>' + estilos
+    + '<style>:root{--bg:#fff;--panel:#fff;--panel-2:#f4f4f4;--text:#111;--text-dim:#555;--line:#ccc;} body{background:#fff !important;color:#111;padding:16px;font-family:Inter,Arial,sans-serif;}'
+    + ' *{-webkit-print-color-adjust:exact;print-color-adjust:exact;} .ind-tarjeta{border:none;padding:0;margin:0;background:#fff;} table{min-width:0 !important;width:100%;} .maq-table-wrap{overflow:visible !important;max-height:none !important;}'
+    + ' .maq-table th,.maq-table td{color:#111 !important;} .disp-cal{width:auto !important;} h1{font-size:18px;margin:0 0 2px;} .imp-sub{color:#555;font-size:12px;margin-bottom:12px;}'
+    + ' @page{size:landscape;margin:10mm;}</style></head><body><h1>' + escapeHtml(titulo) + '</h1><div class="imp-sub">' + escapeHtml(indSubtituloExport_()) + '</div>' + clon.outerHTML + '</body></html>');
+  w.document.close();
+  setTimeout(function(){ try{ w.focus(); w.print(); }catch(e){} }, 400);
+}
+function indAgregarBotonesExport_(){
+  document.querySelectorAll('#pview-indicadores .ind-tarjeta').forEach(function(card){
+    if(card.querySelector('.ind-tarjeta-acciones')) return;
+    var div = document.createElement('div'); div.className = 'ind-tarjeta-acciones';
+    div.innerHTML = '<button type="button" class="ind-imp" title="Imprimir este indicador">🖨 Imprimir</button><button type="button" class="ind-xls" title="Descargar este indicador en Excel">⬇ Excel</button>';
+    div.querySelector('.ind-imp').addEventListener('click', function(){ indImprimirTarjeta_(card); });
+    div.querySelector('.ind-xls').addEventListener('click', function(){ indExcelTarjeta_(card); });
+    card.insertBefore(div, card.firstChild);
+  });
+}
+
 function indBarraPorcentaje_(p){
   if(p === null || p === undefined) return '<span class="ind-pct-texto ind-pct-na">Sin programadas</span>';
   const ancho = Math.max(0, Math.min(100, p));
@@ -29665,6 +29772,7 @@ document.querySelector('#ind-tabla-semanas tbody').addEventListener('click', fun
   if(tr) indRenderDetalle_(tr.dataset.semana);
 });
 ptabIndicadores.addEventListener('click', function(){
+  indAgregarBotonesExport_();
   activarPanelTab(ptabIndicadores, pviewIndicadores);
   if(!INDICADORES_CARGADOS){
     INDICADORES_CARGADOS = true;

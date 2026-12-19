@@ -4505,3 +4505,8 @@ CREATE TABLE IF NOT EXISTS inocuidad_actividad_bitacora (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'factura_url');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN factura_url VARCHAR(500) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- Dic-2026 (Carlos): folio por montaje de llantas (ML-00001; todas las posiciones de un mismo registro comparten folio).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'folio');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN folio VARCHAR(20) DEFAULT NULL, ADD INDEX idx_le_folio (folio)', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

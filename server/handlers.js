@@ -15998,9 +15998,35 @@ const LLANTAS_PESO_ESTADO_ = { cambio: 5, voltear: 4, proximo: 3, sinlectura: 2,
 const SQL_ORDEN_LLANTAS_ = 'r.es_llantas = 1 AND r.es_soldadura = 0 AND r.es_automotriz = 0 AND r.es_agencia = 0';
 
 // Núcleo: estado de llantas de todas las unidades (lo usan la pestaña y la generación automática).
+// Dic-2026: folio a los montajes registrados antes de que existiera (un folio por registro:
+// misma unidad, fecha, orden y momento de captura).
+async function asignarFoliosMontajes_() {
+  const [sin] = await pool.query(
+    "SELECT id, codigo_unidad, fecha, COALESCE(orden, '') AS orden, DATE_FORMAT(creado_en, '%Y-%m-%d %H:%i') AS cap FROM llantas_eventos WHERE tipo = 'montaje' AND folio IS NULL ORDER BY fecha, id");
+  if (!sin.length) return 0;
+  const grupos = new Map();
+  sin.forEach((e) => { const k = [e.codigo_unidad, llantasFecha_(e.fecha), e.orden, e.cap].join('|'); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e.id); });
+  for (const ids of grupos.values()) {
+    const folio = await siguienteFolio_(pool, 'montaje_llantas', 'ML', 5);
+    await pool.query('UPDATE llantas_eventos SET folio = ? WHERE id IN (?) AND folio IS NULL', [folio, ids]);
+  }
+  return grupos.size;
+}
+
+// Dic-2026 (Carlos): Tractores (tractor y retro), Implementos (IA…) y Transporte (solo vehicular).
+function grupoLlantas_(m) {
+  const tipo = String(m.tipo_unidad || '').toUpperCase();
+  const cod = String(m.unidad || m.codigo_unidad || '').toUpperCase();
+  if (esImplemento_(cod) || /IMPLEMENTO/.test(tipo)) return 'implementos';
+  if (/CAMIONETA|CAMI[OÓ]N|PICK ?UP|AUTO|VEH[IÍ]CULO|SED[AÁ]N|MOTO|CUATRI|TORT[OÓ]N|RAB[OÓ]N|VAN\b|URVAN|TRACTOCAMI|CARRO|JEEP|SUBURBAN|TSURU|NP300|HILUX|RAM\b/.test(tipo)) return 'transporte';
+  if (/TRACTOR|RETRO/.test(tipo)) return 'tractores';
+  if (m.combustible_automotriz_tipo || Number(m.usa_gasolina) === 1 || String(m.placa || '').trim()) return 'transporte';
+  return 'otros';
+}
+
 async function calcularLlantas_(desde, hasta) {
   const [maq] = await pool.query(
-    `SELECT m.codigo_unidad, m.unidad, m.tipo_unidad, m.baja_fecha, m.modelo_id, emp.nombre AS empresa,
+    `SELECT m.codigo_unidad, m.unidad, m.tipo_unidad, m.baja_fecha, m.modelo_id, m.placa, m.usa_gasolina, m.combustible_automotriz_tipo, emp.nombre AS empresa,
             mdo.nombre AS modelo, mca.nombre AS marca
        FROM maquinaria m LEFT JOIN empresas emp ON emp.id = m.empresa_id
        LEFT JOIN modelos_refacciones mdo ON mdo.id = m.modelo_id
@@ -16031,6 +16057,15 @@ async function calcularLlantas_(desde, hasta) {
   const abiertaPorUnidad = {}; abiertas.forEach((o) => { abiertaPorUnidad[o.codigo_unidad] = o; });
   const enRango = (fecha) => { const d = llantasFecha_(fecha); return (!desde || d >= desde) && (!hasta || d <= hasta); };
   const r2 = (n) => Math.round(n * 100) / 100;
+  const montajesPorOrden = {};
+  eventos.forEach((e) => { if (e.tipo === 'montaje' && e.orden) montajesPorOrden[e.orden] = (montajesPorOrden[e.orden] || 0) + 1; });
+  const costoMontaje_ = (e) => {
+    if (e.costo !== null && e.costo !== undefined) return { costo: Number(e.costo) || 0, origen: e.factura_url ? 'factura' : 'capturado' };
+    const fo = e.orden && costos[e.orden] && costos[e.orden].total;
+    if (fo > 0) return { costo: r2(fo / (montajesPorOrden[e.orden] || 1)), origen: 'orden' };
+    return { costo: null, origen: '' };
+  };
+  const montajesPorFolio = new Map();
   const refsTxt = (refs) => (refs || []).map((x) => ({ id: x.id, refaccionId: x.refaccion_id, descripcion: x.descripcion || '', noParte: x.no_parte || '', cantidad: Number(x.cantidad) || 1, posiciones: llantasPosiciones_(x.posiciones) }));
 
   // Modelos con unidades activas (como en Preventivos) + los ya configurados.
@@ -16068,14 +16103,27 @@ async function calcularLlantas_(desde, hasta) {
     let estado = 'ok';
     estadoPos.forEach((e) => { if ((LLANTAS_PESO_ESTADO_[e.estado] || 0) > (LLANTAS_PESO_ESTADO_[estado] || 0)) estado = e.estado; });
     if (!estadoPos.length) estado = 'sin';
-    let gastoOrdenes = 0;
-    ords.forEach((o) => { gastoOrdenes += (costos[o] && costos[o].total) || 0; });
-    let gastoMontajes = 0, montajes = 0, volteos = 0;
+    // Dic-2026 (Carlos): el gasto es lo invertido en llantas montadas (por fecha de montaje), no por orden.
+    // Costo de cada llanta: el capturado en el montaje (o leído de su factura); si no se capturó y va ligado
+    // a una orden con factura, la factura de la orden repartida entre las llantas montadas con esa orden.
+    const grupo = grupoLlantas_(m);
+    let gastoMontajes = 0, montajes = 0, volteos = 0, sinCosto = 0;
     evs.forEach((e) => {
       if (!enRango(e.fecha)) return;
-      // Dic-2026: el costo del montaje cuenta si no va ligado a una orden, o si su orden todavía no tiene
-      // factura/almacén (gasto $0). Si la orden ya tiene gasto, se usa ese para no contarlo doble.
-      if (e.tipo === 'montaje') { montajes++; if (e.costo !== null && (!e.orden || !((costos[e.orden] && costos[e.orden].total) > 0))) gastoMontajes += Number(e.costo) || 0; } else volteos++;
+      if (e.tipo !== 'montaje') { volteos++; return; }
+      montajes++;
+      const c = costoMontaje_(e);
+      if (c.costo === null) sinCosto++; else gastoMontajes += c.costo;
+      const f = e.folio || ('ID' + e.id);
+      let mt = montajesPorFolio.get(f);
+      if (!mt) {
+        mt = { folio: e.folio || '', fecha: llantasFecha_(e.fecha), codigoUnidad: m.codigo_unidad, unidad: m.unidad, tipoUnidad: m.tipo_unidad || '', empresa: m.empresa || '', grupo,
+          posiciones: [], marca: e.marca || '', medida: e.medida_llanta || '', cantidad: 0, total: 0, sinCosto: 0, orden: e.orden || '', facturaUrl: e.factura_url || '', notas: e.notas || '', origenCosto: c.origen };
+        montajesPorFolio.set(f, mt);
+      }
+      mt.posiciones.push(String(e.posicion).toUpperCase()); mt.cantidad++;
+      if (c.costo === null) mt.sinCosto++; else mt.total = r2(mt.total + c.costo);
+      if (!mt.facturaUrl && e.factura_url) mt.facturaUrl = e.factura_url;
     });
     const ab = abiertaPorUnidad[m.codigo_unidad] || null;
     unidades.push({
@@ -16087,7 +16135,7 @@ async function calcularLlantas_(desde, hasta) {
       llantas: refsTxt(mc ? refsPorModelo[m.modelo_id] : null),
       ordenAbierta: ab ? { orden: ab.orden, cambio: llantasPosiciones_(ab.cambio), volteo: llantasPosiciones_(ab.volteo) } : null,
       posiciones: estadoPos, estado,
-      gasto: { ordenes: ords.length, gastoOrdenes: r2(gastoOrdenes), montajes, volteos, gastoMontajes: r2(gastoMontajes), total: r2(gastoOrdenes + gastoMontajes) },
+      grupo, gasto: { ordenes: ords.length, montajes, volteos, sinCosto, total: r2(gastoMontajes) },
     });
   });
   const avisos = [];
@@ -16097,7 +16145,9 @@ async function calcularLlantas_(desde, hasta) {
   avisos.sort((a, b) => (LLANTAS_PESO_ESTADO_[b.estado] - LLANTAS_PESO_ESTADO_[a.estado]) || a.codigoUnidad.localeCompare(b.codigoUnidad));
   // Tipos (versión anterior, de respaldo para unidades sin modelo).
   const tipos = tiposCfg.map((t) => ({ tipoUnidad: t.tipo_unidad, posiciones: llantasPosiciones_(t.posiciones), medida: t.medida || 'km', topeVoltear: llantasNum_(t.tope_voltear), topeCambio: llantasNum_(t.tope_cambio) }));
-  return { modelos, tipos, unidades, avisos };
+  const montajesLista = Array.from(montajesPorFolio.values()).map((x) => Object.assign(x, { costoUnitario: x.cantidad - x.sinCosto > 0 ? r2(x.total / (x.cantidad - x.sinCosto)) : null }))
+    .sort((a, b) => (b.fecha.localeCompare(a.fecha)) || String(b.folio).localeCompare(String(a.folio)));
+  return { modelos, tipos, unidades, avisos, montajes: montajesLista };
 }
 
 async function getLlantas(code, nombreUsuario, filtros) {
@@ -16106,6 +16156,7 @@ async function getLlantas(code, nombreUsuario, filtros) {
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(f.desde || '') ? f.desde : null;
   const hasta = /^\d{4}-\d{2}-\d{2}$/.test(f.hasta || '') ? f.hasta : null;
   await procesarOrdenesLlantasCerradas_();
+  await asignarFoliosMontajes_();
   const d = await calcularLlantas_(desde, hasta);
   // Catálogo de Refacciones para escoger la llanta de cada modelo.
   const [refs] = await pool.query('SELECT id, descripcion, no_parte FROM refacciones ORDER BY descripcion');
@@ -16114,12 +16165,13 @@ async function getLlantas(code, nombreUsuario, filtros) {
 
 async function getLlantasUnidad(code, nombreUsuario, codigoUnidad) {
   await requierePermisoPanel_(code, nombreUsuario, 'ordenes_llantas', 'visualizar');
+  await asignarFoliosMontajes_();
   const [eventos] = await pool.query('SELECT * FROM llantas_eventos WHERE codigo_unidad = ? ORDER BY fecha DESC, id DESC', [codigoUnidad]);
   const [ordenes] = await pool.query(
     `SELECT r.orden, r.fecha, r.descripcion, r.fecha_salida FROM reportes r WHERE ${SQL_ORDEN_LLANTAS_} AND r.codigo_unidad = ? ORDER BY r.fecha DESC`, [codigoUnidad]);
   const costos = await costoRefaccionesPorOrden_();
   return { success: true,
-    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '', facturaUrl: e.factura_url || '' })),
+    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '', facturaUrl: e.factura_url || '', folio: e.folio || '' })),
     ordenes: ordenes.map((o) => {
       const fact = (costos[o.orden] && costos[o.orden].total) || 0;
       // Sin factura todavía: el gasto de la orden es lo capturado en sus montajes.
@@ -16234,11 +16286,11 @@ async function insertarEventoLlanta_(cod, posicion, tipo, fecha, lectura, extra)
   const x = extra || {};
   const txt = (v, n) => { const s = String(v || '').trim(); return s ? s.slice(0, n) : null; };
   await pool.query(
-    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por, factura_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por, factura_url, folio)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cod, posicion, tipo, fecha, lectura, tipo === 'montaje' ? txt(x.marca, 100) : null, tipo === 'montaje' ? txt(x.medidaLlanta, 50) : null,
       tipo === 'montaje' ? llantasNum_(x.costo) : null, x.orden || null, txt(x.notas, 255), String(x.creadoPor || '').slice(0, 255),
-      tipo === 'montaje' ? txt(x.facturaUrl, 500) : null]);
+      tipo === 'montaje' ? txt(x.facturaUrl, 500) : null, tipo === 'montaje' ? (x.folio || null) : null]);
 }
 
 async function registrarLlantasEvento(code, nombreUsuario, data) {
@@ -16265,10 +16317,12 @@ async function registrarLlantasEvento(code, nombreUsuario, data) {
     const sin = posiciones.filter((p) => conMontaje.indexOf(p) === -1);
     if (sin.length) throw new Error('Primero registra el montaje de: ' + sin.join(', ') + '.');
   }
+  // Dic-2026: cada registro de montaje lleva su folio (todas las posiciones del registro comparten folio).
+  const folio = tipo === 'montaje' ? await siguienteFolio_(pool, 'montaje_llantas', 'ML', 5) : null;
   for (const p of posiciones) {
-    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario, facturaUrl: d.facturaUrl });
+    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario, facturaUrl: d.facturaUrl, folio });
   }
-  return { success: true, registrados: posiciones.length };
+  return { success: true, registrados: posiciones.length, folio };
 }
 
 async function eliminarLlantasEvento(code, nombreUsuario, id) {
@@ -16439,7 +16493,11 @@ async function procesarOrdenesLlantasCerradas_() {
     let medidaLlanta = null;
     const [[ref]] = await pool.query("SELECT r.descripcion FROM reportes_refacciones_necesarias n JOIN refacciones r ON r.id = n.refaccion_id WHERE n.orden = ? AND n.origen = 'llantas' LIMIT 1", [o.orden]);
     if (ref) medidaLlanta = ref.descripcion;
-    for (const p of llantasPosiciones_(o.cambio)) if (!hecho(p, 'montaje')) { await insertarEventoLlanta_(o.codigo_unidad, p, 'montaje', fecha, lec, { medidaLlanta, orden: o.orden, notas: 'Al cerrar la orden', creadoPor: 'Sistema (automático)' }); n++; }
+    let folioMont = null;
+    for (const p of llantasPosiciones_(o.cambio)) if (!hecho(p, 'montaje')) {
+      if (!folioMont) folioMont = await siguienteFolio_(pool, 'montaje_llantas', 'ML', 5);
+      await insertarEventoLlanta_(o.codigo_unidad, p, 'montaje', fecha, lec, { medidaLlanta, orden: o.orden, notas: 'Al cerrar la orden', creadoPor: 'Sistema (automático)', folio: folioMont }); n++;
+    }
     for (const p of llantasPosiciones_(o.volteo)) if (!hecho(p, 'volteo')) { await insertarEventoLlanta_(o.codigo_unidad, p, 'volteo', fecha, lec, { orden: o.orden, notas: 'Al cerrar la orden', creadoPor: 'Sistema (automático)' }); n++; }
     await pool.query('UPDATE llantas_ordenes SET procesada = 1 WHERE orden = ?', [o.orden]);
   }
@@ -16834,7 +16892,7 @@ module.exports = {
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
-  getLlantas, getLlantasUnidad, leerFacturaLlantas, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
+  getLlantas, getLlantasUnidad, leerFacturaLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance,

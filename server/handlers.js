@@ -1944,7 +1944,7 @@ function calcularDisponibilidadPreparacion_(dias, hoy, equipos, actividad, carga
   });
 }
 
-async function getIndicadorDisponibilidadPreparacion(code, nombreUsuario, desdeCodigo, hastaCodigo) {
+async function getIndicadorDisponibilidadPreparacion(code, nombreUsuario, desdeCodigo, hastaCodigo, fechas) {
   await requierePermisoPanel_(code, nombreUsuario, 'indicadores', 'visualizar');
   const [todas] = await pool.query('SELECT id, codigo, fecha_inicio, fecha_fin FROM semanas ORDER BY fecha_inicio');
   const lista = todas.map(semanaDeFila_);
@@ -1957,8 +1957,18 @@ async function getIndicadorDisponibilidadPreparacion(code, nombreUsuario, desdeC
   }
   if (i > j) { const tt = i; i = j; j = tt; }
   if (j - i > 52) return { success: false, error: 'Elige un rango de máximo 1 año.' };
-  const rango = lista.slice(i, j + 1);
-  const d0 = rango[0].inicio, d1 = rango[rango.length - 1].fin;
+  let rango = lista.slice(i, j + 1);
+  let d0 = rango[0].inicio, d1 = rango[rango.length - 1].fin;
+  // Dic-2026 (Carlos): filtro de fechas propio (Del / Al); si viene, manda sobre las semanas.
+  const fd = fechas && /^\d{4}-\d{2}-\d{2}$/.test(String(fechas.desde || '')) ? String(fechas.desde) : null;
+  const fh = fechas && /^\d{4}-\d{2}-\d{2}$/.test(String(fechas.hasta || '')) ? String(fechas.hasta) : null;
+  if (fd || fh) {
+    d0 = fd || d0; d1 = fh || d1;
+    if (d0 > d1) { const tt = d0; d0 = d1; d1 = tt; }
+    if ((new Date(d1) - new Date(d0)) / 86400000 > 366) return { success: false, error: 'Elige un rango de máximo 1 año.' };
+    rango = lista.filter((x) => x.fin >= d0 && x.inicio <= d1);
+    if (!rango.length) rango = [{ codigo: d0 + ' a ' + d1, inicio: d0, fin: d1 }];
+  }
   const dias = []; for (let d = d0; d <= d1; ) { dias.push(d); const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); d = x.toISOString().slice(0, 10); }
   const desde = new Date(d0 + 'T00:00:00Z'); desde.setUTCDate(desde.getUTCDate() - 1);
   const hasta = new Date(d1 + 'T23:59:59Z'); hasta.setUTCDate(hasta.getUTCDate() + 1);
@@ -2004,7 +2014,7 @@ async function getIndicadorDisponibilidadPreparacion(code, nombreUsuario, desdeC
     t.utilizacion = t.laborables ? Math.round(Math.min(t.trabajados, t.laborables) / t.laborables * 1000) / 10 : null;
     return t;
   });
-  return { success: true, dias, hoy, equipos: res, semanas };
+  return { success: true, dias, hoy, equipos: res, semanas, desde: d0, hasta: d1 };
 }
 
 async function getIndicadorPreparacion(code, nombreUsuario, desdeCodigo, hastaCodigo) {

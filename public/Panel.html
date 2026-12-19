@@ -5518,9 +5518,9 @@
           </span>
           <button class="export-btn" id="ll-gasto-aplicar">Aplicar</button>
         </div>
-        <div class="seg-sub" style="margin:2px 0 8px;">Gasto de órdenes = facturas de las órdenes de Llantas y Ponches ya convertidas a gasto + lo cargado del almacén. Montajes sin orden = costo capturado en montajes que no van ligados a una orden.</div>
+        <div class="seg-sub" style="margin:2px 0 8px;">Gasto de órdenes = facturas de las órdenes de Llantas y Ponches ya convertidas a gasto + lo cargado del almacén. Montajes = costo capturado en los montajes sin orden, o cuya orden todavía no tiene factura (cuando la orden ya tiene factura se toma esa, para no contarlo doble).</div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Órdenes</th><th class="ll-num">Gasto órdenes</th><th class="ll-num">Montajes</th><th class="ll-num">Volteos</th><th class="ll-num">Montajes sin orden</th><th class="ll-num">Total</th></tr></thead>
+          <thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Órdenes</th><th class="ll-num">Gasto órdenes</th><th class="ll-num">Montajes</th><th class="ll-num">Volteos</th><th class="ll-num">Costo montajes</th><th class="ll-num">Total</th></tr></thead>
           <tbody id="ll-gasto-tbody"></tbody>
           <tfoot id="ll-gasto-tfoot"></tfoot>
         </table></div>
@@ -5583,6 +5583,10 @@
             <div class="maq-field"><label>Qué se hizo *</label><select id="ll-f-tipo"><option value="montaje">Montaje (llanta nueva)</option><option value="volteo">Volteo / rotación</option></select></div>
             <div class="maq-field"><label>Fecha *</label><input type="date" id="ll-f-fecha"></div>
             <div class="maq-field"><label id="ll-f-lectura-lbl">Lectura (km/horas) *</label><input type="number" id="ll-f-lectura" min="0" step="0.1"></div>
+          </div>
+          <div class="maq-field-row ll-solo-montaje">
+            <div class="maq-field" style="flex:1 1 100%;"><label>Factura de las llantas (PDF, XML o foto) — llena marca, medida, costo y notas</label><input type="file" id="ll-f-factura" accept=".pdf,.xml,application/pdf,text/xml,application/xml,image/*">
+              <div class="seg-sub" id="ll-f-fact-info" style="margin-top:4px;"></div></div>
           </div>
           <div class="maq-field-row ll-solo-montaje">
             <div class="maq-field"><label>Marca</label><input type="text" id="ll-f-marca" maxlength="100"></div>
@@ -31890,9 +31894,59 @@ function abrirLlUnidad_(cod, ordenPre){
   if(LL_DATOS) abrir(); else cargarLlantas_(abrir);
 }
 function alertaLl_(msg){ llStatus_('ll-f-status', msg, true); }
+// Dic-2026 (Carlos): adjuntar la factura al montaje y que llene los datos solos.
+var LL_FACTURA = null;   // { url, factura, idx }
+function llLimpiarFactura_(){
+  LL_FACTURA = null;
+  var f = document.getElementById('ll-f-factura'); if(f) f.value = '';
+  var i = document.getElementById('ll-f-fact-info'); if(i) i.innerHTML = '';
+}
+function llAplicarLlantaFactura_(idx){
+  if(!LL_FACTURA) return;
+  var fac = LL_FACTURA.factura, l = fac.llantas[idx] || fac.llantas[0];
+  LL_FACTURA.idx = idx;
+  document.getElementById('ll-f-tipo').value = 'montaje'; llToggleTipo_();
+  if(l.marca) document.getElementById('ll-f-marca').value = l.marca;
+  if(l.medida) document.getElementById('ll-f-medida').value = l.medida;
+  document.getElementById('ll-f-costo').value = l.costoUnitario ? l.costoUnitario.toFixed(2) : '';
+  var nota = [fac.proveedor ? fac.proveedor.split(/[,]/)[0] : '', (fac.serie || fac.folio) ? 'Fact. ' + [fac.serie, fac.folio].filter(Boolean).join(' ') : '',
+    fac.fecha ? 'del ' + fac.fecha : '', fac.ordenCompra ? 'O.C. ' + fac.ordenCompra : '', fac.remision ? 'Rem. ' + fac.remision : ''].filter(Boolean).join(' · ');
+  document.getElementById('ll-f-notas').value = nota.slice(0, 255);
+  // Marca tantas posiciones como llantas trae la factura, si no hay ninguna marcada
+  var chks = Array.prototype.slice.call(document.querySelectorAll('#ll-m-pos .ll-m-chk'));
+  var marcadas = chks.filter(function(c){ return c.checked; }).length;
+  var aviso = '';
+  if(!marcadas && l.cantidad) aviso = ' Marca arriba las ' + l.cantidad + ' posiciones donde se montaron.';
+  else if(marcadas && l.cantidad && marcadas !== l.cantidad) aviso = ' Ojo: la factura trae ' + l.cantidad + ' y tienes ' + marcadas + ' posiciones marcadas.';
+  var sel = fac.llantas.length > 1 ? ' <select id="ll-f-fact-sel" style="width:auto;display:inline-block;margin-left:6px;">' + fac.llantas.map(function(x, i){ return '<option value="' + i + '"' + (i === idx ? ' selected' : '') + '>' + escapeHtml(x.cantidad + ' × ' + (x.medida || x.descripcion).slice(0, 60)) + '</option>'; }).join('') + '</select>' : '';
+  document.getElementById('ll-f-fact-info').innerHTML = '✔ Leída' + (fac.origen === 'ia' ? ' (con IA, revisa los datos)' : ' (XML)') + ': <b>' + escapeHtml(l.cantidad + ' × ' + l.descripcion) + '</b> · $'
+    + Number(l.costoUnitario || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' c/u con IVA'
+    + (fac.total !== null && fac.total !== undefined ? ' · total factura $' + Number(fac.total).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '')
+    + sel + ' <a href="' + escapeHtml(LL_FACTURA.url) + '" target="_blank" rel="noopener">ver archivo</a>' + (aviso ? '<br><span style="color:#b45309;">' + escapeHtml(aviso) + '</span>' : '');
+  var s2 = document.getElementById('ll-f-fact-sel'); if(s2) s2.addEventListener('change', function(){ llAplicarLlantaFactura_(Number(this.value)); });
+}
+document.getElementById('ll-f-factura').addEventListener('change', function(){
+  var file = this.files && this.files[0]; if(!file) return;
+  var info = document.getElementById('ll-f-fact-info');
+  if(file.size > 15 * 1024 * 1024){ info.textContent = 'El archivo es demasiado grande (máximo 15 MB).'; return; }
+  info.textContent = 'Leyendo la factura…' + (/xml$/i.test(file.name) ? '' : ' (PDF/foto: la lee la IA, tarda unos segundos)');
+  var reader = new FileReader();
+  reader.onload = function(){
+    google.script.run
+      .withSuccessHandler(function(r){
+        if(!r || !r.success){ info.textContent = (r && r.error) || 'No se pudo leer la factura.'; LL_FACTURA = null; return; }
+        LL_FACTURA = { url: r.archivoUrl, factura: r.factura, idx: 0 };
+        llAplicarLlantaFactura_(0);
+      })
+      .withFailureHandler(function(e){ info.textContent = (e && e.message) || 'No se pudo leer la factura.'; LL_FACTURA = null; })
+      .leerFacturaLlantas(ACCESS_CODE, PANEL_USUARIO, { archivo: reader.result, nombre: file.name });
+  };
+  reader.readAsDataURL(file);
+});
 function renderLlModal_(ordenPre){
   var u = LL_UNIDAD, m = llMed_(u);
   LL_UNIDAD_DET = null;
+  llLimpiarFactura_();
   document.getElementById('ll-m-titulo').textContent = '🛞 ' + u.codigoUnidad + ' ' + (u.unidad || '');
   document.getElementById('ll-m-sub').textContent = (u.modelo || u.tipoUnidad || 'Sin modelo') + (u.origenConfig === 'unidad' ? ' (ajuste de la unidad)' : u.origenConfig === 'tipo' ? ' (config. por tipo)' : '') + ' · Lectura actual: ' + (u.lecturaActual === null ? 'sin lectura' : llNum_(u.lecturaActual) + ' ' + m + (u.lecturaFecha ? ' (' + u.lecturaFecha + ')' : ''))
     + ' · Voltear cada ' + (u.topeVoltear ? llNum_(u.topeVoltear, 0) + ' ' + m : '—') + ' · Cambiar a ' + (u.topeCambio ? llNum_(u.topeCambio, 0) + ' ' + m : '—');
@@ -31945,7 +31999,7 @@ function renderLlModalDet_(ordenPre){
   }).join('') : '<tr><td colspan="4" class="seg-sub">Sin órdenes de llantas.</td></tr>';
   document.getElementById('ll-m-hist').innerHTML = d.eventos.length ? d.eventos.map(function(e){
     return '<tr><td>' + escapeHtml(e.fecha) + '</td><td>' + escapeHtml(e.posicion) + '</td><td>' + (e.tipo === 'montaje' ? 'Montaje' : 'Volteo') + '</td><td class="ll-num">' + llNum_(e.lectura) + ' ' + m + '</td>'
-      + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
+      + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + (e.facturaUrl ? ' <a href="' + escapeHtml(e.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '') + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
       + '<td>' + (puede ? '<button type="button" class="seg-quitar ll-h-borrar" data-id="' + e.id + '" title="Borrar registro">✕</button>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="10" class="seg-sub">Sin registros.</td></tr>';
 }
@@ -31965,7 +32019,8 @@ document.getElementById('ll-f-guardar').addEventListener('click', function(){
   if(!pos.length){ llStatus_('ll-f-status', 'Marca las posiciones (casilla a la izquierda).', true); return; }
   var datos = { codigoUnidad: LL_UNIDAD.codigoUnidad, posiciones: pos, tipo: document.getElementById('ll-f-tipo').value, fecha: document.getElementById('ll-f-fecha').value,
     lectura: document.getElementById('ll-f-lectura').value, marca: document.getElementById('ll-f-marca').value, medidaLlanta: document.getElementById('ll-f-medida').value,
-    costo: document.getElementById('ll-f-costo').value, orden: document.getElementById('ll-f-orden').value, notas: document.getElementById('ll-f-notas').value };
+    costo: document.getElementById('ll-f-costo').value, orden: document.getElementById('ll-f-orden').value, notas: document.getElementById('ll-f-notas').value,
+    facturaUrl: LL_FACTURA ? LL_FACTURA.url : '' };
   var b = this; b.disabled = true; llStatus_('ll-f-status', 'Guardando...');
   google.script.run
     .withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ llStatus_('ll-f-status', (r && r.error) || 'No se pudo guardar.', true); return; } llRecargarModal_(); })

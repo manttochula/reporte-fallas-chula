@@ -249,6 +249,20 @@ async function preguntarleAClaudeSobreImagenes_(dataUrls, promptTexto) {
 }
 
 /**
+ * Dic-2026: envía un PDF (o una foto) de documento más instrucciones. Se usa para leer la factura
+ * de llantas al registrar un montaje (leerFacturaLlantas en handlers.js).
+ */
+async function preguntarleAClaudeSobreDocumento_(dataUrl, promptTexto) {
+  const m = (dataUrl || '').match(/^data:([\w/+.-]+);base64,(.+)$/);
+  if (!m) throw new Error('El archivo no se pudo procesar (formato no reconocido).');
+  const bloque = m[1] === 'application/pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m[2] } }
+    : /^image\//.test(m[1]) ? { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } } : null;
+  if (!bloque) throw new Error('Sube la factura en PDF, XML o foto.');
+  return _llamarClaude([bloque, { type: 'text', text: promptTexto }], 'la lectura automática de facturas en PDF.');
+}
+
+/**
  * Envía solo texto (sin imagen) a Claude y regresa el texto de la
  * respuesta. Se usa para interpretar texto escrito o dictado (por ejemplo,
  * "necesito una banda de ventilador y dos filtros de aceite") y convertirlo
@@ -287,6 +301,7 @@ function extraerJson_(texto) {
 }
 
 module.exports = {
+  preguntarleAClaudeSobreDocumento_,
   preguntarleAClaudeSobreImagen_,
   preguntarleAClaudeSobreImagenes_,
   preguntarleAClaudeTexto_,

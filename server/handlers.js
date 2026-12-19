@@ -13,7 +13,9 @@ const avisos = require('./avisos');
 const exportarOc = require('./exportarOcContpaqi');
 const ocProv = require('./ordenCompraProveedor');
 const facComb = require('./facturasCombustible.js');
+const llFact = require('./llantasFactura.js');
 const {
+  preguntarleAClaudeSobreDocumento_,
   preguntarleAClaudeSobreImagen_,
   preguntarleAClaudeSobreImagenes_,
   preguntarleAClaudeTexto_,
@@ -16071,7 +16073,9 @@ async function calcularLlantas_(desde, hasta) {
     let gastoMontajes = 0, montajes = 0, volteos = 0;
     evs.forEach((e) => {
       if (!enRango(e.fecha)) return;
-      if (e.tipo === 'montaje') { montajes++; if (!e.orden && e.costo !== null) gastoMontajes += Number(e.costo) || 0; } else volteos++;
+      // Dic-2026: el costo del montaje cuenta si no va ligado a una orden, o si su orden todavía no tiene
+      // factura/almacén (gasto $0). Si la orden ya tiene gasto, se usa ese para no contarlo doble.
+      if (e.tipo === 'montaje') { montajes++; if (e.costo !== null && (!e.orden || !((costos[e.orden] && costos[e.orden].total) > 0))) gastoMontajes += Number(e.costo) || 0; } else volteos++;
     });
     const ab = abiertaPorUnidad[m.codigo_unidad] || null;
     unidades.push({
@@ -16115,8 +16119,42 @@ async function getLlantasUnidad(code, nombreUsuario, codigoUnidad) {
     `SELECT r.orden, r.fecha, r.descripcion, r.fecha_salida FROM reportes r WHERE ${SQL_ORDEN_LLANTAS_} AND r.codigo_unidad = ? ORDER BY r.fecha DESC`, [codigoUnidad]);
   const costos = await costoRefaccionesPorOrden_();
   return { success: true,
-    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '' })),
-    ordenes: ordenes.map((o) => ({ orden: o.orden, fecha: llantasFecha_(o.fecha), descripcion: o.descripcion || '', terminada: !!o.fecha_salida, costo: (costos[o.orden] && costos[o.orden].total) || 0, costoDetalle: (costos[o.orden] && costos[o.orden].detalle) || '' })) };
+    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '', facturaUrl: e.factura_url || '' })),
+    ordenes: ordenes.map((o) => {
+      const fact = (costos[o.orden] && costos[o.orden].total) || 0;
+      // Sin factura todavía: el gasto de la orden es lo capturado en sus montajes.
+      const mont = eventos.filter((e) => e.tipo === 'montaje' && e.orden === o.orden && e.costo !== null).reduce((a, e) => a + (Number(e.costo) || 0), 0);
+      return { orden: o.orden, fecha: llantasFecha_(o.fecha), descripcion: o.descripcion || '', terminada: !!o.fecha_salida,
+        costo: fact > 0 ? fact : Math.round(mont * 100) / 100,
+        costoDetalle: fact > 0 ? ((costos[o.orden] && costos[o.orden].detalle) || '') : (mont ? 'Costo capturado en los montajes (la orden aún no tiene factura)' : '') };
+    }) };
+}
+
+// Dic-2026 (Carlos): leer la factura (XML, PDF o foto) al registrar un montaje: medida, marca, costo por llanta
+// (con descuento e IVA), proveedor, serie/folio, O.C. El archivo se guarda para ligarlo al montaje.
+async function leerFacturaLlantas(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'ordenes_llantas', 'capturar');
+  const d = data || {};
+  const buf = bufferDeDataUrl_(d.archivo);
+  if (!buf || !buf.length) return { success: false, error: 'Adjunta la factura (PDF, XML o foto).' };
+  if (buf.length > MAX_FACTURA_BYTES_) return { success: false, error: 'El archivo es demasiado grande (máximo 15 MB).' };
+  const tipo = (/^data:([^;]+);/.exec(d.archivo) || [])[1] || '';
+  const inicio = buf.slice(0, 2048).toString('utf8');
+  let fac;
+  if (/xml/i.test(tipo) || /\.xml$/i.test(d.nombre || '') || /<(?:[\w-]+:)?Comprobante\b/i.test(inicio)) {
+    fac = llFact.leerXmlFacturaLlantas(buf.toString('utf8'));
+    if (!fac) return { success: false, error: 'El XML no es un CFDI (factura electrónica).' };
+  } else {
+    const esPdf = buf.slice(0, 1024).toString('latin1').indexOf('%PDF') >= 0;
+    if (!esPdf && !/^image\//.test(tipo)) return { success: false, error: 'Sube la factura en PDF, XML o foto.' };
+    const dataUrl = esPdf ? 'data:application/pdf;base64,' + buf.toString('base64') : d.archivo;
+    const resp = await preguntarleAClaudeSobreDocumento_(dataUrl, llFact.PROMPT_FACTURA_LLANTAS);
+    fac = llFact.normalizarFacturaIa(extraerJson_(resp));
+  }
+  if (!fac.llantas.length) return { success: false, error: 'No encontré llantas en la factura.' };
+  const ext = /xml/i.test(tipo) || /\.xml$/i.test(d.nombre || '') ? 'application/xml' : (/^image\//.test(tipo) ? tipo : 'application/pdf');
+  const archivoUrl = await guardarArchivo_('data:' + ext + ';base64,' + buf.toString('base64'));
+  return { success: true, factura: fac, archivoUrl };
 }
 
 function llantasValidarTopes_(d) {
@@ -16196,10 +16234,11 @@ async function insertarEventoLlanta_(cod, posicion, tipo, fecha, lectura, extra)
   const x = extra || {};
   const txt = (v, n) => { const s = String(v || '').trim(); return s ? s.slice(0, n) : null; };
   await pool.query(
-    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por, factura_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cod, posicion, tipo, fecha, lectura, tipo === 'montaje' ? txt(x.marca, 100) : null, tipo === 'montaje' ? txt(x.medidaLlanta, 50) : null,
-      tipo === 'montaje' ? llantasNum_(x.costo) : null, x.orden || null, txt(x.notas, 255), String(x.creadoPor || '').slice(0, 255)]);
+      tipo === 'montaje' ? llantasNum_(x.costo) : null, x.orden || null, txt(x.notas, 255), String(x.creadoPor || '').slice(0, 255),
+      tipo === 'montaje' ? txt(x.facturaUrl, 500) : null]);
 }
 
 async function registrarLlantasEvento(code, nombreUsuario, data) {
@@ -16227,7 +16266,7 @@ async function registrarLlantasEvento(code, nombreUsuario, data) {
     if (sin.length) throw new Error('Primero registra el montaje de: ' + sin.join(', ') + '.');
   }
   for (const p of posiciones) {
-    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario });
+    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario, facturaUrl: d.facturaUrl });
   }
   return { success: true, registrados: posiciones.length };
 }
@@ -16795,7 +16834,7 @@ module.exports = {
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
-  getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
+  getLlantas, getLlantasUnidad, leerFacturaLlantas, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance,

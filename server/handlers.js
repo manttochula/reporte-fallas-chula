@@ -51,7 +51,7 @@ const TALLER_ACCESS_CODE = process.env.TALLER_ACCESS_CODE || 'Operacion';
 // Carlos le dé este permiso.
 // 'costo_refacciones' (nov-2026) no es pestaña: es el permiso para ver la columna
 // "Costo refacciones" en Órdenes (lo ya registrado como gasto en Comercial).
-const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores', 'inocuidad'];
+const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores', 'inocuidad', 'mecanicos'];
 
 // Verifica primero la clave compartida del Panel (igual que antes, como
 // primera barrera), y luego el permiso específico de ESE usuario para la(s)
@@ -2704,6 +2704,86 @@ async function guardarOperadorApp(code, nombreUsuario, data) {
   await registrarAuditoria_('usuarios', nombre, id ? 'editar_operador' : 'crear_operador', nombreUsuario,
     (listaHuertas.join(', ') || 'sin huerta') + ' · app: ' + visibles.concat(ejecutivo ? ['ejecutivo'] : []).join(', ') + ' · tractores: ' + (tractores.join(', ') || 'todos') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
   return { success: true, id: nuevoId };
+}
+
+// ---- Mecánicos de taller (dic-2026) ----
+// Carlos: "un apartado como el de operadores pero enfocado a los mecánicos de taller". Mecánico = usuario
+// SIN Panel que entra al Taller (módulo Taller, o Soldadura = solo órdenes de soldadura). Puede además
+// Reportar fallas. "Huertas que atiende" = usuarios.huertas_ordenes (vacío = todas), igual que en Usuarios.
+// Permiso: 'mecanicos' u 'operadores'.
+const PERMISO_MECANICOS_ = ['mecanicos', 'operadores'];
+const esMecanicoFila_ = (u) => !u.panel_permisos && !!u.nombre && (tieneAccesoModulo_(u.modulos, 'taller'))
+  && String(u.modulos || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).every((x) => ['taller', 'soldadura', 'reportar'].includes(x));
+async function getMecanicosTaller(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_MECANICOS_, 'visualizar');
+  const [us] = await pool.query('SELECT id, nombre, nombre_completo, modulos, panel_permisos, huertas_ordenes, app_inactivo, password_hash, password_cifrada FROM usuarios ORDER BY nombre');
+  const [huertas] = await pool.query('SELECT nombre FROM huertas ORDER BY nombre');
+  const [abiertos] = await pool.query(
+    `SELECT t.mecanico, t.orden, t.inicio, r.unidad, r.huerta, r.descripcion FROM ordenes_tiempos t LEFT JOIN reportes r ON r.orden = t.orden WHERE t.fin IS NULL ORDER BY t.inicio`);
+  const [mes] = await pool.query(
+    `SELECT LOWER(TRIM(mecanico)) AS m, COUNT(DISTINCT orden) AS ordenes,
+            SUM(TIMESTAMPDIFF(SECOND, inicio, COALESCE(fin, NOW()))) / 3600 AS horas, MAX(COALESCE(fin, inicio)) AS ultimo
+       FROM ordenes_tiempos WHERE inicio >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY LOWER(TRIM(mecanico))`);
+  const [term] = await pool.query(
+    `SELECT LOWER(TRIM(terminada_por)) AS m, COUNT(*) AS n FROM reportes WHERE terminada_en >= DATE_SUB(NOW(), INTERVAL 30 DAY) AND terminada_por IS NOT NULL GROUP BY LOWER(TRIM(terminada_por))`).catch(() => [[]]);
+  const k = (x) => String(x || '').trim().toLowerCase();
+  const mecanicos = us.filter(esMecanicoFila_).map((u) => {
+    const mods = String(u.modulos || '').split(',').map((x) => x.trim().toLowerCase());
+    let hs = []; try { hs = u.huertas_ordenes ? JSON.parse(u.huertas_ordenes) : []; } catch (e) { hs = []; }
+    const est = mes.find((x) => x.m === k(u.nombre)) || {};
+    return { id: u.id, nombre: u.nombre, nombreCompleto: u.nombre_completo || '', tipo: mods.includes('taller') ? 'taller' : 'soldador', reportar: mods.includes('reportar'),
+      huertas: Array.isArray(hs) ? hs : [], activo: !Number(u.app_inactivo), tieneClave: !!u.password_hash, claveVisible: !!u.password_cifrada,
+      enProceso: abiertos.filter((a) => k(a.mecanico) === k(u.nombre)).map((a) => ({ orden: a.orden, unidad: a.unidad || '', huerta: a.huerta || '', descripcion: String(a.descripcion || '').slice(0, 120), desde: isoOrNull(a.inicio) })),
+      ordenes30: Number(est.ordenes) || 0, horas30: Math.round((Number(est.horas) || 0) * 10) / 10, terminadas30: Number((term.find((x) => x.m === k(u.nombre)) || {}).n) || 0,
+      ultimo: est.ultimo ? isoOrNull(est.ultimo) : null };
+  });
+  return { success: true, mecanicos, huertas: huertas.map((h) => h.nombre), otrosUsuarios: us.filter((u) => u.nombre && !esMecanicoFila_(u)).map((u) => u.nombre) };
+}
+// data: { id, nombre, nombreCompleto, password, tipo: 'taller'|'soldador', reportar, huertas: [], activo }
+async function guardarMecanicoTaller(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_MECANICOS_, 'capturar');
+  const d = data || {};
+  const nombre = String(d.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (nombre.length < 2) return { success: false, error: 'Escribe el nombre con el que va a entrar (ej. PEDRO MECANICO).' };
+  const id = Number(d.id) || 0;
+  const pass = String(d.password || '');
+  if (pass && pass.length < 4) return { success: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
+  const [mismo] = await pool.query('SELECT id FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [nombre]);
+  if (mismo.length && mismo[0].id !== id) return { success: false, error: 'Ya hay un usuario con ese nombre.' };
+  if (id) {
+    const [a] = await pool.query('SELECT id, nombre, modulos, panel_permisos FROM usuarios WHERE id = ?', [id]);
+    if (!a.length) return { success: false, error: 'Ese mecánico ya no existe.' };
+    if (!esMecanicoFila_(a[0])) return { success: false, error: 'Ese usuario también entra al Panel u otros módulos: edítalo en Usuarios.' };
+  } else if (!pass) return { success: false, error: 'Asigna una contraseña al mecánico nuevo.' };
+  const modulos = [d.tipo === 'soldador' ? 'Soldadura' : 'Taller'].concat(d.reportar ? ['Reportar'] : []).join(',');
+  const [hs] = await pool.query('SELECT nombre FROM huertas');
+  const validas = new Set(hs.map((h) => String(h.nombre).trim().toUpperCase()));
+  const huertas = Array.from(new Set((Array.isArray(d.huertas) ? d.huertas : []).map((h) => String(h || '').trim()).filter((h) => validas.has(h.toUpperCase()))));
+  const huertasStr = huertas.length ? JSON.stringify(huertas) : null;
+  const inactivo = d.activo === false ? 1 : 0;
+  const completo = String(d.nombreCompleto || '').trim().slice(0, 255) || null;
+  let nuevoId = id;
+  if (id) {
+    await pool.query('UPDATE usuarios SET nombre = ?, nombre_completo = ?, modulos = ?, huertas_ordenes = ?, huerta = COALESCE(?, huerta), app_inactivo = ?' + (pass ? ', password_hash = ?, password_cifrada = ?' : '') + ' WHERE id = ?',
+      [nombre, completo, modulos, huertasStr, huertas[0] || null, inactivo].concat(pass ? [await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass)] : [], [id]));
+  } else {
+    const [r] = await pool.query('INSERT INTO usuarios (nombre, nombre_completo, huerta, password_hash, password_cifrada, modulos, huertas_ordenes, app_inactivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [nombre, completo, huertas[0] || '', await bcrypt.hash(pass, 10), await cifrarClaveOperador_(pass), modulos, huertasStr, inactivo]);
+    nuevoId = r.insertId;
+  }
+  await registrarAuditoria_('usuarios', nombre, id ? 'editar_mecanico' : 'crear_mecanico', nombreUsuario,
+    modulos + ' · huertas: ' + (huertas.join(', ') || 'todas') + (inactivo ? ' · DESACTIVADO' : '') + (pass ? ' · contraseña nueva' : ''));
+  return { success: true, id: nuevoId };
+}
+async function verPasswordMecanicoTaller(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_MECANICOS_, 'capturar');
+  const [[u]] = await pool.query('SELECT nombre, modulos, panel_permisos, password_cifrada FROM usuarios WHERE id = ?', [Number(id) || 0]);
+  if (!u) return { success: false, error: 'Ese mecánico ya no existe.' };
+  if (!esMecanicoFila_(u)) return { success: false, error: 'Solo se puede ver la contraseña de mecánicos de taller.' };
+  const clave = u.password_cifrada ? await descifrarClaveOperador_(u.password_cifrada) : null;
+  if (!clave) return { success: false, error: 'No está disponible: se puso antes de que se guardara para verla. Ponle una contraseña nueva (Editar → Contraseña nueva).' };
+  await registrarAuditoria_('usuarios', u.nombre, 'ver_contrasena', nombreUsuario, 'Vio la contraseña del mecánico');
+  return { success: true, password: clave };
 }
 
 // ---- Órdenes eliminadas (nov-2026) ----
@@ -16186,6 +16266,9 @@ async function getLlantasUnidad(code, nombreUsuario, codigoUnidad) {
 // (con descuento e IVA), proveedor, serie/folio, O.C. El archivo se guarda para ligarlo al montaje.
 async function leerFacturaLlantas(code, nombreUsuario, data) {
   await requierePermisoPanel_(code, nombreUsuario, 'ordenes_llantas', 'capturar');
+  return leerFacturaLlantas_(data);
+}
+async function leerFacturaLlantas_(data) {
   const d = data || {};
   const buf = bufferDeDataUrl_(d.archivo);
   if (!buf || !buf.length) return { success: false, error: 'Adjunta la factura (PDF, XML o foto).' };
@@ -16207,6 +16290,40 @@ async function leerFacturaLlantas(code, nombreUsuario, data) {
   const ext = /xml/i.test(tipo) || /\.xml$/i.test(d.nombre || '') ? 'application/xml' : (/^image\//.test(tipo) ? tipo : 'application/pdf');
   const archivoUrl = await guardarArchivo_('data:' + ext + ';base64,' + buf.toString('base64'));
   return { success: true, factura: fac, archivoUrl };
+}
+
+// Dic-2026 (Carlos): adjuntar la factura a un montaje ya registrado (por folio). Liga el archivo a todas
+// sus posiciones, pone el costo por llanta de la factura y llena marca/medida/notas si estaban vacías.
+async function adjuntarFacturaMontajeLlantas(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'ordenes_llantas', 'capturar');
+  const d = data || {};
+  const folio = String(d.folio || '').trim();
+  const [evs] = folio ? await pool.query("SELECT * FROM llantas_eventos WHERE folio = ? AND tipo = 'montaje' ORDER BY posicion", [folio]) : [[]];
+  if (!evs.length) return { success: false, error: 'No encontré el montaje ' + (folio || '') + '.' };
+  const r = await leerFacturaLlantas_(d);
+  if (!r.success) return r;
+  const fac = r.factura, n = evs.length;
+  const norm = (x) => String(x || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const medAct = norm(evs[0].medida_llanta);
+  let l = (medAct && fac.llantas.find((x) => x.medida && (norm(x.medida).indexOf(medAct) >= 0 || medAct.indexOf(norm(x.medida)) >= 0)))
+    || fac.llantas.find((x) => x.cantidad === n) || fac.llantas[0];
+  if (Number.isInteger(d.indice) && fac.llantas[d.indice]) l = fac.llantas[d.indice];
+  const avisos = [];
+  if (medAct && l.medida && norm(l.medida).indexOf(medAct) < 0 && medAct.indexOf(norm(l.medida)) < 0) avisos.push('La medida de la factura (' + l.medida + ') no coincide con la del montaje (' + evs[0].medida_llanta + ').');
+  if (l.cantidad && l.cantidad !== n) avisos.push('La factura trae ' + l.cantidad + ' llanta(s) y el montaje ' + folio + ' tiene ' + n + ' posición(es).');
+  const antes = llantasNum_(evs[0].costo);
+  if (antes !== null && l.costoUnitario && Math.abs(antes - l.costoUnitario) > 0.5) avisos.push('Costo por llanta cambió de $' + antes.toFixed(2) + ' a $' + l.costoUnitario.toFixed(2) + ' (el de la factura).');
+  const nota = [fac.proveedor ? fac.proveedor.split(',')[0] : '', (fac.serie || fac.folio) ? 'Fact. ' + [fac.serie, fac.folio].filter(Boolean).join(' ') : '',
+    fac.fecha ? 'del ' + fac.fecha : '', fac.ordenCompra ? 'O.C. ' + fac.ordenCompra : ''].filter(Boolean).join(' · ').slice(0, 255);
+  await pool.query(
+    `UPDATE llantas_eventos SET factura_url = ?, costo = COALESCE(?, costo),
+        marca = CASE WHEN marca IS NULL OR marca = '' THEN ? ELSE marca END,
+        medida_llanta = CASE WHEN medida_llanta IS NULL OR medida_llanta = '' THEN ? ELSE medida_llanta END,
+        notas = CASE WHEN notas IS NULL OR notas = '' OR notas = 'Al cerrar la orden' THEN ? ELSE notas END
+      WHERE folio = ? AND tipo = 'montaje'`,
+    [r.archivoUrl, l.costoUnitario || null, (l.marca || '').slice(0, 100) || null, (l.medida || '').slice(0, 50) || null, nota || null, folio]);
+  await registrarAuditoria_('llantas_eventos', folio, 'factura', nombreUsuario, [fac.serie, fac.folio].filter(Boolean).join(' ') + ' $' + (l.costoUnitario || 0).toFixed(2) + ' c/u');
+  return { success: true, folio, actualizados: n, llanta: l, factura: fac, archivoUrl: r.archivoUrl, avisos };
 }
 
 function llantasValidarTopes_(d) {
@@ -16636,6 +16753,7 @@ async function getPanelInicio(code, nombreUsuario) {
 }
 
 module.exports = {
+  getMecanicosTaller, guardarMecanicoTaller, verPasswordMecanicoTaller,
   gastosPorConvertir_,
   agenteGastosResultado,
   actualizarCodigoPiezaManual,
@@ -16892,7 +17010,7 @@ module.exports = {
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
-  getLlantas, getLlantasUnidad, leerFacturaLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
+  getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
   getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance,

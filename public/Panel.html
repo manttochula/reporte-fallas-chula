@@ -1806,6 +1806,7 @@
       <div class="panel-tab" id="ptab-inocuidad"><span class="ic">🧼</span><span class="t">Inocuidad</span></div>
       <div class="panel-tab" id="ptab-indicadores"><span class="ic">📈</span><span class="t">Indicadores</span></div>
       <div class="panel-tab" id="ptab-operadores"><span class="ic">👷</span><span class="t">Operadores</span></div>
+      <div class="panel-tab" id="ptab-mecanicos"><span class="ic">🔧</span><span class="t">Mecánicos</span></div>
       <div class="panel-tab" id="ptab-usuarios"><span class="ic">👤</span><span class="t">Usuarios</span></div>
     </div>
 
@@ -5529,6 +5530,7 @@
         </div>
         <div class="seg-sub" style="margin:2px 0 8px;">Gasto = lo invertido en llantas montadas, por <b>fecha de montaje</b>. Costo de cada llanta: el capturado en el montaje (o leído de su factura); si no se capturó y el montaje va ligado a una orden con factura, la factura de esa orden repartida entre sus llantas. Cada montaje tiene su folio (ML-…). Toca un renglón para abrir la unidad.</div>
         <div id="ll-gasto-grupos"></div>
+        <input type="file" id="ll-adj-file" accept=".pdf,.xml,application/pdf,text/xml,application/xml,image/*" style="display:none;">
       </div>
       <div id="ll-sub-topes" style="display:none;">
         <div class="seg-sub" style="margin:2px 0 8px;">Como en Preventivos: a cada <b>modelo</b> le das sus posiciones de llanta (ej. <b>DI, DD, TI, TD</b>), si se mide en km u horas, cada cuánto se voltean, a cuánto se cambian (desde que se montaron) y <b>qué llanta lleva</b> (del catálogo de Refacciones). Todas sus unidades salen solas en Montaje y, al llegar al tope, se genera sola una orden de Llantas con las llantas como piezas para pedir la cotización. Al cerrar esa orden se registra el montaje o volteo.</div>
@@ -5920,6 +5922,49 @@
       <div class="table-wrap"><table><thead><tr><th>Operador</th><th>Huerta(s)</th><th>En la app</th><th>Equipos</th><th>Estado</th><th></th></tr></thead><tbody id="op-tbody"></tbody></table></div>
     </div>
 
+    <div id="pview-mecanicos" style="display:none;">
+      <div class="mnt-subtext" style="margin-bottom:8px;">Mecánicos que entran al <b>Taller</b> (en la app del celular o en la web) a iniciar, pausar y finalizar reparaciones, pedir refacciones y subir fotos. <b>Soldador</b> = solo ve las órdenes de soldadura. "Huertas que atiende" limita las órdenes que ve (vacío = todas). Los que también entran al Panel se editan en Usuarios.</div>
+      <div class="toolbar">
+        <input type="text" id="mec-buscar" placeholder="Buscar mecánico, huerta u orden...">
+        <select id="mec-f-tipo"><option value="">Todos</option><option value="taller">Taller</option><option value="soldador">Soldadores</option></select>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;"><input type="checkbox" id="mec-ver-inactivos"> Ver desactivados</label>
+        <button class="export-btn" id="mec-nuevo">+ Nuevo mecánico</button>
+        <button class="export-btn" id="mec-actualizar">Actualizar</button>
+      </div>
+      <div class="seg-status" id="mec-status"></div>
+      <div class="seg-tarjetas" id="mec-tarjetas"></div>
+      <div class="table-wrap"><table id="mec-tabla"><thead><tr><th>Mecánico</th><th>Qué hace</th><th>Huertas que atiende</th><th>Trabajando ahora</th><th class="ll-num">Órdenes (30 días)</th><th class="ll-num">Horas (30 días)</th><th class="ll-num">Terminadas (30 días)</th><th>Estado</th><th></th></tr></thead><tbody id="mec-tbody"></tbody></table></div>
+    </div>
+
+    <div class="maq-modal-overlay" id="mec-overlay">
+      <div class="maq-modal" style="max-width:600px;">
+        <button class="maq-modal-close" id="mec-cerrar">&times;</button>
+        <h3 id="mec-titulo">Nuevo mecánico</h3>
+        <input type="hidden" id="mec-id">
+        <div class="maq-field-row">
+          <div class="maq-field"><label>Nombre para entrar *</label><input type="text" id="mec-nombre" placeholder="Ej. PEDRO RAMIREZ" autocomplete="off"></div>
+          <div class="maq-field"><label>Nombre completo</label><input type="text" id="mec-nombre-completo" placeholder="Ej. Pedro Ramírez Soto" autocomplete="off"></div>
+        </div>
+        <div class="maq-field"><label id="mec-pass-label">Contraseña *</label>
+          <span style="display:flex;gap:6px;"><input type="password" id="mec-pass" placeholder="Mínimo 4 caracteres" autocomplete="new-password" style="flex:1;"><button type="button" class="export-btn" id="mec-pass-ojo" title="Mostrar / ocultar">👁</button></span>
+          <div id="mec-pass-actual" style="font-size:12px;margin-top:4px;display:none;"><span>Contraseña actual: <b id="mec-pass-actual-txt">••••</b></span> <button type="button" class="export-btn" id="mec-pass-ver" style="padding:2px 8px;font-size:11px;">Ver</button></div>
+        </div>
+        <div class="maq-field"><label>Qué hace *</label>
+          <div style="display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;"><input type="radio" name="mec-tipo" value="taller" checked style="width:auto;"> Mecánico de taller (todas las órdenes)</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;"><input type="radio" name="mec-tipo" value="soldador" style="width:auto;"> Soldador (solo órdenes de soldadura)</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="mec-reportar" style="width:auto;"> También puede reportar fallas</label>
+          </div>
+        </div>
+        <div class="maq-field"><label>Huertas que atiende <span style="font-weight:400;color:#888;">(vacío = todas)</span></label>
+          <div id="mec-huertas" style="max-height:170px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:4px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-top:6px;"><input type="checkbox" id="mec-activo" checked style="width:auto;"> Activo (puede entrar al Taller)</label>
+        <div class="maq-modal-actions"><button class="maq-save-btn" id="mec-guardar">Guardar</button></div>
+        <div class="maq-modal-status" id="mec-form-status"></div>
+      </div>
+    </div>
+
     <div class="maq-modal-overlay" id="op-overlay">
       <div class="maq-modal" style="max-width:640px;">
         <button class="maq-modal-close" id="op-cerrar">&times;</button>
@@ -5998,6 +6043,7 @@
             <div class="usr-permiso-row"><label>Inocuidad</label><select id="usr-perm-inocuidad" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Avance Huerta</label><select id="usr-perm-avance_huerta" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (subir mapa / calibrar)</option></select></div>
             <div class="usr-permiso-row"><label>Indicadores</label><select id="usr-perm-indicadores" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (catálogo de semanas)</option></select></div>
+            <div class="usr-permiso-row"><label title="Alta de mecánicos del Taller (app y web)">Mecánicos (taller)</label><select id="usr-perm-mecanicos" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label title="Alta de operadores de la app (reportar fallas y avance de huerta)">Operadores (app)</label><select id="usr-perm-operadores" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Usuarios</label><select id="usr-perm-usuarios" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label title="Columna en Órdenes con el costo de las refacciones ya registradas como gasto en Comercial">Costo de refacciones (columna en Órdenes)</label><select id="usr-perm-costo_refacciones" class="usr-perm-select"><option value="">No lo ve</option><option value="visualizar">Lo ve</option></select></div>
@@ -6407,7 +6453,7 @@ let PANEL_HUERTAS_ORDENES = [];
 // — default true para no ocultarle nada a nadie que no se haya configurado
 // explícitamente desde Usuarios. ---
 let PANEL_VE_LETRERO_ORD_PEND = true;
-const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'inocuidad', 'indicadores', 'operadores', 'usuarios', 'costo_refacciones'];
+const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'inocuidad', 'indicadores', 'operadores', 'mecanicos', 'usuarios', 'costo_refacciones'];
 
 // --- Cuadros de la pestaña Diesel (Combustible Agrícola) que cada persona
 // ve: Diesel por huerta/departamento, restante, entregado, la tabla
@@ -6526,6 +6572,7 @@ function aplicarPermisosPanelUI(){
     ['inocuidad', ptabInocuidad, pviewInocuidad],
     ['indicadores', ptabIndicadores, pviewIndicadores],
     ['operadores', ptabOperadores, pviewOperadores],
+    [['mecanicos', 'operadores'], ptabMecanicos, pviewMecanicos],
     ['usuarios', ptabUsuarios, pviewUsuarios],
   ];
   let primeraVisible = null;
@@ -8909,6 +8956,7 @@ const ptabGps = document.getElementById('ptab-gps');
 const ptabAvanceHuerta = document.getElementById('ptab-avancehuerta');
 const ptabInocuidad = document.getElementById('ptab-inocuidad');
 const ptabOperadores = document.getElementById('ptab-operadores');
+const ptabMecanicos = document.getElementById('ptab-mecanicos');
 const ptabUsuarios = document.getElementById('ptab-usuarios');
 const ptabIndicadores = document.getElementById('ptab-indicadores');
 const ptabLlantas = document.getElementById('ptab-llantas');
@@ -8930,6 +8978,7 @@ const pviewGps = document.getElementById('pview-gps');
 const pviewAvanceHuerta = document.getElementById('pview-avancehuerta');
 const pviewInocuidad = document.getElementById('pview-inocuidad');
 const pviewOperadores = document.getElementById('pview-operadores');
+const pviewMecanicos = document.getElementById('pview-mecanicos');
 const pviewUsuarios = document.getElementById('pview-usuarios');
 const pviewIndicadores = document.getElementById('pview-indicadores');
 const pviewLlantas = document.getElementById('pview-llantas');
@@ -8947,8 +8996,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabMecanicos, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewMecanicos, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -13401,6 +13450,94 @@ ptabOperadores.addEventListener('click', function(){
   activarPanelTab(ptabOperadores, pviewOperadores);
   if(!OP_DATOS) opCargar_(); else opPintar_();
   opApkCargar_();
+});
+
+// ---- Mecánicos de taller (dic-2026) ----
+var MEC_DATOS = null;
+function mecStatus_(id, msg, err){ var el = document.getElementById(id); if(!el) return; el.textContent = msg || ''; el.className = (id === 'mec-form-status' ? 'maq-modal-status' : 'seg-status') + (msg ? ' show' : '') + (err ? ' err' : ''); }
+function mecCargar_(msg){
+  if(typeof msg !== 'string') msg = '';
+  mecStatus_('mec-status', 'Cargando...');
+  google.script.run
+    .withSuccessHandler(function(r){ if(!r || !r.success){ mecStatus_('mec-status', (r && r.error) || 'No se pudo cargar.', true); return; } MEC_DATOS = r; mecStatus_('mec-status', msg); mecPintar_(); })
+    .withFailureHandler(function(e){ mecStatus_('mec-status', (e && e.message) || 'No se pudo cargar.', true); })
+    .getMecanicosTaller(ACCESS_CODE, PANEL_USUARIO);
+}
+function mecHace_(m){ return (m.tipo === 'soldador' ? 'Soldador' : 'Taller') + (m.reportar ? ' + Reportar fallas' : ''); }
+function mecHace2_(desde){ if(!desde) return ''; var h = (Date.now() - new Date(desde).getTime()) / 3600000; return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : (h < 48 ? h.toFixed(1) + ' h' : Math.round(h / 24) + ' días'); }
+function mecPintar_(){
+  var d = MEC_DATOS; if(!d) return;
+  var q = (document.getElementById('mec-buscar').value || '').trim().toLowerCase();
+  var tipo = document.getElementById('mec-f-tipo').value, inact = document.getElementById('mec-ver-inactivos').checked;
+  var puede = puedeCapturarPestana(['mecanicos', 'operadores']);
+  document.getElementById('mec-nuevo').style.display = puede ? '' : 'none';
+  var lista = d.mecanicos.filter(function(m){
+    if(!inact && !m.activo) return false;
+    if(tipo && m.tipo !== tipo) return false;
+    return !q || (m.nombre + ' ' + m.nombreCompleto + ' ' + m.huertas.join(' ') + ' ' + m.enProceso.map(function(o){ return o.orden + ' ' + o.unidad; }).join(' ')).toLowerCase().indexOf(q) !== -1;
+  });
+  var activos = d.mecanicos.filter(function(m){ return m.activo; });
+  var tarjeta = function(n, t){ return '<div class="seg-tarjeta"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
+  document.getElementById('mec-tarjetas').innerHTML = tarjeta(activos.length, 'Mecánicos activos')
+    + tarjeta(activos.filter(function(m){ return m.enProceso.length; }).length, 'Trabajando ahora')
+    + tarjeta(activos.reduce(function(a, m){ return a + m.horas30; }, 0).toFixed(1), 'Horas trabajadas · 30 días')
+    + tarjeta(activos.reduce(function(a, m){ return a + m.terminadas30; }, 0), 'Órdenes terminadas · 30 días');
+  document.getElementById('mec-tbody').innerHTML = lista.length ? lista.map(function(m){
+    var ahora = m.enProceso.length ? m.enProceso.map(function(o){ return '<div><b>' + escapeHtml(o.orden) + '</b> ' + escapeHtml(o.unidad) + ' <span class="mnt-subtext" style="display:inline;">· hace ' + mecHace2_(o.desde) + '</span></div>'; }).join('') : '<span class="mnt-subtext" style="display:inline;">—</span>';
+    return '<tr data-id="' + m.id + '"><td><b>' + escapeHtml(m.nombre) + '</b>' + (m.nombreCompleto ? '<div class="mnt-subtext">' + escapeHtml(m.nombreCompleto) + '</div>' : '') + '</td>'
+      + '<td>' + escapeHtml(mecHace_(m)) + '</td><td>' + (m.huertas.length ? escapeHtml(m.huertas.join(', ')) : '<span class="mnt-subtext" style="display:inline;">Todas</span>') + '</td>'
+      + '<td>' + ahora + '</td><td class="ll-num">' + m.ordenes30 + '</td><td class="ll-num">' + m.horas30.toFixed(1) + '</td><td class="ll-num">' + m.terminadas30 + '</td>'
+      + '<td>' + (m.activo ? '<span style="color:#16a34a;">Activo</span>' : '<span style="color:#dc2626;">Desactivado</span>') + (m.tieneClave ? '' : ' <span style="color:#d97706;" title="Sin contraseña">⚠</span>') + '</td>'
+      + '<td>' + (puede ? '<button type="button" class="export-btn mec-editar" data-id="' + m.id + '" style="padding:3px 10px;">Editar</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="9" class="mnt-subtext" style="padding:14px;">' + (d.mecanicos.length ? 'Ningún mecánico con ese filtro.' : 'Todavía no hay mecánicos. Dale "+ Nuevo mecánico".') + '</td></tr>';
+}
+function mecAbrir_(m){
+  document.getElementById('mec-titulo').textContent = m ? 'Editar mecánico: ' + m.nombre : 'Nuevo mecánico';
+  document.getElementById('mec-id').value = m ? m.id : '';
+  document.getElementById('mec-nombre').value = m ? m.nombre : '';
+  document.getElementById('mec-nombre-completo').value = m ? m.nombreCompleto : '';
+  document.getElementById('mec-pass').value = ''; document.getElementById('mec-pass').type = 'password';
+  document.getElementById('mec-pass-label').textContent = m ? 'Contraseña nueva (vacío = no cambia)' : 'Contraseña *';
+  document.getElementById('mec-pass-actual').style.display = m && m.claveVisible ? '' : 'none';
+  document.getElementById('mec-pass-actual-txt').textContent = '••••';
+  document.querySelectorAll('input[name="mec-tipo"]').forEach(function(x){ x.checked = x.value === (m ? m.tipo : 'taller'); });
+  document.getElementById('mec-reportar').checked = !!(m && m.reportar);
+  document.getElementById('mec-activo').checked = m ? m.activo : true;
+  var hs = m ? m.huertas : [];
+  document.getElementById('mec-huertas').innerHTML = MEC_DATOS.huertas.map(function(h){ return '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:#222;"><input type="checkbox" class="mec-h" value="' + escapeHtml(h) + '"' + (hs.indexOf(h) !== -1 ? ' checked' : '') + ' style="width:auto;"> ' + escapeHtml(h) + '</label>'; }).join('');
+  mecStatus_('mec-form-status', '');
+  document.getElementById('mec-overlay').classList.add('open');
+}
+document.getElementById('mec-tbody').addEventListener('click', function(e){
+  var b = e.target.closest('.mec-editar'); if(!b) return;
+  var m = MEC_DATOS.mecanicos.find(function(x){ return String(x.id) === b.dataset.id; }); if(m) mecAbrir_(m);
+});
+document.getElementById('mec-nuevo').addEventListener('click', function(){ if(MEC_DATOS) mecAbrir_(null); });
+document.getElementById('mec-actualizar').addEventListener('click', mecCargar_);
+['mec-buscar', 'mec-f-tipo', 'mec-ver-inactivos'].forEach(function(id){ document.getElementById(id).addEventListener(id === 'mec-buscar' ? 'input' : 'change', mecPintar_); });
+document.getElementById('mec-cerrar').addEventListener('click', function(){ document.getElementById('mec-overlay').classList.remove('open'); });
+document.getElementById('mec-pass-ojo').addEventListener('click', function(){ var i = document.getElementById('mec-pass'); i.type = i.type === 'password' ? 'text' : 'password'; });
+document.getElementById('mec-pass-ver').addEventListener('click', function(){
+  var id = document.getElementById('mec-id').value, t = document.getElementById('mec-pass-actual-txt');
+  google.script.run.withSuccessHandler(function(r){ if(r && r.success) t.textContent = r.password; else mecStatus_('mec-form-status', (r && r.error) || 'No se pudo.', true); })
+    .withFailureHandler(function(e){ mecStatus_('mec-form-status', (e && e.message) || 'No se pudo.', true); })
+    .verPasswordMecanicoTaller(ACCESS_CODE, PANEL_USUARIO, id);
+});
+document.getElementById('mec-guardar').addEventListener('click', function(){
+  var tipoSel = document.querySelector('input[name="mec-tipo"]:checked');
+  var datos = { id: document.getElementById('mec-id').value, nombre: document.getElementById('mec-nombre').value, nombreCompleto: document.getElementById('mec-nombre-completo').value,
+    password: document.getElementById('mec-pass').value, tipo: tipoSel ? tipoSel.value : 'taller', reportar: document.getElementById('mec-reportar').checked,
+    huertas: Array.prototype.map.call(document.querySelectorAll('#mec-huertas .mec-h:checked'), function(x){ return x.value; }), activo: document.getElementById('mec-activo').checked };
+  var b = this; b.disabled = true; mecStatus_('mec-form-status', 'Guardando...');
+  google.script.run
+    .withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ mecStatus_('mec-form-status', (r && r.error) || 'No se pudo guardar.', true); return; }
+      document.getElementById('mec-overlay').classList.remove('open'); mecCargar_('✔ Mecánico ' + datos.nombre.trim() + ' guardado.'); })
+    .withFailureHandler(function(e){ b.disabled = false; mecStatus_('mec-form-status', (e && e.message) || 'No se pudo guardar.', true); })
+    .guardarMecanicoTaller(ACCESS_CODE, PANEL_USUARIO, datos);
+});
+ptabMecanicos.addEventListener('click', function(){
+  activarPanelTab(ptabMecanicos, pviewMecanicos);
+  mecCargar_();
 });
 
 ptabUsuarios.addEventListener('click', function(){
@@ -31789,7 +31926,8 @@ function renderLlGasto_(){
       return '<tr data-cod="' + escapeHtml(m.codigoUnidad) + '"><td class="ll-folio">' + escapeHtml(m.folio || '—') + '</td><td>' + escapeHtml(m.fecha) + '</td><td><b>' + escapeHtml(m.codigoUnidad) + '</b> ' + escapeHtml(m.unidad || '') + '</td>'
         + '<td>' + escapeHtml(m.posiciones.join(', ')) + '</td><td>' + escapeHtml([m.marca, m.medida].filter(Boolean).join(' · ') || '—') + '</td><td class="ll-num">' + m.cantidad + '</td>'
         + '<td class="ll-num"' + orig + '>' + (m.costoUnitario === null ? '<span style="color:#d97706;">sin costo</span>' : segMoney_(m.costoUnitario)) + '</td><td class="ll-num"><b>' + segMoney_(m.total) + '</b>' + (m.sinCosto && m.costoUnitario !== null ? ' <span style="color:#d97706;" title="' + m.sinCosto + ' llanta(s) sin costo">*</span>' : '') + '</td>'
-        + '<td>' + escapeHtml(m.orden || '') + '</td><td>' + (m.facturaUrl ? '<a href="' + escapeHtml(m.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '') + '</td></tr>';
+        + '<td>' + escapeHtml(m.orden || '') + '</td><td>' + (m.facturaUrl ? '<a href="' + escapeHtml(m.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '')
+        + (m.folio && llPuede_() ? ' <button type="button" class="seg-btn-claro ll-adj" data-folio="' + escapeHtml(m.folio) + '" title="' + (m.facturaUrl ? 'Cambiar la factura' : 'Adjuntar la factura (PDF, XML o foto)') + '" style="padding:2px 8px;">' + (m.facturaUrl ? '↻' : '📎 Adjuntar') + '</button>' : '') + '</td></tr>';
     }).join('');
     return '<div class="ll-gg" data-grupo="' + g[0] + '"><div class="ll-gg-tit">' + g[1] + ' <span class="ll-gg-tot">' + segMoney_(G.total) + '</span><span class="seg-sub">' + G.llantas + ' llantas montadas · ' + G.volteos + ' volteos</span></div>'
       + '<div class="ll-gg-sub">Por unidad</div><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Llantas montadas</th><th class="ll-num">Volteos</th><th class="ll-num">Sin costo</th><th class="ll-num">Gasto</th></tr></thead><tbody>'
@@ -31801,8 +31939,36 @@ function renderLlGasto_(){
 }
 ['ll-gasto-buscar', 'll-gasto-tipo', 'll-gasto-grupo'].forEach(function(id){ document.getElementById(id).addEventListener(id === 'll-gasto-buscar' ? 'input' : 'change', renderLlGasto_); });
 document.getElementById('ll-gasto-aplicar').addEventListener('click', function(){ cargarLlantas_(); });
+// Dic-2026 (Carlos): adjuntar la factura a un montaje ya creado (por folio), desde Gasto o desde el historial de la unidad.
+var LL_ADJ_FOLIO = '';
+function llAdjuntarFactura_(folio){ LL_ADJ_FOLIO = folio; var f = document.getElementById('ll-adj-file'); f.value = ''; f.click(); }
+function llAdjStatus_(msg, err){
+  var abierto = document.getElementById('ll-overlay').classList.contains('open');
+  if(abierto) llStatus_('ll-f-status', msg, err); else llStatus_('ll-status', msg, err);
+}
+document.getElementById('ll-adj-file').addEventListener('change', function(){
+  var file = this.files && this.files[0], folio = LL_ADJ_FOLIO; if(!file || !folio) return;
+  if(file.size > 15 * 1024 * 1024){ llAdjStatus_('El archivo es demasiado grande (máximo 15 MB).', true); return; }
+  llAdjStatus_('Leyendo la factura del montaje ' + folio + '…' + (/xml$/i.test(file.name) ? '' : ' (PDF/foto: la lee la IA, tarda unos segundos)'));
+  var reader = new FileReader();
+  reader.onload = function(){
+    google.script.run
+      .withSuccessHandler(function(r){
+        if(!r || !r.success){ llAdjStatus_((r && r.error) || 'No se pudo adjuntar.', true); return; }
+        var msg = '✔ Factura adjunta al montaje ' + r.folio + ': ' + r.llanta.cantidad + ' × ' + (r.llanta.medida || r.llanta.descripcion) + ' · $' + Number(r.llanta.costoUnitario || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' c/u' + (r.factura.origen === 'ia' ? ' (leída con IA, revisa)' : '') + (r.avisos.length ? ' · ' + r.avisos.join(' ') : '');
+        var abierto = document.getElementById('ll-overlay').classList.contains('open');
+        if(abierto){ LL_ULTIMO_FOLIO = ''; LL_ADJ_MSG = msg; llRecargarModal_(); }
+        else cargarLlantas_(function(){ llStatus_('ll-status', msg, !!r.avisos.length); });
+      })
+      .withFailureHandler(function(e){ llAdjStatus_((e && e.message) || 'No se pudo adjuntar.', true); })
+      .adjuntarFacturaMontajeLlantas(ACCESS_CODE, PANEL_USUARIO, { folio: folio, archivo: reader.result, nombre: file.name });
+  };
+  reader.readAsDataURL(file);
+});
+var LL_ADJ_MSG = '';
 document.getElementById('ll-gasto-grupos').addEventListener('click', function(e){
   if(e.target.closest('a')) return;
+  var adj = e.target.closest('.ll-adj'); if(adj){ llAdjuntarFactura_(adj.dataset.folio); return; }
   var tr = e.target.closest('tr[data-cod]'); if(tr) abrirLlUnidad_(tr.dataset.cod);
 });
 
@@ -32025,6 +32191,7 @@ function renderLlModal_(ordenPre){
 var LL_ULTIMO_FOLIO = '';
 function renderLlModalDet_(ordenPre){
   if(LL_ULTIMO_FOLIO){ llStatus_('ll-f-status', '✔ Montaje registrado con folio ' + LL_ULTIMO_FOLIO + '.'); LL_ULTIMO_FOLIO = ''; }
+  if(LL_ADJ_MSG){ llStatus_('ll-f-status', LL_ADJ_MSG); LL_ADJ_MSG = ''; }
   var d = LL_UNIDAD_DET, m = llMed_(LL_UNIDAD), puede = llPuede_();
   var sel = document.getElementById('ll-f-orden'), v = sel.value || ordenPre || '';
   sel.innerHTML = '<option value="">— Sin orden —</option>' + d.ordenes.map(function(o){ return '<option value="' + escapeHtml(o.orden) + '">' + escapeHtml(o.orden + ' · ' + o.fecha + ' · ' + (o.descripcion || '').slice(0, 50)) + '</option>'; }).join('');
@@ -32034,7 +32201,8 @@ function renderLlModalDet_(ordenPre){
   }).join('') : '<tr><td colspan="4" class="seg-sub">Sin órdenes de llantas.</td></tr>';
   document.getElementById('ll-m-hist').innerHTML = d.eventos.length ? d.eventos.map(function(e){
     return '<tr><td class="ll-folio">' + escapeHtml(e.folio || '') + '</td><td>' + escapeHtml(e.fecha) + '</td><td>' + escapeHtml(e.posicion) + '</td><td>' + (e.tipo === 'montaje' ? 'Montaje' : 'Volteo') + '</td><td class="ll-num">' + llNum_(e.lectura) + ' ' + m + '</td>'
-      + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + (e.facturaUrl ? ' <a href="' + escapeHtml(e.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '') + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
+      + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + (e.facturaUrl ? ' <a href="' + escapeHtml(e.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '')
+      + (e.tipo === 'montaje' && e.folio && puede ? ' <button type="button" class="seg-btn-claro ll-adj" data-folio="' + escapeHtml(e.folio) + '" title="' + (e.facturaUrl ? 'Cambiar la factura del montaje ' : 'Adjuntar la factura al montaje ') + escapeHtml(e.folio) + '" style="padding:1px 6px;">' + (e.facturaUrl ? '↻' : '📎') + '</button>' : '') + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
       + '<td>' + (puede ? '<button type="button" class="seg-quitar ll-h-borrar" data-id="' + e.id + '" title="Borrar registro">✕</button>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="11" class="seg-sub">Sin registros.</td></tr>';
 }
@@ -32071,6 +32239,7 @@ document.getElementById('ll-a-guardar').addEventListener('click', function(){
     .guardarLlantasUnidad(ACCESS_CODE, PANEL_USUARIO, datos);
 });
 document.getElementById('ll-m-hist').addEventListener('click', function(e){
+  var adj = e.target.closest('.ll-adj'); if(adj){ llAdjuntarFactura_(adj.dataset.folio); return; }
   var b = e.target.closest('.ll-h-borrar'); if(!b) return;
   if(!confirm('¿Borrar este registro de llanta?')) return;
   google.script.run.withSuccessHandler(function(){ llRecargarModal_(); })

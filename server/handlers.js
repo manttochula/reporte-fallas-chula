@@ -49,7 +49,7 @@ const TALLER_ACCESS_CODE = process.env.TALLER_ACCESS_CODE || 'Operacion';
 // Carlos le dé este permiso.
 // 'costo_refacciones' (nov-2026) no es pestaña: es el permiso para ver la columna
 // "Costo refacciones" en Órdenes (lo ya registrado como gasto en Comercial).
-const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores'];
+const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores', 'inocuidad'];
 
 // Verifica primero la clave compartida del Panel (igual que antes, como
 // primera barrera), y luego el permiso específico de ESE usuario para la(s)
@@ -1447,7 +1447,7 @@ const SECCIONES_INDICADOR = [
   { clave: 'terceros', nombre: 'Reparaciones con terceros' },
   { clave: 'agencia', nombre: 'Preventivos agencia' },
 ];
-const PERMISOS_VER_SEMANAS = ['indicadores', 'ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel'];   // diesel: tablero por huerta (nov-2026)
+const PERMISOS_VER_SEMANAS = ['indicadores', 'ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'inocuidad'];   // diesel: tablero por huerta (nov-2026)
 
 function semanaDeFila_(f) {
   return { id: f.id, codigo: f.codigo, inicio: fechaYmd_(f.fecha_inicio), fin: fechaYmd_(f.fecha_fin) };
@@ -9850,7 +9850,7 @@ async function guardarColorEquipoMapa(code, nombreUsuario, codigoUnidad, color) 
 }
 
 async function getRecursosParaAvanceHuerta(code, nombreUsuario) {
-  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar'); // dic-2026: también Inocuidad
   const r = await equiposAvanceHuerta_();
   const equipos = r.equipos.map((e) => ({ codigo: e.codigo, unidad: e.unidad }));
   const implementos = r.implementos;
@@ -10574,7 +10574,7 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
 // para la tabla "Avance por día". Solo lectura; pide permiso de Avance Huerta (no de diesel).
 // Regresa { codigo: [{ fecha (ISO), dia (YYYY-MM-DD, hora de México), lectura|null, implemento }] } en orden de fecha.
 async function getDieselParaAvance(code, nombreUsuario, codigos, desde) {
-  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar');
   const cods = Array.from(new Set((Array.isArray(codigos) ? codigos : []).map((c) => String(c || '').trim()).filter(Boolean))).slice(0, 200);
   if (!cods.length) return { success: true, cargas: {} };
   const d0 = /^\d{4}-\d{2}-\d{2}$/.test(String(desde || '')) ? new Date(desde + 'T00:00:00Z') : new Date(Date.now() - 120 * 86400000);
@@ -10607,8 +10607,99 @@ async function getDieselParaAvance(code, nombreUsuario, codigos, desde) {
   return { success: true, cargas };
 }
 
+// ------------------------------------------------------------
+// Dic-2026 (Carlos): módulo de Inocuidad — bitácoras.
+//  - Actividades de campo: la arma el Panel con lo que ya lleva Avance Huerta (cuadros, actividades,
+//    operadores, tractores, implemento y diesel); aquí solo se guardan las observaciones (inocuidad_notas).
+//  - Agroquímicos, fertilización/riego y limpieza/mantenimiento: se capturan (inocuidad_registros).
+//    Limpieza/mantenimiento además propone las órdenes de taller cerradas en esas fechas.
+// ------------------------------------------------------------
+const INO_TIPOS_ = ['agroquimicos', 'fertilizacion', 'limpieza'];
+function inoFecha_(v) { const t = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null; }
+async function inoHuertaPermitida_(nombreUsuario, huerta) {
+  const r = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
+  if (!huertaPermitida_(r, huerta)) throw new Error('Tu usuario no tiene acceso a la huerta ' + huerta + '.');
+}
+async function getRegistrosInocuidad(code, nombreUsuario, filtro) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'visualizar');
+  const f = filtro || {};
+  const huerta = String(f.huerta || '').trim(), tipo = String(f.tipo || '').trim();
+  const desde = inoFecha_(f.desde), hasta = inoFecha_(f.hasta);
+  if (!huerta || !desde || !hasta) return { success: false, error: 'Elige la huerta y las fechas.' };
+  await inoHuertaPermitida_(nombreUsuario, huerta);
+  const [rows] = await pool.query(
+    'SELECT id, tipo, fecha, datos, creado_por, actualizado_por FROM inocuidad_registros WHERE eliminado = 0 AND LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND fecha BETWEEN ? AND ?' + (tipo ? ' AND tipo = ?' : '') + ' ORDER BY fecha, id',
+    tipo ? [huerta, desde, hasta, tipo] : [huerta, desde, hasta]);
+  return { success: true, registros: rows.map((r) => { let d = {}; try { d = JSON.parse(r.datos || '{}'); } catch (e) { d = {}; } return { id: r.id, tipo: r.tipo, fecha: fechaYmd_(r.fecha), datos: d, creadoPor: r.creado_por || '', actualizadoPor: r.actualizado_por || '' }; }) };
+}
+async function guardarRegistroInocuidad(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'capturar');
+  const d = data || {};
+  const tipo = String(d.tipo || ''), huerta = String(d.huerta || '').trim(), fecha = inoFecha_(d.fecha);
+  if (!INO_TIPOS_.includes(tipo)) return { success: false, error: 'Tipo de bitácora no válido.' };
+  if (!huerta) return { success: false, error: 'Falta la huerta.' };
+  if (!fecha) return { success: false, error: 'Falta la fecha.' };
+  await inoHuertaPermitida_(nombreUsuario, huerta);
+  const datos = {};
+  Object.keys(d.datos || {}).slice(0, 60).forEach((k) => {
+    const v = d.datos[k];
+    if (Array.isArray(v)) datos[k.slice(0, 40)] = v.slice(0, 300).map((x) => (typeof x === 'number' ? x : String(x).slice(0, 200)));
+    else if (v !== null && v !== undefined && String(v).trim() !== '') datos[k.slice(0, 40)] = String(v).slice(0, 2000);
+  });
+  const usuario = String(nombreUsuario || '').slice(0, 255);
+  const id = Number(d.id) || 0;
+  if (id) {
+    const [[r]] = await pool.query('SELECT huerta FROM inocuidad_registros WHERE id = ? AND eliminado = 0', [id]);
+    if (!r) return { success: false, error: 'Ese registro ya no existe.' };
+    await inoHuertaPermitida_(nombreUsuario, r.huerta);
+    await pool.query('UPDATE inocuidad_registros SET tipo = ?, huerta = ?, fecha = ?, datos = ?, actualizado_por = ?, actualizado_en = NOW() WHERE id = ?', [tipo, huerta, fecha, JSON.stringify(datos), usuario, id]);
+    await registrarAuditoria_('inocuidad', id, 'editar', nombreUsuario, tipo + ' ' + fecha);
+    return { success: true, id };
+  }
+  const [res] = await pool.query('INSERT INTO inocuidad_registros (tipo, huerta, fecha, datos, creado_por) VALUES (?, ?, ?, ?, ?)', [tipo, huerta, fecha, JSON.stringify(datos), usuario]);
+  await registrarAuditoria_('inocuidad', res.insertId, 'crear', nombreUsuario, tipo + ' ' + fecha);
+  return { success: true, id: res.insertId };
+}
+async function eliminarRegistroInocuidad(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'capturar');
+  const [[r]] = await pool.query('SELECT huerta, tipo, fecha FROM inocuidad_registros WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!r) return { success: false, error: 'Ese registro ya no existe.' };
+  await inoHuertaPermitida_(nombreUsuario, r.huerta);
+  await pool.query('UPDATE inocuidad_registros SET eliminado = 1, actualizado_por = ?, actualizado_en = NOW() WHERE id = ?', [String(nombreUsuario || '').slice(0, 255), Number(id)]);
+  await registrarAuditoria_('inocuidad', Number(id), 'eliminar', nombreUsuario, r.tipo + ' ' + fechaYmd_(r.fecha));
+  return { success: true };
+}
+async function getNotasInocuidad(code, nombreUsuario, huerta, tipo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'visualizar');
+  const [rows] = await pool.query('SELECT clave, texto FROM inocuidad_notas WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND tipo = ?', [String(huerta || ''), String(tipo || '')]);
+  const notas = {}; rows.forEach((r) => { notas[r.clave] = r.texto || ''; });
+  return { success: true, notas };
+}
+async function guardarNotaInocuidad(code, nombreUsuario, huerta, tipo, clave, texto) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'capturar');
+  const h = String(huerta || '').trim(), t = String(tipo || '').trim().slice(0, 30), k = String(clave || '').slice(0, 255);
+  if (!h || !t) return { success: false, error: 'Falta la huerta.' };
+  await inoHuertaPermitida_(nombreUsuario, h);
+  const txt = String(texto || '').trim().slice(0, 2000);
+  if (!txt) await pool.query('DELETE FROM inocuidad_notas WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND tipo = ? AND clave = ?', [h, t, k]);
+  else await pool.query('INSERT INTO inocuidad_notas (huerta, tipo, clave, texto, actualizado_por) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE texto = VALUES(texto), actualizado_por = VALUES(actualizado_por)', [h, t, k, txt, String(nombreUsuario || '').slice(0, 255)]);
+  return { success: true };
+}
+// Órdenes de taller cerradas en esas fechas de unidades de la huerta (para la bitácora de limpieza/mantenimiento).
+async function getOrdenesParaBitacoraInocuidad(code, nombreUsuario, huerta, desde, hasta) {
+  await requierePermisoPanel_(code, nombreUsuario, 'inocuidad', 'visualizar');
+  const d0 = inoFecha_(desde), d1 = inoFecha_(hasta);
+  if (!huerta || !d0 || !d1) return { success: false, error: 'Elige la huerta y las fechas.' };
+  await inoHuertaPermitida_(nombreUsuario, huerta);
+  const [rows] = await pool.query(
+    `SELECT orden, codigo_unidad, unidad, descripcion, trabajo_realizado, fecha_salida, atendio_por FROM reportes
+      WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND fecha_salida BETWEEN ? AND ? ORDER BY fecha_salida, orden`, [huerta, d0, d1]);
+  return { success: true, ordenes: rows.map((r) => ({ orden: r.orden, codigoUnidad: r.codigo_unidad, unidad: r.unidad, descripcion: (r.descripcion || '').split('\n')[0].slice(0, 300),
+    trabajo: (r.trabajo_realizado || '').slice(0, 500), fecha: fechaYmd_(r.fecha_salida), atendio: r.atendio_por || '' })) };
+}
+
 async function getSeccionesHuerta(code, nombreUsuario, huerta) {
-  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar');
   const [rows] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre', [String(huerta || '')]);
   // Dic-2026: orden "natural" (Sección 2 antes que Sección 10).
   rows.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true, sensitivity: 'base' }));
@@ -16505,7 +16596,8 @@ module.exports = {
   getLlantas, getLlantasUnidad, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,
-  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
+  getSeccionesHuerta, guardarSeccionHuerta, eliminarSeccionHuerta, guardarHectareasCuadro, getDieselParaAvance,
+  getRegistrosInocuidad, guardarRegistroInocuidad, eliminarRegistroInocuidad, getNotasInocuidad, guardarNotaInocuidad, getOrdenesParaBitacoraInocuidad, getRecorridosDeMas, buscarRecorridosDeMas, cambiarActividadRecorrido,
   getRangosOperador, guardarRangoOperador, eliminarRangoOperador, exportarOperadoresRangos, importarRangosOperadores,
   guardarDepartamento,
   eliminarDepartamento,

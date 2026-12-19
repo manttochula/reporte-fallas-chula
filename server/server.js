@@ -11,6 +11,7 @@ const { UPLOADS_DIR, NUBE_ARCHIVOS_ACTIVA, S3_PUBLIC_BASE_URL } = require('./sto
 const { construirLibroExcel } = require('./excelExport');
 const { construirPdfOrdenes, construirPdfReporteSimple } = require('./pdfExport');
 const { construirPdfIndicadores, construirExcelIndicadores } = require('./indicadoresExport');
+const { construirExcelBitacora, construirPdfBitacora } = require('./bitacoraExport');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -285,6 +286,32 @@ app.post('/export/indicadores/:formato', async (req, res) => {
     return res.status(404).json({ error: 'Formato no soportado.' });
   } catch (err) {
     console.error('[export/indicadores] Falló la exportación:', err);
+    res.status(400).json({ error: err.message || String(err) });
+  }
+});
+
+// Dic-2026: bitácoras de Inocuidad (Excel / PDF). El Panel manda el modelo ya armado con datos que
+// el usuario ya tenía permiso de ver (ver inoModeloExport_ en Panel.html y server/bitacoraExport.js).
+app.post('/export/bitacora/:formato', async (req, res) => {
+  try {
+    const { code, modelo, nombreArchivo } = req.body || {};
+    if (code !== TALLER_ACCESS_CODE) return res.status(401).json({ error: 'Clave de acceso incorrecta.' });
+    const nombre = (nombreArchivo || 'bitacora').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 100) || 'bitacora';
+    if (req.params.formato === 'pdf') {
+      const buffer = await construirPdfBitacora(modelo);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + nombre + '.pdf"');
+      return res.send(buffer);
+    }
+    if (req.params.formato === 'excel') {
+      const buffer = await construirExcelBitacora(modelo);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + nombre + '.xlsx"');
+      return res.send(Buffer.from(buffer));
+    }
+    return res.status(404).json({ error: 'Formato no soportado.' });
+  } catch (err) {
+    console.error('[export/bitacora] Falló la exportación:', err);
     res.status(400).json({ error: err.message || String(err) });
   }
 });

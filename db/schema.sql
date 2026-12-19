@@ -4458,3 +4458,35 @@ CREATE TABLE IF NOT EXISTS seguros_facturas (
   INDEX idx_seg_fac_poliza (poliza_id),
   INDEX idx_seg_fac_uuid (uuid)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ------------------------------------------------------------
+-- Dic-2026 (Carlos): módulo de Inocuidad (bitácoras).
+--   inocuidad_registros: bitácoras que se capturan (agroquímicos, fertilización/riego,
+--     limpieza y mantenimiento). datos = JSON con los campos de cada tipo.
+--   inocuidad_notas: lo que se completa a mano en bitácoras que arma el sistema
+--     (observaciones de la de actividades de campo, encabezado por huerta).
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS inocuidad_registros (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  tipo            VARCHAR(30)  NOT NULL,
+  huerta          VARCHAR(255) NOT NULL,
+  fecha           DATE         NOT NULL,
+  datos           MEDIUMTEXT   NOT NULL,
+  creado_por      VARCHAR(255) DEFAULT NULL,
+  creado_en       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  actualizado_por VARCHAR(255) DEFAULT NULL,
+  actualizado_en  TIMESTAMP    NULL DEFAULT NULL,
+  eliminado       TINYINT(1)   NOT NULL DEFAULT 0,
+  INDEX idx_ino_reg (huerta, tipo, fecha)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS inocuidad_notas (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  huerta          VARCHAR(255) NOT NULL,
+  tipo            VARCHAR(30)  NOT NULL,
+  clave           VARCHAR(255) NOT NULL,
+  texto           TEXT         DEFAULT NULL,
+  actualizado_por VARCHAR(255) DEFAULT NULL,
+  actualizado_en  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ino_nota (huerta, tipo, clave)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

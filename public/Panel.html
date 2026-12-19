@@ -470,6 +470,28 @@
   .ah-avance-operadores tr.ah-op-total td{ font-weight:700; border-bottom:2px solid var(--line); }
   .ah-avance-operadores td.num{ text-align:right; white-space:nowrap; }
   .ah-avance-dias-promedios{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:8px; }
+  /* Dic-2026: Inocuidad */
+  .ino-filtros{ display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  .ino-filtros .maq-field{ margin-bottom:0; min-width:150px; }
+  .ino-tipos{ display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 4px; }
+  .ino-tipo{ background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:7px 14px; cursor:pointer; font-size:13px; }
+  .ino-tipo.activo{ background:#1F5F3F; border-color:#2e8b5a; color:#fff; font-weight:600; }
+  .ino-banda{ background:#1F5F3F; color:#fff; font-weight:700; font-size:17px; padding:8px 12px; border-radius:8px 8px 0 0; margin-top:6px; }
+  .ino-sub{ font-style:italic; color:var(--text-dim); font-size:12.5px; padding:4px 2px 8px; }
+  .ino-sec{ color:#7fd1a4; font-weight:700; font-size:13.5px; margin:12px 0 6px; }
+  #pview-inocuidad table.ino-tabla{ min-width:0; width:100%; font-size:12.5px; }
+  #pview-inocuidad table.ino-tabla thead th{ background:#1F5F3F; color:#fff; padding:7px 8px; font-size:10.5px; cursor:default; white-space:normal; }
+  #pview-inocuidad table.ino-tabla tbody td{ padding:6px 8px; font-size:12.5px; vertical-align:top; }
+  #pview-inocuidad table.ino-tabla td.num, #pview-inocuidad table.ino-tabla th.num{ text-align:right; white-space:nowrap; }
+  #pview-inocuidad table.ino-tabla tr.ino-total td{ font-weight:700; background:var(--panel-2); }
+  .ino-obs{ width:100%; min-width:160px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font-size:12px; }
+  .ino-form{ border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0 12px; background:var(--panel); }
+  .ino-form-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px 14px; }
+  .ino-form-grid .maq-field{ margin-bottom:0; }
+  .ino-form-grid .ino-ancho{ grid-column:1/-1; }
+  .ino-cuadros{ display:flex; flex-wrap:wrap; gap:4px 10px; max-height:150px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:6px; font-size:12px; }
+  .ino-cuadros label{ display:inline-flex; gap:4px; align-items:center; white-space:nowrap; }
+  .ino-cuadros input{ width:auto; }
   /* Dic-2026: gráficas de avance (SVG propio, sin librerías) */
   .ahg-wrap{ margin:16px 0 6px; }
   .ahg-filtros{ display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin:0 0 10px; }
@@ -1745,6 +1767,7 @@
       <div class="panel-tab" id="ptab-verificaciones"><span class="ic">✅</span><span class="t">Verificaciones</span></div>
       <div class="panel-tab" id="ptab-gps"><span class="ic">📍</span><span class="t">GPS</span></div>
       <div class="panel-tab" id="ptab-avancehuerta"><span class="ic">🌱</span><span class="t">Avance Huerta</span></div>
+      <div class="panel-tab" id="ptab-inocuidad"><span class="ic">🧼</span><span class="t">Inocuidad</span></div>
       <div class="panel-tab" id="ptab-indicadores"><span class="ic">📈</span><span class="t">Indicadores</span></div>
       <div class="panel-tab" id="ptab-operadores"><span class="ic">👷</span><span class="t">Operadores</span></div>
       <div class="panel-tab" id="ptab-usuarios"><span class="ic">👤</span><span class="t">Usuarios</span></div>
@@ -4779,7 +4802,7 @@
             <div id="ah-avance-dias-promedios" class="ah-avance-dias-promedios"></div>
             <div class="table-wrap">
               <table class="ah-avance-operadores">
-                <thead><tr><th>Operador</th><th>Día</th><th>Actividad</th><th>Horas</th><th>Hectáreas</th><th title="Hectáreas por hora de horómetro">ha/h</th><th title="Costo del diesel (litros de las cargas × precio de las entregas a granel)">Diesel</th><th>Diesel $/ha</th><th>% de la huerta</th><th>Pasadas</th><th>Cuadros</th><th>Equipo(s)</th><th>Implemento</th></tr></thead>
+                <thead><tr><th>Operador</th><th>Día</th><th>Actividad</th><th class="num">Horas</th><th>Hectáreas</th><th title="Hectáreas por hora de horómetro">ha/h</th><th title="Costo del diesel (litros de las cargas × precio de las entregas a granel)">Diesel</th><th>Diesel $/ha</th><th>% de la huerta</th><th>Pasadas</th><th>Cuadros</th><th>Equipo(s)</th><th>Implemento</th></tr></thead>
                 <tbody id="ah-avance-dias-body"></tbody>
               </table>
             </div>
@@ -5364,6 +5387,32 @@
       </div>
     </div>
 
+    <!-- Dic-2026 (Carlos): Inocuidad — bitácoras. Ver inoIniciar_ y handlers.js (getRegistrosInocuidad...). -->
+    <div id="pview-inocuidad" style="display:none;">
+      <div class="mnt-subtext" style="margin-bottom:10px;">Bitácoras de inocuidad. La de <b>actividades de campo</b> se arma sola con lo que lleva Avance Huerta (cuadros, actividad, tractor, implemento, operador, horas y diesel); solo completas las observaciones. Las demás se capturan aquí. Todas se descargan en Excel o PDF (con firmas).</div>
+      <div class="ino-filtros">
+        <div class="maq-field"><label for="ino-huerta">Huerta</label><select id="ino-huerta"><option value="">Selecciona una huerta</option></select></div>
+        <div class="maq-field"><label for="ino-semana">Semana</label><select id="ino-semana"></select></div>
+        <div class="maq-field"><label for="ino-desde">Del</label><input type="date" id="ino-desde"></div>
+        <div class="maq-field"><label for="ino-hasta">Al</label><input type="date" id="ino-hasta"></div>
+        <div class="maq-field" style="flex:2;min-width:260px;"><label for="ino-encabezado">Encabezado (empresa · cultivo · ubicación)</label><input type="text" id="ino-encabezado" maxlength="300" placeholder="Chula Brand México · Limón persa · El Nido de Águila, Tlalixcoyan, Ver."></div>
+      </div>
+      <div class="ino-tipos" id="ino-tipos">
+        <button type="button" class="ino-tipo activo" data-tipo="actividades">🚜 Actividades de campo</button>
+        <button type="button" class="ino-tipo" data-tipo="agroquimicos">🧪 Aplicación de agroquímicos</button>
+        <button type="button" class="ino-tipo" data-tipo="fertilizacion">💧 Fertilización / riego</button>
+        <button type="button" class="ino-tipo" data-tipo="limpieza">🧽 Limpieza y mantenimiento</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+        <button type="button" class="export-btn" id="ino-nuevo" style="display:none;">+ Nuevo registro</button>
+        <button type="button" class="export-btn" id="ino-excel">⬇ Excel</button>
+        <button type="button" class="export-btn" id="ino-pdf">⬇ PDF para firmar</button>
+        <span class="maq-modal-status" id="ino-status" style="margin:0;"></span>
+      </div>
+      <div id="ino-form" class="ino-form" style="display:none;"></div>
+      <div id="ino-contenido"></div>
+    </div>
+
     <!-- Verificaciones vehiculares (nov-2026, Carlos). Ver getVerificaciones en handlers.js. -->
     <div id="pview-verificaciones" style="display:none;">
       <div class="seg-tarjetas" id="ver-tarjetas"></div>
@@ -5886,6 +5935,7 @@
             <div class="usr-permiso-row"><label>Seguros</label><select id="usr-perm-seguros" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Verificaciones</label><select id="usr-perm-verificaciones" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>GPS (PosiTrace)</label><select id="usr-perm-gps" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
+            <div class="usr-permiso-row"><label>Inocuidad</label><select id="usr-perm-inocuidad" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Avance Huerta</label><select id="usr-perm-avance_huerta" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (subir mapa / calibrar)</option></select></div>
             <div class="usr-permiso-row"><label>Indicadores</label><select id="usr-perm-indicadores" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (catálogo de semanas)</option></select></div>
             <div class="usr-permiso-row"><label title="Alta de operadores de la app (reportar fallas y avance de huerta)">Operadores (app)</label><select id="usr-perm-operadores" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
@@ -6297,7 +6347,7 @@ let PANEL_HUERTAS_ORDENES = [];
 // — default true para no ocultarle nada a nadie que no se haya configurado
 // explícitamente desde Usuarios. ---
 let PANEL_VE_LETRERO_ORD_PEND = true;
-const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'indicadores', 'operadores', 'usuarios', 'costo_refacciones'];
+const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'inocuidad', 'indicadores', 'operadores', 'usuarios', 'costo_refacciones'];
 
 // --- Cuadros de la pestaña Diesel (Combustible Agrícola) que cada persona
 // ve: Diesel por huerta/departamento, restante, entregado, la tabla
@@ -6413,6 +6463,7 @@ function aplicarPermisosPanelUI(){
     ['verificaciones', ptabVerificaciones, pviewVerificaciones],
     ['gps', ptabGps, pviewGps],
     ['avance_huerta', ptabAvanceHuerta, pviewAvanceHuerta],
+    ['inocuidad', ptabInocuidad, pviewInocuidad],
     ['indicadores', ptabIndicadores, pviewIndicadores],
     ['operadores', ptabOperadores, pviewOperadores],
     ['usuarios', ptabUsuarios, pviewUsuarios],
@@ -8796,6 +8847,7 @@ const ptabSeguros = document.getElementById('ptab-seguros');
 const ptabVerificaciones = document.getElementById('ptab-verificaciones');
 const ptabGps = document.getElementById('ptab-gps');
 const ptabAvanceHuerta = document.getElementById('ptab-avancehuerta');
+const ptabInocuidad = document.getElementById('ptab-inocuidad');
 const ptabOperadores = document.getElementById('ptab-operadores');
 const ptabUsuarios = document.getElementById('ptab-usuarios');
 const ptabIndicadores = document.getElementById('ptab-indicadores');
@@ -8816,6 +8868,7 @@ const pviewSeguros = document.getElementById('pview-seguros');
 const pviewVerificaciones = document.getElementById('pview-verificaciones');
 const pviewGps = document.getElementById('pview-gps');
 const pviewAvanceHuerta = document.getElementById('pview-avancehuerta');
+const pviewInocuidad = document.getElementById('pview-inocuidad');
 const pviewOperadores = document.getElementById('pview-operadores');
 const pviewUsuarios = document.getElementById('pview-usuarios');
 const pviewIndicadores = document.getElementById('pview-indicadores');
@@ -8834,8 +8887,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabIndicadores, ptabOperadores, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewIndicadores, pviewOperadores, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -8939,6 +8992,10 @@ ptabVerificaciones.addEventListener('click', function(){
 ptabGps.addEventListener('click', function(){
   activarPanelTab(ptabGps, pviewGps);
   gpsAbrir_();
+});
+ptabInocuidad.addEventListener('click', function(){
+  activarPanelTab(ptabInocuidad, pviewInocuidad);
+  inoIniciar_();
 });
 ptabAvanceHuerta.addEventListener('click', function(){
   activarPanelTab(ptabAvanceHuerta, pviewAvanceHuerta);
@@ -10905,7 +10962,7 @@ function ahResumenPorActividad_(actividades, cuadros){
     r.porOperadorDia = Object.keys(r.opDias).map(function(k){
       var d = r.opDias[k];
       return { operador: d.operador, dia: d.dia, ha: d.ha, pct: totalHa > 0 ? (d.ha / totalHa) * 100 : 0,
-        pasadas: d.pasadas, cuadros: Object.keys(d.cuadros).length, equipos: Object.keys(d.equipos).sort(), haEq: d.haEq };
+        pasadas: d.pasadas, cuadros: Object.keys(d.cuadros).length, cuadroIds: Object.keys(d.cuadros), equipos: Object.keys(d.equipos).sort(), haEq: d.haEq };
     }).filter(function(d){ return d.cuadros > 0; });
     delete r.opDias;
     var haDias = r.porDia.reduce(function(s, d){ return s + d.ha; }, 0);
@@ -11352,6 +11409,350 @@ function ahHorasDieselPorEquipoDia_(cargasPorEquipo, haEquipoDia){
   });
   return out;
 }
+// ---------------------------------------------------------------
+// Dic-2026 (Carlos): módulo de INOCUIDAD — bitácoras.
+// "Actividades de campo" se arma con lo que ya lleva Avance Huerta (mismas funciones: ahResumenPorActividad_,
+// ahHorasDieselPorEquipoDia_); las demás se capturan (inocuidad_registros). Todas salen en Excel y PDF
+// (/export/bitacora/:formato, ver server/bitacoraExport.js).
+// ---------------------------------------------------------------
+var INO = { tipo: 'actividades', semanas: [], recursos: null, cuadros: [], acts: [], registros: [], notas: {}, ordenes: [], filasAct: [], diasAct: [], editando: null, cargaId: 0 };
+var INO_DEF = {
+  agroquimicos: { titulo: 'Aplicación de agroquímicos', campos: [
+    { k: 'fecha', l: 'Fecha', t: 'fecha', req: true }, { k: 'cuadros', l: 'Cuadros aplicados', t: 'cuadros', req: true },
+    { k: 'objetivo', l: 'Plaga / enfermedad objetivo', t: 'texto', req: true }, { k: 'producto', l: 'Producto comercial', t: 'texto', req: true },
+    { k: 'ingrediente', l: 'Ingrediente activo', t: 'texto' }, { k: 'registro', l: 'Registro COFEPRIS', t: 'texto' },
+    { k: 'dosis', l: 'Dosis por ha (ej. 1.5 L/ha)', t: 'texto', req: true }, { k: 'agua', l: 'Agua (L/ha)', t: 'numero' },
+    { k: 'cantidad', l: 'Cantidad total usada', t: 'texto' }, { k: 'equipo', l: 'Equipo de aplicación', t: 'equipo' },
+    { k: 'aplicador', l: 'Aplicador (operador)', t: 'operador', req: true }, { k: 'responsable', l: 'Responsable técnico', t: 'texto' },
+    { k: 'is', l: 'Intervalo de seguridad (días)', t: 'numero' }, { k: 'reentrada', l: 'Reentrada (horas)', t: 'numero' },
+    { k: 'clima', l: 'Condiciones (viento / clima)', t: 'texto' }, { k: 'obs', l: 'Observaciones', t: 'area' } ],
+    columnas: [ ['fecha', 'Fecha', 10], ['cuadros', 'Cuadros', 14], ['objetivo', 'Objetivo', 14], ['producto', 'Producto', 14], ['ingrediente', 'Ingrediente activo', 14], ['registro', 'Reg. COFEPRIS', 11],
+      ['dosis', 'Dosis/ha', 9], ['agua', 'Agua L/ha', 8, true], ['cantidad', 'Cantidad total', 10], ['equipo', 'Equipo', 13], ['aplicador', 'Aplicador', 13], ['responsable', 'Resp. técnico', 12],
+      ['is', 'IS (días)', 7, true], ['cosecha', 'Cosecha a partir de', 10], ['reentrada', 'Reentrada (h)', 8, true], ['obs', 'Observaciones', 16] ],
+    firmas: ['Aplicador', 'Responsable técnico', 'Encargado de inocuidad'] },
+  fertilizacion: { titulo: 'Fertilización y riego', campos: [
+    { k: 'fecha', l: 'Fecha', t: 'fecha', req: true }, { k: 'cuadros', l: 'Cuadros', t: 'cuadros', req: true },
+    { k: 'tipoAp', l: 'Tipo', t: 'select', ops: ['Fertilización al suelo', 'Fertilización foliar', 'Fertirriego', 'Riego'], req: true },
+    { k: 'producto', l: 'Producto / fórmula', t: 'texto' }, { k: 'dosis', l: 'Dosis por ha', t: 'texto' }, { k: 'cantidad', l: 'Cantidad total', t: 'texto' },
+    { k: 'riegoHoras', l: 'Horas de riego', t: 'numero' }, { k: 'volumen', l: 'Volumen / lámina (m³ o mm)', t: 'texto' }, { k: 'fuente', l: 'Fuente de agua', t: 'texto' },
+    { k: 'equipo', l: 'Equipo', t: 'equipo' }, { k: 'operador', l: 'Operador', t: 'operador', req: true }, { k: 'obs', l: 'Observaciones', t: 'area' } ],
+    columnas: [ ['fecha', 'Fecha', 10], ['cuadros', 'Cuadros', 16], ['tipoAp', 'Tipo', 13], ['producto', 'Producto / fórmula', 16], ['dosis', 'Dosis/ha', 10], ['cantidad', 'Cantidad total', 11],
+      ['riegoHoras', 'Horas riego', 8, true], ['volumen', 'Volumen / lámina', 11], ['fuente', 'Fuente de agua', 12], ['equipo', 'Equipo', 13], ['operador', 'Operador', 14], ['obs', 'Observaciones', 18] ],
+    firmas: ['Operador', 'Responsable técnico', 'Encargado de inocuidad'] },
+  limpieza: { titulo: 'Limpieza y mantenimiento de equipos', campos: [
+    { k: 'fecha', l: 'Fecha', t: 'fecha', req: true }, { k: 'equipo', l: 'Equipo / implemento', t: 'equipo', req: true },
+    { k: 'tipoAp', l: 'Tipo', t: 'select', ops: ['Limpieza', 'Sanitización', 'Mantenimiento', 'Calibración'], req: true },
+    { k: 'producto', l: 'Producto de limpieza y concentración', t: 'texto' }, { k: 'procedimiento', l: 'Procedimiento / actividad', t: 'area', req: true },
+    { k: 'responsable', l: 'Realizó', t: 'operador', req: true }, { k: 'verifico', l: 'Verificó', t: 'texto' }, { k: 'obs', l: 'Observaciones', t: 'area' } ],
+    columnas: [ ['fecha', 'Fecha', 10], ['equipo', 'Equipo / implemento', 18], ['tipoAp', 'Tipo', 12], ['producto', 'Producto y concentración', 16], ['procedimiento', 'Procedimiento', 26],
+      ['responsable', 'Realizó', 14], ['verifico', 'Verificó', 13], ['obs', 'Observaciones', 18] ],
+    firmas: ['Realizó', 'Verificó', 'Encargado de inocuidad'] },
+};
+function inoEl_(id){ return document.getElementById(id); }
+function inoStatus_(t, err){ var s = inoEl_('ino-status'); s.textContent = t || ''; s.className = 'maq-modal-status' + (t ? ' show' + (err ? ' err' : '') : ''); }
+function inoRun_(fn, args){ return new Promise(function(res, rej){ var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej); r[fn].apply(r, args); }); }
+function inoDiaSemana_(ymd){ var d = new Date(ymd + 'T12:00:00'); return ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][d.getDay()]; }
+function inoFechaMx_(ymd){ var p = String(ymd || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (ymd || ''); }
+function inoNumSemana_(){ var sel = inoEl_('ino-semana'); var s = INO.semanas.find(function(x){ return String(x.id) === sel.value; }); if(!s) return ''; var m = String(s.codigo).match(/\d+/); return m ? String(Number(m[0])) : s.codigo; }
+function inoNombreCuadros_(ids){
+  return (ids || []).map(function(id){ var c = INO.cuadros.find(function(x){ return String(x.id) === String(id); }); return c ? c.nombre : null; }).filter(Boolean)
+    .sort(function(a, b){ return a.localeCompare(b, 'es', { numeric: true }); }).map(function(n){ return ahNumeroCuadro_(n).replace(/^0+(\d)/, '$1'); }).join(', ');
+}
+function inoIniciar_(){
+  var selH = inoEl_('ino-huerta');
+  if(!selH.dataset.listo){
+    selH.dataset.listo = '1';
+    poblarSelectSimple_('ino-huerta', HUERTAS || [], true);
+    selH.addEventListener('change', function(){ inoCargarEncabezado_(); inoCargar_(); });
+    inoEl_('ino-semana').addEventListener('change', function(){
+      var s = INO.semanas.find(function(x){ return String(x.id) === this.value; }, this);
+      if(s){ inoEl_('ino-desde').value = s.inicio; inoEl_('ino-hasta').value = s.fin; }
+      inoCargar_();
+    });
+    ['ino-desde', 'ino-hasta'].forEach(function(id){ inoEl_(id).addEventListener('change', function(){ inoEl_('ino-semana').value = ''; inoCargar_(); }); });
+    inoEl_('ino-encabezado').addEventListener('change', function(){
+      var h = selH.value; if(!h || !puedeCapturarPestana('inocuidad')) return;
+      inoRun_('guardarNotaInocuidad', [ACCESS_CODE, PANEL_USUARIO, h, 'encabezado', '', this.value]).catch(function(){});
+    });
+    inoEl_('ino-tipos').addEventListener('click', function(ev){
+      var b = ev.target.closest ? ev.target.closest('.ino-tipo') : null; if(!b) return;
+      document.querySelectorAll('.ino-tipo').forEach(function(x){ x.classList.toggle('activo', x === b); });
+      INO.tipo = b.dataset.tipo; INO.editando = null; inoEl_('ino-form').style.display = 'none'; inoCargar_();
+    });
+    inoEl_('ino-nuevo').addEventListener('click', function(){ inoAbrirForm_(null); });
+    inoEl_('ino-excel').addEventListener('click', function(){ inoExportar_('excel'); });
+    inoEl_('ino-pdf').addEventListener('click', function(){ inoExportar_('pdf'); });
+    inoRun_('getSemanas', [ACCESS_CODE, PANEL_USUARIO]).then(function(r){
+      INO.semanas = (r && r.semanas) || [];
+      var hoy = (r && r.hoy) || new Date().toISOString().slice(0, 10);
+      var sel = inoEl_('ino-semana');
+      var lista = INO.semanas.filter(function(s){ return s.inicio <= hoy; }).slice(-30).reverse();
+      sel.innerHTML = '<option value="">(fechas a mano)</option>' + lista.map(function(s){ return '<option value="' + s.id + '">' + escapeHtml(s.codigo) + ' · ' + inoFechaMx_(s.inicio) + ' al ' + inoFechaMx_(s.fin) + '</option>'; }).join('');
+      var act = lista.find(function(s){ return s.inicio <= hoy && s.fin >= hoy; }) || lista[0];
+      if(act){ sel.value = act.id; inoEl_('ino-desde').value = act.inicio; inoEl_('ino-hasta').value = act.fin; }
+      inoCargar_();
+    }).catch(function(){
+      var d = new Date(), dom = new Date(d); dom.setDate(d.getDate() - d.getDay());
+      var sab = new Date(dom); sab.setDate(dom.getDate() + 6);
+      var f = function(x){ return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+      inoEl_('ino-semana').innerHTML = '<option value="">(fechas a mano)</option>'; inoEl_('ino-desde').value = f(dom); inoEl_('ino-hasta').value = f(sab);
+      inoCargar_();
+    });
+    inoRun_('getRecursosParaAvanceHuerta', [ACCESS_CODE, PANEL_USUARIO]).then(function(r){ INO.recursos = r; }).catch(function(){ INO.recursos = { equipos: [], implementos: [], operadores: [] }; });
+  }
+  var puede = puedeCapturarPestana('inocuidad');
+  inoEl_('ino-encabezado').disabled = !puede;
+}
+function inoCargarEncabezado_(){
+  var h = inoEl_('ino-huerta').value; if(!h) return;
+  inoRun_('getNotasInocuidad', [ACCESS_CODE, PANEL_USUARIO, h, 'encabezado']).then(function(r){ inoEl_('ino-encabezado').value = (r && r.notas && r.notas['']) || ''; }).catch(function(){});
+}
+function inoCargar_(){
+  var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value;
+  var cont = inoEl_('ino-contenido');
+  inoEl_('ino-nuevo').style.display = INO.tipo !== 'actividades' && puedeCapturarPestana('inocuidad') && huerta ? '' : 'none';
+  if(!huerta || !desde || !hasta){ cont.innerHTML = '<div class="avance-aviso">Elige la huerta y la semana.</div>'; return; }
+  var id = ++INO.cargaId;
+  inoStatus_('Cargando...');
+  var pCuadros = inoRun_('getCuadrosHuerta', [huerta]).then(function(c){ INO.cuadros = c || []; });
+  var p;
+  if(INO.tipo === 'actividades'){
+    p = Promise.all([pCuadros, inoRun_('getActividadesHuerta', [huerta]), inoRun_('getNotasInocuidad', [ACCESS_CODE, PANEL_USUARIO, huerta, 'actividades'])]).then(function(v){
+      INO.acts = v[1] || []; INO.notas = (v[2] && v[2].notas) || {};
+      return inoArmarActividades_(huerta, desde, hasta);
+    });
+  } else {
+    var ps = [pCuadros, inoRun_('getRegistrosInocuidad', [ACCESS_CODE, PANEL_USUARIO, { huerta: huerta, tipo: INO.tipo, desde: desde, hasta: hasta }])];
+    if(INO.tipo === 'limpieza') ps.push(inoRun_('getOrdenesParaBitacoraInocuidad', [ACCESS_CODE, PANEL_USUARIO, huerta, desde, hasta]));
+    p = Promise.all(ps).then(function(v){
+      if(!v[1] || !v[1].success) throw new Error((v[1] && v[1].error) || 'No se pudieron leer los registros.');
+      INO.registros = v[1].registros; INO.ordenes = v[2] && v[2].success ? v[2].ordenes : [];
+    });
+  }
+  p.then(function(){ if(id !== INO.cargaId) return; inoStatus_(''); inoRender_(); })
+   .catch(function(e){ if(id !== INO.cargaId) return; inoStatus_((e && e.message) || 'No se pudo cargar.', true); cont.innerHTML = ''; });
+}
+// Arma los renglones de la bitácora de actividades de campo (uno por día, actividad, operador) y el resumen por día.
+function inoArmarActividades_(huerta, desde, hasta){
+  var res = ahResumenPorActividad_(INO.acts, INO.cuadros);
+  var haEquipoDia = {}, minDia = '', nombresEq = {};
+  res.lista.forEach(function(r){
+    (r.porOperadorDia || []).forEach(function(d){
+      Object.keys(d.haEq || {}).forEach(function(eq){ var x = haEquipoDia[eq] || (haEquipoDia[eq] = {}); x[d.dia] = (x[d.dia] || 0) + d.haEq[eq]; });
+      if(!minDia || d.dia < minDia) minDia = d.dia;
+    });
+    Object.keys(r.equipoNombres || {}).forEach(function(k){ nombresEq[k] = r.equipoNombres[k]; });
+  });
+  var codigos = Object.keys(haEquipoDia);
+  var pDiesel = codigos.length ? inoRun_('getDieselParaAvance', [ACCESS_CODE, PANEL_USUARIO, codigos, minDia < desde ? minDia : desde]).catch(function(){ return { cargas: {} }; }) : Promise.resolve({ cargas: {} });
+  return pDiesel.then(function(r){
+    var diesel = ahHorasDieselPorEquipoDia_((r && r.cargas) || {}, haEquipoDia);
+    // Implemento asignado a la actividad del cuadro (respaldo si la carga de diesel no lo trae).
+    var impAct = {}; INO.acts.forEach(function(a){ if(a.implementoUnidad || a.implementoCodigo) impAct[a.trabajo + '|' + a.cuadroId] = a.implementoUnidad || a.implementoCodigo; });
+    var filas = [], dias = {};
+    res.lista.forEach(function(r){
+      (r.porOperadorDia || []).forEach(function(d){
+        if(d.dia < desde || d.dia > hasta) return;
+        var horas = null, litros = null, costo = null, imps = {};
+        Object.keys(d.haEq || {}).forEach(function(eq){
+          var x = (diesel[eq] || {})[d.dia], tot = (haEquipoDia[eq] || {})[d.dia] || 0, parte = tot > 0 ? d.haEq[eq] / tot : 0;
+          if(!x) return;
+          if(x.implemento) imps[x.implemento] = true;
+          if(x.horas !== null){ horas = (horas || 0) + x.horas * parte; }
+          if(x.litros !== null){ litros = (litros || 0) + x.litros * parte; }
+          if(x.costo !== null){ costo = (costo || 0) + x.costo * parte; }
+        });
+        if(!Object.keys(imps).length) (d.cuadroIds || []).forEach(function(cid){ var i = impAct[r.trabajo + '|' + cid]; if(i) imps[i] = true; });
+        var haCuadros = (d.cuadroIds || []).reduce(function(t, cid){ var c = INO.cuadros.find(function(x){ return String(x.id) === String(cid); }); return t + (c ? ahHaCuadro_(c) : 0); }, 0);
+        var clave = d.dia + '|' + r.trabajo + '|' + d.operador;
+        filas.push({ clave: clave, dia: d.dia, diaNombre: inoDiaSemana_(d.dia), fecha: inoFechaMx_(d.dia), cuadros: inoNombreCuadros_(d.cuadroIds), actividad: r.trabajo,
+          haCuadros: haCuadros, ha: d.ha, tractor: (d.equipos || []).join(', '), implemento: Object.keys(imps).sort().join(', '), operador: d.operador,
+          horas: horas, obs: INO.notas[clave] || '' });
+        var x = dias[d.dia] || (dias[d.dia] = { dia: d.dia, ha: 0, horas: 0, haConHoras: 0, litros: 0, costo: 0, haConCosto: 0, ops: {} });
+        x.ha += d.ha; x.ops[d.operador] = true;
+        if(horas !== null){ x.horas += horas; x.haConHoras += d.ha; }
+        if(litros !== null) x.litros += litros;
+        if(costo !== null){ x.costo += costo; x.haConCosto += d.ha; }
+      });
+    });
+    filas.sort(function(a, b){ return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : a.actividad.localeCompare(b.actividad, 'es') || a.operador.localeCompare(b.operador, 'es'); });
+    INO.filasAct = filas;
+    INO.diasAct = Object.keys(dias).sort().map(function(k){ return dias[k]; });
+  });
+}
+function inoRender_(){
+  var cont = inoEl_('ino-contenido');
+  var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value;
+  var titulo = INO.tipo === 'actividades' ? 'Control de actividades de campo' : INO_DEF[INO.tipo].titulo;
+  var banda = '<div class="ino-banda">' + (inoNumSemana_() ? 'SEMANA ' + escapeHtml(inoNumSemana_()) + ' · ' : '') + escapeHtml(titulo) + '</div>'
+    + '<div class="ino-sub">' + escapeHtml(huerta) + ' · del ' + inoFechaMx_(desde) + ' al ' + inoFechaMx_(hasta) + (inoEl_('ino-encabezado').value ? ' · ' + escapeHtml(inoEl_('ino-encabezado').value) : '') + '</div>';
+  var num = function(v, d){ return v === null || v === undefined || v === '' ? '—' : Number(v).toFixed(d === undefined ? 2 : d); };
+  if(INO.tipo === 'actividades'){
+    var puede = puedeCapturarPestana('inocuidad');
+    var A = INO.filasAct.length ? '<div class="table-wrap"><table class="ino-tabla"><thead><tr><th>Día</th><th>Fecha</th><th>Cuadros</th><th>Actividad</th><th class="num">Ha cuadros</th><th class="num">Ha avanzadas</th><th>Tractor</th><th>Implemento</th><th>Operador</th><th class="num">Horas</th><th style="min-width:180px;">Observaciones</th></tr></thead><tbody>'
+      + INO.filasAct.map(function(f, i){
+        return '<tr><td>' + f.diaNombre + '</td><td>' + f.fecha + '</td><td>' + escapeHtml(f.cuadros) + '</td><td>' + escapeHtml(f.actividad) + '</td><td class="num">' + num(f.haCuadros) + '</td><td class="num">' + num(f.ha) + '</td>'
+          + '<td>' + escapeHtml(f.tractor) + '</td><td>' + escapeHtml(f.implemento || '—') + '</td><td>' + escapeHtml(f.operador) + '</td><td class="num">' + num(f.horas, 1) + '</td>'
+          + '<td>' + (puede ? '<input type="text" class="ino-obs" data-i="' + i + '" value="' + escapeHtml(f.obs).replace(/"/g, '&quot;') + '" maxlength="500">' : escapeHtml(f.obs)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<div class="avance-aviso">Sin avance registrado en Avance Huerta en estas fechas.</div>';
+    var B = INO.diasAct.length ? '<div class="table-wrap"><table class="ino-tabla"><thead><tr><th>Día</th><th>Fecha</th><th class="num">Ha avanzadas</th><th class="num">Horas</th><th class="num">ha/h</th><th class="num">Litros diesel</th><th class="num">Costo diesel</th><th class="num">$ por ha</th><th class="num">Operadores</th></tr></thead><tbody>'
+      + INO.diasAct.map(function(d){
+        return '<tr><td>' + inoDiaSemana_(d.dia) + '</td><td>' + inoFechaMx_(d.dia) + '</td><td class="num">' + num(d.ha) + '</td><td class="num">' + (d.horas > 0 ? num(d.horas, 1) : '—') + '</td><td class="num">' + (d.horas > 0 ? num(d.haConHoras / d.horas) : '—') + '</td>'
+          + '<td class="num">' + (d.litros > 0 ? num(d.litros, 0) : '—') + '</td><td class="num">' + (d.costo > 0 ? ahMoneda_(d.costo) : '—') + '</td><td class="num">' + (d.costo > 0 ? ahMoneda_(d.costo / d.haConCosto) : '—') + '</td><td class="num">' + Object.keys(d.ops).length + '</td></tr>';
+      }).join('') + (function(){ var t = inoTotalesDias_(); return '<tr class="ino-total"><td colspan="2">Total</td><td class="num">' + num(t.ha) + '</td><td class="num">' + (t.horas > 0 ? num(t.horas, 1) : '—') + '</td><td class="num">' + (t.horas > 0 ? num(t.haConHoras / t.horas) : '—') + '</td><td class="num">' + (t.litros > 0 ? num(t.litros, 0) : '—') + '</td><td class="num">' + (t.costo > 0 ? ahMoneda_(t.costo) : '—') + '</td><td class="num">' + (t.costo > 0 ? ahMoneda_(t.costo / t.haConCosto) : '—') + '</td><td class="num">' + t.ops + '</td></tr>'; })()
+      + '</tbody></table></div>' : '';
+    cont.innerHTML = banda + '<div class="ino-sec">A. DATOS DE LA BITÁCORA</div>' + A + (B ? '<div class="ino-sec">B. RENDIMIENTO Y COSTO POR DÍA</div>' + B : '')
+      + '<div class="mnt-subtext" style="margin-top:6px;">Horas e implemento salen de las cargas de diesel (horómetro); el costo, de los litros cargados × precio de las entregas a granel. "—" = falta la siguiente carga o la lectura.</div>';
+    cont.querySelectorAll('.ino-obs').forEach(function(inp){
+      inp.addEventListener('change', function(){
+        var f = INO.filasAct[Number(inp.dataset.i)]; if(!f) return;
+        f.obs = inp.value; INO.notas[f.clave] = inp.value;
+        inoRun_('guardarNotaInocuidad', [ACCESS_CODE, PANEL_USUARIO, huerta, 'actividades', f.clave, inp.value]).then(function(r){ inoStatus_(r && r.success ? 'Observación guardada.' : ((r && r.error) || 'No se guardó.'), !(r && r.success)); })
+          .catch(function(e){ inoStatus_((e && e.message) || 'No se guardó.', true); });
+      });
+    });
+    return;
+  }
+  var def = INO_DEF[INO.tipo], puedeC = puedeCapturarPestana('inocuidad');
+  var filas = inoFilasRegistros_();
+  var html = banda;
+  if(INO.tipo === 'limpieza'){
+    html += '<div class="ino-sec">A. ÓRDENES DE TALLER CERRADAS (del sistema)</div>' + (INO.ordenes.length ? '<div class="table-wrap"><table class="ino-tabla"><thead><tr><th>Fecha</th><th>Orden</th><th>Unidad</th><th>Falla reportada</th><th>Trabajo realizado</th><th>Atendió</th>' + (puedeC ? '<th></th>' : '') + '</tr></thead><tbody>'
+      + INO.ordenes.map(function(o, i){ return '<tr><td>' + inoFechaMx_(o.fecha) + '</td><td>' + escapeHtml(o.orden) + '</td><td>' + escapeHtml(o.unidad) + '</td><td>' + escapeHtml(o.descripcion) + '</td><td>' + escapeHtml(o.trabajo || '—') + '</td><td>' + escapeHtml(o.atendio || '—') + '</td>'
+        + (puedeC ? '<td><button type="button" class="export-btn ino-de-orden" data-i="' + i + '" style="padding:3px 8px;font-size:11.5px;" title="Registrar la limpieza/mantenimiento con estos datos">+ Registrar</button></td>' : '') + '</tr>'; }).join('')
+      + '</tbody></table></div>' : '<div class="avance-aviso">Sin órdenes de taller cerradas en estas fechas.</div>')
+      + '<div class="ino-sec">B. LIMPIEZA Y MANTENIMIENTO REGISTRADOS</div>';
+  }
+  html += filas.length ? '<div class="table-wrap"><table class="ino-tabla"><thead><tr>' + def.columnas.map(function(c){ return '<th>' + escapeHtml(c[1]) + '</th>'; }).join('') + (puedeC ? '<th></th>' : '') + '</tr></thead><tbody>'
+    + filas.map(function(f, i){ return '<tr>' + def.columnas.map(function(c){ return '<td' + (c[3] ? ' class="num"' : '') + '>' + escapeHtml(f[c[0]] === undefined || f[c[0]] === '' ? '—' : f[c[0]]) + '</td>'; }).join('')
+      + (puedeC ? '<td style="white-space:nowrap;"><a href="#" class="ino-editar" data-i="' + i + '" title="Editar">✏️</a> <a href="#" class="ino-borrar" data-i="' + i + '" title="Borrar" style="color:#c0392b;">✕</a></td>' : '') + '</tr>'; }).join('')
+    + '</tbody></table></div>' : '<div class="avance-aviso">Sin registros en estas fechas.' + (puedeC ? ' Usa "+ Nuevo registro".' : '') + '</div>';
+  cont.innerHTML = html;
+  cont.querySelectorAll('.ino-editar').forEach(function(a){ a.addEventListener('click', function(e){ e.preventDefault(); inoAbrirForm_(INO.registros[Number(a.dataset.i)]); }); });
+  cont.querySelectorAll('.ino-borrar').forEach(function(a){ a.addEventListener('click', function(e){
+    e.preventDefault(); var r = INO.registros[Number(a.dataset.i)]; if(!r || !confirm('¿Borrar este registro del ' + inoFechaMx_(r.fecha) + '?')) return;
+    inoRun_('eliminarRegistroInocuidad', [ACCESS_CODE, PANEL_USUARIO, r.id]).then(function(x){ if(!x || !x.success){ alert((x && x.error) || 'No se pudo.'); return; } inoCargar_(); }).catch(function(er){ alert((er && er.message) || 'No se pudo.'); });
+  }); });
+  cont.querySelectorAll('.ino-de-orden').forEach(function(b){ b.addEventListener('click', function(){
+    var o = INO.ordenes[Number(b.dataset.i)];
+    inoAbrirForm_({ id: 0, fecha: o.fecha, datos: { equipo: o.unidad, tipoAp: 'Mantenimiento', procedimiento: (o.trabajo || o.descripcion) + ' (orden ' + o.orden + ')', responsable: o.atendio } });
+  }); });
+}
+function inoTotalesDias_(){
+  var t = { ha: 0, horas: 0, haConHoras: 0, litros: 0, costo: 0, haConCosto: 0, ops: 0 }, ops = {};
+  INO.diasAct.forEach(function(d){ t.ha += d.ha; t.horas += d.horas; t.haConHoras += d.haConHoras; t.litros += d.litros; t.costo += d.costo; t.haConCosto += d.haConCosto; Object.keys(d.ops).forEach(function(o){ ops[o] = true; }); });
+  t.ops = Object.keys(ops).length; return t;
+}
+// Registros capturados → renglones planos (cuadros como "1,2,3"; fecha de cosecha permitida = fecha + IS).
+function inoFilasRegistros_(){
+  return INO.registros.map(function(r){
+    var d = r.datos || {}, f = {};
+    Object.keys(d).forEach(function(k){ f[k] = d[k]; });
+    f.fecha = inoFechaMx_(r.fecha);
+    f.cuadros = Array.isArray(d.cuadros) ? inoNombreCuadros_(d.cuadros) : (d.cuadros || '');
+    if(d.is !== undefined && d.is !== '' && isFinite(Number(d.is))){ var x = new Date(r.fecha + 'T12:00:00'); x.setDate(x.getDate() + Number(d.is)); f.cosecha = inoFechaMx_(x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0')); }
+    return f;
+  });
+}
+function inoAbrirForm_(reg){
+  var def = INO_DEF[INO.tipo]; if(!def) return;
+  INO.editando = reg && reg.id ? reg.id : 0;
+  var d = (reg && reg.datos) || {}, rec = INO.recursos || { equipos: [], implementos: [], operadores: [] };
+  var equipos = (rec.equipos || []).concat(rec.implementos || []).map(function(e){ return e.unidad || e.codigo; }).sort(function(a, b){ return a.localeCompare(b, 'es'); });
+  var lista = function(id, vals){ return '<datalist id="' + id + '">' + vals.map(function(v){ return '<option value="' + escapeHtml(v) + '">'; }).join('') + '</datalist>'; };
+  var fechaIni = (reg && reg.fecha) || inoEl_('ino-hasta').value;
+  var campo = function(c){
+    var v = c.k === 'fecha' ? fechaIni : (d[c.k] === undefined ? '' : d[c.k]), lab = '<label>' + escapeHtml(c.l) + (c.req ? ' *' : '') + '</label>', val = escapeHtml(String(v)).replace(/"/g, '&quot;');
+    if(c.t === 'fecha') return '<div class="maq-field">' + lab + '<input type="date" data-k="fecha" value="' + val + '"></div>';
+    if(c.t === 'numero') return '<div class="maq-field">' + lab + '<input type="number" step="any" data-k="' + c.k + '" value="' + val + '"></div>';
+    if(c.t === 'area') return '<div class="maq-field ino-ancho">' + lab + '<textarea data-k="' + c.k + '" rows="2" maxlength="1500">' + escapeHtml(String(v)) + '</textarea></div>';
+    if(c.t === 'select') return '<div class="maq-field">' + lab + '<select data-k="' + c.k + '"><option value="">—</option>' + c.ops.map(function(o){ return '<option' + (o === v ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join('') + '</select></div>';
+    if(c.t === 'operador') return '<div class="maq-field">' + lab + '<input type="text" data-k="' + c.k + '" list="ino-dl-op" value="' + val + '" maxlength="200"></div>';
+    if(c.t === 'equipo') return '<div class="maq-field">' + lab + '<input type="text" data-k="' + c.k + '" list="ino-dl-eq" value="' + val + '" maxlength="200"></div>';
+    if(c.t === 'cuadros'){
+      var sel = (Array.isArray(d.cuadros) ? d.cuadros : []).map(String);
+      var cs = INO.cuadros.slice().sort(function(a, b){ return a.nombre.localeCompare(b.nombre, 'es', { numeric: true }); });
+      return '<div class="maq-field ino-ancho">' + lab + '<div class="ino-cuadros" data-k="cuadros"><label><input type="checkbox" class="ino-cu-todos"> <b>Todos</b></label>'
+        + cs.map(function(c2){ return '<label><input type="checkbox" value="' + c2.id + '"' + (sel.indexOf(String(c2.id)) >= 0 ? ' checked' : '') + '> ' + escapeHtml(ahNumeroCuadro_(c2.nombre)) + '</label>'; }).join('') + '</div></div>';
+    }
+    return '<div class="maq-field">' + lab + '<input type="text" data-k="' + c.k + '" value="' + val + '" maxlength="300"></div>';
+  };
+  var f = inoEl_('ino-form');
+  f.innerHTML = '<b style="color:var(--text);">' + (INO.editando ? 'Editar' : 'Nuevo') + ' registro · ' + escapeHtml(def.titulo) + '</b><div class="ino-form-grid" style="margin-top:8px;">' + def.campos.map(campo).join('') + '</div>'
+    + lista('ino-dl-op', (rec.operadores || [])) + lista('ino-dl-eq', equipos)
+    + '<div style="display:flex;gap:8px;margin-top:10px;"><button type="button" class="maq-save-btn" id="ino-guardar" style="max-width:160px;">Guardar</button><button type="button" class="export-btn" id="ino-cancelar">Cancelar</button></div>';
+  f.style.display = '';
+  var todos = f.querySelector('.ino-cu-todos');
+  if(todos) todos.addEventListener('change', function(){ f.querySelectorAll('.ino-cuadros input[value]').forEach(function(x){ x.checked = todos.checked; }); });
+  inoEl_('ino-cancelar').addEventListener('click', function(){ f.style.display = 'none'; INO.editando = null; });
+  inoEl_('ino-guardar').addEventListener('click', function(){
+    var datos = {}, falta = [];
+    def.campos.forEach(function(c){
+      if(c.t === 'cuadros'){ datos.cuadros = Array.from(f.querySelectorAll('.ino-cuadros input[value]:checked')).map(function(x){ return Number(x.value); }); if(c.req && !datos.cuadros.length) falta.push(c.l); return; }
+      var el = f.querySelector('[data-k="' + c.k + '"]'); var v = el ? el.value.trim() : '';
+      if(c.k !== 'fecha') datos[c.k] = v;
+      if(c.req && !v) falta.push(c.l);
+    });
+    var fecha = f.querySelector('[data-k="fecha"]').value;
+    if(falta.length){ inoStatus_('Falta: ' + falta.join(', ') + '.', true); return; }
+    inoStatus_('Guardando...');
+    inoRun_('guardarRegistroInocuidad', [ACCESS_CODE, PANEL_USUARIO, { id: INO.editando || 0, tipo: INO.tipo, huerta: inoEl_('ino-huerta').value, fecha: fecha, datos: datos }])
+      .then(function(r){ if(!r || !r.success){ inoStatus_((r && r.error) || 'No se pudo guardar.', true); return; } inoStatus_('Guardado.'); f.style.display = 'none'; INO.editando = null; inoCargar_(); })
+      .catch(function(e){ inoStatus_((e && e.message) || 'No se pudo guardar.', true); });
+  });
+  f.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+// Modelo para /export/bitacora (Excel y PDF).
+function inoModeloExport_(){
+  var huerta = inoEl_('ino-huerta').value, desde = inoEl_('ino-desde').value, hasta = inoEl_('ino-hasta').value, sem = inoNumSemana_();
+  var titulo = INO.tipo === 'actividades' ? 'Control de actividades de campo' : INO_DEF[INO.tipo].titulo;
+  var m = { titulo: (sem ? 'SEMANA ' + sem + ' · ' : '') + titulo,
+    datos: [{ etiqueta: 'Semana', valor: sem || '—' }, { etiqueta: 'Del', valor: inoFechaMx_(desde) }, { etiqueta: 'Al', valor: inoFechaMx_(hasta) }, { etiqueta: 'Huerta', valor: huerta }],
+    subtitulo: inoEl_('ino-encabezado').value || huerta, secciones: [], firmas: [] };
+  var r2 = function(v, d){ return v === null || v === undefined ? '' : Math.round(v * Math.pow(10, d === undefined ? 2 : d)) / Math.pow(10, d === undefined ? 2 : d); };
+  if(INO.tipo === 'actividades'){
+    m.secciones.push({ titulo: 'A. DATOS DE LA BITÁCORA', columnas: [
+      { header: 'Día', key: 'diaNombre', width: 10 }, { header: 'Fecha', key: 'fecha', width: 10 }, { header: 'Parcela / Cuadros', key: 'cuadros', width: 16 }, { header: 'Actividad', key: 'actividad', width: 18 },
+      { header: 'Ha de los cuadros', key: 'haCuadros', width: 9, num: true }, { header: 'Ha avanzadas', key: 'ha', width: 9, num: true }, { header: 'Tractor', key: 'tractor', width: 16 },
+      { header: 'Herramienta / implemento', key: 'implemento', width: 16 }, { header: 'Operador', key: 'operador', width: 16 }, { header: 'Horas', key: 'horas', width: 7, num: true, dec: 1, fmt: '#,##0.0' }, { header: 'Observaciones', key: 'obs', width: 22 } ],
+      filas: INO.filasAct.map(function(f){ return { diaNombre: f.diaNombre, fecha: f.fecha, cuadros: f.cuadros, actividad: f.actividad, haCuadros: r2(f.haCuadros), ha: r2(f.ha), tractor: f.tractor, implemento: f.implemento, operador: f.operador, horas: r2(f.horas, 1), obs: f.obs }; }),
+      nota: 'Verificación: ' + INO.filasAct.length + ' registro(s), todos con fecha dentro de la semana (' + inoFechaMx_(desde) + ' al ' + inoFechaMx_(hasta) + ').' });
+    var t = inoTotalesDias_();
+    m.secciones.push({ titulo: 'B. RENDIMIENTO Y COSTO POR DÍA (se calcula solo)', columnas: [
+      { header: 'Día', key: 'dia', width: 10 }, { header: 'Fecha', key: 'fecha', width: 10 }, { header: 'Ha avanzadas', key: 'ha', width: 10, num: true }, { header: 'Horas', key: 'horas', width: 8, num: true, dec: 1, fmt: '#,##0.0' },
+      { header: 'ha/h', key: 'hah', width: 8, num: true }, { header: 'Litros diesel', key: 'litros', width: 10, num: true, dec: 0, fmt: '#,##0' }, { header: 'Costo diesel', key: 'costo', width: 11, num: true, fmt: '"$"#,##0' },
+      { header: '$ por ha', key: 'porHa', width: 10, num: true, fmt: '"$"#,##0' }, { header: 'Operadores', key: 'ops', width: 9, num: true, dec: 0, fmt: '0' } ],
+      filas: INO.diasAct.map(function(d){ return { dia: inoDiaSemana_(d.dia), fecha: inoFechaMx_(d.dia), ha: r2(d.ha), horas: d.horas > 0 ? r2(d.horas, 1) : '', hah: d.horas > 0 ? r2(d.haConHoras / d.horas) : '', litros: d.litros > 0 ? Math.round(d.litros) : '',
+        costo: d.costo > 0 ? Math.round(d.costo) : '', porHa: d.costo > 0 ? Math.round(d.costo / d.haConCosto) : '', ops: Object.keys(d.ops).length }; }),
+      total: INO.diasAct.length ? { dia: 'Total', fecha: '', ha: r2(t.ha), horas: t.horas > 0 ? r2(t.horas, 1) : '', hah: t.horas > 0 ? r2(t.haConHoras / t.horas) : '', litros: t.litros > 0 ? Math.round(t.litros) : '', costo: t.costo > 0 ? Math.round(t.costo) : '', porHa: t.costo > 0 ? Math.round(t.costo / t.haConCosto) : '', ops: t.ops } : null });
+    m.firmas = ['Elaboró', 'Encargado de huerta', 'Encargado de inocuidad'];
+    return m;
+  }
+  var def = INO_DEF[INO.tipo];
+  if(INO.tipo === 'limpieza') m.secciones.push({ titulo: 'A. ÓRDENES DE TALLER CERRADAS', columnas: [
+    { header: 'Fecha', key: 'fecha', width: 10 }, { header: 'Orden', key: 'orden', width: 10 }, { header: 'Unidad', key: 'unidad', width: 18 }, { header: 'Falla reportada', key: 'descripcion', width: 26 },
+    { header: 'Trabajo realizado', key: 'trabajo', width: 30 }, { header: 'Atendió', key: 'atendio', width: 14 } ],
+    filas: INO.ordenes.map(function(o){ return { fecha: inoFechaMx_(o.fecha), orden: o.orden, unidad: o.unidad, descripcion: o.descripcion, trabajo: o.trabajo, atendio: o.atendio }; }) });
+  m.secciones.push({ titulo: (INO.tipo === 'limpieza' ? 'B. ' : 'A. ') + def.titulo.toUpperCase(), columnas: def.columnas.map(function(c){ return { header: c[1], key: c[0], width: c[2], num: !!c[3], dec: c[3] ? 1 : undefined, fmt: c[3] ? '#,##0.0' : undefined }; }),
+    filas: inoFilasRegistros_() });
+  m.firmas = def.firmas;
+  return m;
+}
+async function inoExportar_(formato){
+  if(!inoEl_('ino-huerta').value){ inoStatus_('Elige la huerta.', true); return; }
+  var m = inoModeloExport_();
+  var nombre = 'bitacora_' + INO.tipo + '_' + inoEl_('ino-huerta').value + '_' + inoEl_('ino-desde').value;
+  inoStatus_('Generando ' + (formato === 'pdf' ? 'PDF' : 'Excel') + '...');
+  try{
+    var resp = await fetch('/export/bitacora/' + formato, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: ACCESS_CODE, modelo: m, nombreArchivo: nombre }) });
+    if(!resp.ok){ var msg = 'No se pudo generar.'; try{ var e = await resp.json(); if(e && e.error) msg = e.error; }catch(x){} inoStatus_(msg, true); return; }
+    var blob = await resp.blob(), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = nombre.replace(/[^a-zA-Z0-9_-]+/g, '_') + (formato === 'pdf' ? '.pdf' : '.xlsx');
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    inoStatus_('');
+  }catch(e){ inoStatus_('No se pudo generar: ' + (e && e.message ? e.message : e), true); }
+}
+
 var AH_DIESEL_AVANCE = { clave: '', cargas: null, pidiendo: '' };
 function ahMoneda_(n, dec){ return '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: dec === undefined ? 0 : dec, maximumFractionDigits: dec === undefined ? 0 : dec }); }
 function ahRenderAvancePorDia_(lista){

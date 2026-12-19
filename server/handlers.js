@@ -1873,6 +1873,140 @@ async function corregirTiemposOrden(code, nombreUsuario, orden, tiempos) {
   return { success: true };
 }
 
+// ------------------------------------------------------------
+// Dic-2026 (Carlos): DISPONIBILIDAD de la maquinaria de Preparación de tierras — días que trabajó,
+// días inactivos y por qué (inactividad o falla mecánica con el equipo parado) y horas usadas.
+// Decisiones de Carlos:
+//  - Un día TRABAJADO = recorrido de Avance Huerta (app), o viaje del GPS (Positrace), o subió el
+//    horómetro (cargas de diesel). Si entre 2 cargas subió el horómetro pero no hay app/GPS, se marcan
+//    como trabajados los últimos ceil(horas/8) días laborables antes de la carga (sin paro ese día).
+//  - Horas = horómetro de las cargas de diesel (lectura − anterior), repartidas entre los días
+//    trabajados de ese periodo.
+//  - Laborables: lunes a sábado (domingo trabajado sí suma como trabajado).
+//  - Falla = el equipo tenía una orden de taller abierta marcada como PARO (paro_equipo 'total';
+//    sin indicar cuenta como paro, igual que en Inicio). "En uso con la falla" no es paro. Las
+//    órdenes de preventivo con paro cuentan aparte como "mantenimiento". Lo demás = inactividad.
+// Cálculo puro (para probarlo aparte):
+//  dias: ['YYYY-MM-DD'...] del rango; hoy: 'YYYY-MM-DD'; equipos: [{codigo, unidad, alta, baja}]
+//  actividad: {codigo: {dia: 'app'|'gps'}}; cargas: {codigo: [{ms, dia, lectura}]}
+//  ordenes: [{codigo, orden, desde, hasta|null, paro: bool, preventivo: bool, descripcion}]
+function calcularDisponibilidadPreparacion_(dias, hoy, equipos, actividad, cargas, ordenes) {
+  const diaSem = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
+  const medio = (d) => new Date(d + 'T18:00:00Z').getTime(); // mediodía en México (UTC-6)
+  const sumarDia = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  return equipos.map((e) => {
+    const act = Object.assign({}, actividad[e.codigo] || {});
+    const ords = ordenes.filter((o) => o.codigo === e.codigo && o.paro);
+    const paroDe = (d) => ords.find((o) => o.desde <= d && (!o.hasta || o.hasta >= d)) || null;
+    const horasDia = {};
+    // Horómetro: horas entre cargas, repartidas entre los días trabajados del periodo.
+    const cs = (cargas[e.codigo] || []).filter((c) => c.lectura !== null && Number.isFinite(c.lectura)).sort((a, b) => a.ms - b.ms);
+    for (let i = 1; i < cs.length; i++) {
+      const a = cs[i - 1], b = cs[i], h = b.lectura - a.lectura;
+      if (!(h > 0) || h > 400) continue;
+      const enPeriodo = [];
+      for (let d = sumarDia(a.dia, -1); d <= b.dia; d = sumarDia(d, 1)) { const m = medio(d); if (m > a.ms && m <= b.ms) enPeriodo.push(d); }
+      let trab = enPeriodo.filter((d) => act[d]);
+      if (!trab.length) {
+        const cand = enPeriodo.filter((d) => diaSem(d) !== 0 && !paroDe(d)).reverse();
+        trab = cand.slice(0, Math.max(1, Math.ceil(h / 8)));
+        if (!trab.length) trab = enPeriodo.slice(-1);
+        trab.forEach((d) => { if (!act[d]) act[d] = 'horometro'; });
+      }
+      trab.forEach((d) => { horasDia[d] = (horasDia[d] || 0) + h / trab.length; });
+    }
+    const cal = [];
+    const t = { laborables: 0, trabajados: 0, inactivos: 0, falla: 0, mantenimiento: 0, horas: 0 };
+    dias.forEach((d) => {
+      if (d > hoy || (e.alta && d < e.alta) || (e.baja && d > e.baja)) { cal.push({ dia: d, estado: 'fuera' }); return; }
+      const lab = diaSem(d) !== 0;
+      const horas = horasDia[d] || 0;
+      t.horas += horas;
+      if (act[d]) { cal.push({ dia: d, estado: 'trabajo', fuente: act[d], horas }); t.trabajados++; if (lab) t.laborables++; return; }
+      if (!lab) { cal.push({ dia: d, estado: 'descanso' }); return; }
+      t.laborables++;
+      const o = paroDe(d);
+      if (o) { const k = o.preventivo ? 'mantenimiento' : 'falla'; t[k]++; cal.push({ dia: d, estado: k, orden: o.orden, descripcion: o.descripcion }); return; }
+      t.inactivos++; cal.push({ dia: d, estado: 'inactivo' });
+    });
+    // Días seguidos sin trabajar hasta hoy (laborables), para ver qué equipo lleva tiempo parado.
+    let racha = 0, motivo = '';
+    for (let i = cal.length - 1; i >= 0; i--) {
+      const c = cal[i]; if (c.estado === 'fuera' || c.estado === 'descanso') continue;
+      if (c.estado === 'trabajo') break;
+      racha++; if (!motivo) motivo = c.estado;
+    }
+    const r2 = (n) => Math.round(n * 10) / 10;
+    return { codigo: e.codigo, unidad: e.unidad, laborables: t.laborables, trabajados: t.trabajados, inactivos: t.inactivos, falla: t.falla, mantenimiento: t.mantenimiento,
+      horas: r2(t.horas), horasPorDia: t.trabajados ? r2(t.horas / t.trabajados) : 0,
+      utilizacion: t.laborables ? Math.round(Math.min(t.trabajados, t.laborables) / t.laborables * 1000) / 10 : null,
+      rachaSinTrabajar: racha, rachaMotivo: motivo, calendario: cal };
+  });
+}
+
+async function getIndicadorDisponibilidadPreparacion(code, nombreUsuario, desdeCodigo, hastaCodigo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'indicadores', 'visualizar');
+  const [todas] = await pool.query('SELECT id, codigo, fecha_inicio, fecha_fin FROM semanas ORDER BY fecha_inicio');
+  const lista = todas.map(semanaDeFila_);
+  if (!lista.length) return { success: false, error: 'El catálogo de semanas está vacío.' };
+  let i = lista.findIndex((x) => x.codigo === desdeCodigo), j = lista.findIndex((x) => x.codigo === hastaCodigo);
+  const hoy = fechaMx_(new Date());
+  if (i === -1 || j === -1) {
+    let actual = lista.findIndex((x) => x.inicio <= hoy && x.fin >= hoy); if (actual === -1) actual = lista.length - 1;
+    if (j === -1) j = actual; if (i === -1) i = Math.max(0, j - 7);
+  }
+  if (i > j) { const tt = i; i = j; j = tt; }
+  if (j - i > 52) return { success: false, error: 'Elige un rango de máximo 1 año.' };
+  const rango = lista.slice(i, j + 1);
+  const d0 = rango[0].inicio, d1 = rango[rango.length - 1].fin;
+  const dias = []; for (let d = d0; d <= d1; ) { dias.push(d); const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); d = x.toISOString().slice(0, 10); }
+  const desde = new Date(d0 + 'T00:00:00Z'); desde.setUTCDate(desde.getUTCDate() - 1);
+  const hasta = new Date(d1 + 'T23:59:59Z'); hasta.setUTCDate(hasta.getUTCDate() + 1);
+  const [mq] = await pool.query("SELECT codigo_unidad, unidad, baja_fecha FROM maquinaria WHERE UPPER(departamento) = 'PREPARACION' AND (baja_fecha IS NULL OR baja_fecha >= ?)", [d0]);
+  const equipos = mq.filter((m) => !esImplemento_(m.unidad)).map((m) => ({ codigo: m.codigo_unidad, unidad: m.unidad || m.codigo_unidad, baja: m.baja_fecha ? fechaYmd_(m.baja_fecha) : null }))
+    .sort((a, b) => a.unidad.localeCompare(b.unidad, 'es', { numeric: true }));
+  if (!equipos.length) return { success: true, dias, hoy, equipos: [], semanas: rango.map((x) => ({ codigo: x.codigo, inicio: x.inicio, fin: x.fin })) };
+  const cods = equipos.map((e) => e.codigo);
+  const actividad = {};
+  const marcar = (cod, dia, fuente) => { const a = actividad[cod] || (actividad[cod] = {}); if (!a[dia] || fuente === 'app') a[dia] = fuente; };
+  const [ses] = await pool.query('SELECT codigo_unidad, fecha_inicio, fecha_fin FROM avance_huerta WHERE codigo_unidad IN (?) AND fecha_inicio <= ? AND COALESCE(fecha_fin, fecha_inicio) >= ?', [cods, hasta, desde]);
+  ses.forEach((x) => {
+    let d = fechaMx_(x.fecha_inicio); const f = fechaMx_(x.fecha_fin || x.fecha_inicio);
+    for (let k = 0; d <= f && k < 10; k++) { marcar(x.codigo_unidad, d, 'app'); const y = new Date(d + 'T12:00:00Z'); y.setUTCDate(y.getUTCDate() + 1); d = y.toISOString().slice(0, 10); }
+  });
+  // GPS (Positrace): un viaje de al menos 0.3 km o 5 min (las horas de gps_viajes ya vienen en hora de México).
+  const [vj] = await pool.query(
+    `SELECT g.codigo_unidad, DATE_FORMAT(v.inicio, '%Y-%m-%d') AS dia FROM gps_viajes v JOIN gps_equipos g ON g.equipo_gps = v.equipo_gps
+      WHERE g.codigo_unidad IN (?) AND v.sospechoso = 0 AND v.inicio BETWEEN ? AND ? AND (COALESCE(v.km, 0) >= 0.3 OR COALESCE(v.duracion_seg, 0) >= 300)
+      GROUP BY g.codigo_unidad, dia`, [cods, d0 + ' 00:00:00', d1 + ' 23:59:59']);
+  vj.forEach((x) => marcar(x.codigo_unidad, x.dia, 'gps'));
+  // Cargas de diesel (con margen hacia atrás para tener la lectura anterior).
+  const atras = new Date(desde.getTime() - 60 * 86400000);
+  const [cg] = await pool.query('SELECT codigo_unidad, fecha, lectura FROM diesel WHERE eliminado = 0 AND codigo_unidad IN (?) AND fecha BETWEEN ? AND ? ORDER BY fecha, id', [cods, atras, hasta]);
+  const cargas = {};
+  cg.forEach((x) => { const l = x.lectura === null || x.lectura === '' ? null : Number(x.lectura); (cargas[x.codigo_unidad] = cargas[x.codigo_unidad] || []).push({ ms: new Date(x.fecha).getTime(), dia: fechaMx_(x.fecha), lectura: Number.isFinite(l) ? l : null }); });
+  const [ro] = await pool.query(
+    `SELECT r.orden, r.codigo_unidad, r.fecha, r.fecha_salida, r.paro_equipo, r.descripcion, (mo.orden IS NOT NULL) AS preventivo
+       FROM reportes r LEFT JOIN mantenimiento_ordenes mo ON mo.orden = r.orden
+      WHERE r.codigo_unidad IN (?) AND r.fecha <= ? AND (r.fecha_salida IS NULL OR r.fecha_salida >= ?)`, [cods, hasta, d0]);
+  const ordenes = ro.map((x) => ({ codigo: x.codigo_unidad, orden: x.orden, desde: fechaMx_(x.fecha), hasta: x.fecha_salida ? fechaYmd_(x.fecha_salida) : null,
+    paro: String(x.paro_equipo || '').toLowerCase() !== 'uso', preventivo: !!Number(x.preventivo), descripcion: String(x.descripcion || '').split('\n')[0].slice(0, 160) }));
+  const res = calcularDisponibilidadPreparacion_(dias, hoy, equipos, actividad, cargas, ordenes);
+  const semanas = rango.map((x) => {
+    const t = { codigo: x.codigo, inicio: x.inicio, fin: x.fin, laborables: 0, trabajados: 0, inactivos: 0, falla: 0, mantenimiento: 0, horas: 0 };
+    res.forEach((e) => e.calendario.forEach((c) => {
+      if (c.dia < x.inicio || c.dia > x.fin || c.estado === 'fuera') return;
+      const lab = new Date(c.dia + 'T12:00:00Z').getUTCDay() !== 0;
+      if (c.estado === 'trabajo') { t.trabajados++; t.horas += c.horas || 0; if (lab) t.laborables++; }
+      else if (c.estado !== 'descanso') { t.laborables++; t[c.estado === 'inactivo' ? 'inactivos' : c.estado]++; }
+    }));
+    t.horas = Math.round(t.horas * 10) / 10;
+    t.utilizacion = t.laborables ? Math.round(Math.min(t.trabajados, t.laborables) / t.laborables * 1000) / 10 : null;
+    return t;
+  });
+  return { success: true, dias, hoy, equipos: res, semanas };
+}
+
 async function getIndicadorPreparacion(code, nombreUsuario, desdeCodigo, hastaCodigo) {
   await requierePermisoPanel_(code, nombreUsuario, 'indicadores', 'visualizar');
   const [todas] = await pool.query('SELECT id, codigo, fecha_inicio, fecha_fin FROM semanas ORDER BY fecha_inicio');
@@ -16445,7 +16579,7 @@ module.exports = {
   calendarioPagosSeguro_,
   estadoPolizaSeguro_,
   HUECO_SIN_DATOS_MS,
-  getIndicadorPreparacion,
+  getIndicadorPreparacion, getIndicadorDisponibilidadPreparacion, calcularDisponibilidadPreparacion_,
   calcularIndicadorPreparacion_,
   marcarReporteClaro,
   getSalariosOperadores,

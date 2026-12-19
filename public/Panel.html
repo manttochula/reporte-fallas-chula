@@ -1651,6 +1651,21 @@
   .ind-btn-mini.ind-btn-borrar{ color:#a5281c; border-color:#e0b4ae; }
   .ord-semana-chip{ display:inline-block; margin-top:4px; font-size:11.5px; border:1px solid #4c8dae; color:#4c8dae; background:transparent; border-radius:10px; padding:1px 8px; cursor:pointer; white-space:nowrap; }
 
+  /* --- Dic-2026: disponibilidad de la maquinaria de Preparación --- */
+  .disp-kpis{ display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px; }
+  .disp-kpi{ border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:120px; background:var(--panel-2); }
+  .disp-kpi b{ display:block; font-size:20px; color:var(--text); }
+  .disp-kpi span{ font-size:11.5px; color:var(--text-dim); }
+  .disp-leyenda{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--text-dim); margin:6px 0; }
+  .disp-leyenda i{ display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .disp-cal{ border-collapse:collapse; font-size:11px; }
+  .disp-cal td{ padding:1px; border:none; }
+  .disp-cal td.disp-eq{ padding:2px 8px 2px 0; white-space:nowrap; color:var(--text); font-size:12px; }
+  .disp-cal th{ font-size:9.5px; color:var(--text-dim); font-weight:400; padding:0 1px; text-align:center; }
+  .disp-dia{ width:14px; height:16px; border-radius:3px; display:block; }
+  .disp-trabajo{ background:#2e9e5b; } .disp-inactivo{ background:#e8871e; } .disp-falla{ background:#d9443c; } .disp-mantenimiento{ background:#9887ef; }
+  .disp-descanso{ background:#3a3d3f; } .disp-fuera{ background:transparent; border:1px dashed #3a3d3f; }
+  .disp-racha{ color:#e8871e; font-weight:700; } .disp-racha.falla{ color:#d9443c; }
   /* --- Indicador de Preparación de tierras --- */
   .prep-subtitulo{ display:block; margin:14px 0 6px; }
   .prep-dos-columnas{ display:grid; grid-template-columns: minmax(0,1fr); gap:4px; }
@@ -5802,6 +5817,20 @@
             </div>
           </div>
         </div>
+      </div>
+      <!-- Dic-2026 (Carlos): días inactivos y horas usadas de la maquinaria de Preparación. Ver dispCargar_ y getIndicadorDisponibilidadPreparacion. -->
+      <div class="ind-tarjeta" id="disp-tarjeta">
+        <div class="ind-tarjeta-titulo">Preparación de tierras — días inactivos y horas usadas <span class="ind-sub">(tractores del departamento Preparación · mismas semanas de arriba)</span></div>
+        <p class="ind-ayuda">Un día cuenta como <b>trabajado</b> si el equipo tuvo recorrido en Avance Huerta, se movió en el GPS o le subió el horómetro en las cargas de diesel. Los días laborables (lunes a sábado) sin trabajo son <b>falla</b> si el equipo tenía una orden de taller abierta marcada como paro (sin indicar cuenta como paro; "en uso con la falla" no), <b>mantenimiento</b> si era un preventivo, y si no, <b>inactividad</b>. Horas = horómetro de las cargas de diesel repartido entre los días trabajados.</p>
+        <div class="ind-status" id="disp-status"></div>
+        <div class="disp-kpis" id="disp-kpis"></div>
+        <div class="ind-sub prep-subtitulo">Por semana</div>
+        <div class="maq-table-wrap ind-tabla-wrap"><table class="maq-table ind-tabla" id="disp-tabla-semanas"><thead><tr><th>Semana</th><th>Fechas</th><th class="ind-num">Días laborables</th><th class="ind-num">Trabajados</th><th class="ind-num">Inactivos</th><th class="ind-num">Por falla</th><th class="ind-num">Mantenimiento</th><th>% Utilización</th><th class="ind-num">Horas usadas</th></tr></thead><tbody></tbody></table></div>
+        <div class="ind-sub prep-subtitulo">Por equipo <span class="ind-sub">(los que menos trabajaron primero)</span></div>
+        <div class="maq-table-wrap ind-tabla-wrap"><table class="maq-table ind-tabla" id="disp-tabla-equipos"><thead><tr><th>Equipo</th><th class="ind-num">Laborables</th><th class="ind-num">Trabajados</th><th class="ind-num">Inactivos</th><th class="ind-num">Por falla</th><th class="ind-num">Mant.</th><th>% Utilización</th><th class="ind-num">Horas</th><th class="ind-num">h / día trabajado</th><th>Sin trabajar hasta hoy</th></tr></thead><tbody></tbody></table></div>
+        <div class="ind-sub prep-subtitulo">Día por día <span class="ind-sub">(pasa el mouse por un cuadrito para ver el detalle)</span></div>
+        <div class="disp-leyenda"><span><i class="disp-trabajo"></i>Trabajó</span><span><i class="disp-inactivo"></i>Inactivo</span><span><i class="disp-falla"></i>Parado por falla</span><span><i class="disp-mantenimiento"></i>Mantenimiento</span><span><i class="disp-descanso"></i>Domingo</span></div>
+        <div class="maq-table-wrap" id="disp-calendario" style="overflow-x:auto;"></div>
       </div>
       <div class="ind-tarjeta" id="prep-salarios-tarjeta">
         <div class="ind-tarjeta-titulo">Salarios de operadores <span class="ind-sub">(para el costo de mano de obra de Preparación de tierras)</span></div>
@@ -29905,7 +29934,55 @@ function prepCargar_(desde, hasta){
     .withFailureHandler(function(err){ indMostrarStatus_('prep-status', (err && err.message) || 'No se pudo calcular.', true); })
     .getIndicadorPreparacion(ACCESS_CODE, PANEL_USUARIO, desde, hasta);
   prepCargarSalarios_();
+  dispCargar_(desde, hasta);
 }
+// Dic-2026 (Carlos): días inactivos y horas usadas de la maquinaria de Preparación (que no se detenga).
+var DISP_DATOS = null;
+function dispCargar_(desde, hasta){
+  if(!document.getElementById('disp-tarjeta')) return;
+  indMostrarStatus_('disp-status', 'Calculando...', false);
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ indMostrarStatus_('disp-status', (r && r.error) || 'No se pudo calcular.', true); return; }
+    DISP_DATOS = r; indMostrarStatus_('disp-status', r.equipos.length ? '' : 'No hay tractores en el departamento Preparación (Maquinaria → Departamento).', !r.equipos.length); dispRender_();
+  }).withFailureHandler(function(e){ indMostrarStatus_('disp-status', (e && e.message) || 'No se pudo calcular.', true); })
+    .getIndicadorDisponibilidadPreparacion(ACCESS_CODE, PANEL_USUARIO, desde, hasta);
+}
+function dispFecha_(d){ var p = String(d).split('-'); return p[2] + '/' + p[1]; }
+function dispRender_(){
+  var r = DISP_DATOS; if(!r) return;
+  var n = function(v, d){ return v === null || v === undefined ? '—' : Number(v).toLocaleString('es-MX', { maximumFractionDigits: d === undefined ? 1 : d }); };
+  var tot = { laborables: 0, trabajados: 0, inactivos: 0, falla: 0, mantenimiento: 0, horas: 0 };
+  r.equipos.forEach(function(e){ Object.keys(tot).forEach(function(k){ tot[k] += e[k] || 0; }); });
+  var util = tot.laborables ? Math.min(tot.trabajados, tot.laborables) / tot.laborables * 100 : null;
+  var parados = r.equipos.filter(function(e){ return e.rachaSinTrabajar >= 2; }).length;
+  document.getElementById('disp-kpis').innerHTML = [
+    [util === null ? '—' : n(util) + '%', 'Utilización (días trabajados / laborables)'], [n(tot.trabajados, 0), 'Días trabajados'], [n(tot.inactivos, 0), 'Días inactivos (sin falla)'],
+    [n(tot.falla, 0), 'Días parados por falla'], [n(tot.mantenimiento, 0), 'Días en mantenimiento'], [n(tot.horas), 'Horas usadas'],
+    [tot.trabajados ? n(tot.horas / tot.trabajados) : '—', 'Horas por día trabajado'], [parados + ' de ' + r.equipos.length, 'Equipos con 2+ días sin trabajar hoy']
+  ].map(function(k){ return '<div class="disp-kpi"><b>' + k[0] + '</b><span>' + escapeHtml(k[1]) + '</span></div>'; }).join('');
+  document.querySelector('#disp-tabla-semanas tbody').innerHTML = r.semanas.slice().reverse().map(function(w){
+    return '<tr><td>' + escapeHtml(w.codigo) + '</td><td>' + dispFecha_(w.inicio) + ' – ' + dispFecha_(w.fin) + '</td><td class="ind-num">' + w.laborables + '</td><td class="ind-num">' + w.trabajados + '</td><td class="ind-num">' + w.inactivos + '</td><td class="ind-num">' + w.falla + '</td><td class="ind-num">' + w.mantenimiento + '</td><td>' + prepBarra_(w.utilizacion) + '</td><td class="ind-num">' + n(w.horas) + '</td></tr>';
+  }).join('') || '<tr><td colspan="9" class="maq-empty">Sin semanas.</td></tr>';
+  var eqs = r.equipos.slice().sort(function(a, b){ return (a.utilizacion === null ? 999 : a.utilizacion) - (b.utilizacion === null ? 999 : b.utilizacion) || b.rachaSinTrabajar - a.rachaSinTrabajar || a.unidad.localeCompare(b.unidad, 'es'); });
+  var motivoTxt = { inactivo: 'inactivo', falla: 'por falla', mantenimiento: 'en mantenimiento' };
+  document.querySelector('#disp-tabla-equipos tbody').innerHTML = eqs.map(function(e){
+    return '<tr><td>' + escapeHtml(e.unidad) + '</td><td class="ind-num">' + e.laborables + '</td><td class="ind-num">' + e.trabajados + '</td><td class="ind-num">' + e.inactivos + '</td><td class="ind-num">' + e.falla + '</td><td class="ind-num">' + e.mantenimiento + '</td><td>' + prepBarra_(e.utilizacion) + '</td><td class="ind-num">' + n(e.horas) + '</td><td class="ind-num">' + (e.trabajados ? n(e.horasPorDia) : '—') + '</td>'
+      + '<td>' + (e.rachaSinTrabajar ? '<span class="disp-racha' + (e.rachaMotivo === 'falla' ? ' falla' : '') + '">' + e.rachaSinTrabajar + ' día' + (e.rachaSinTrabajar === 1 ? '' : 's') + ' · ' + (motivoTxt[e.rachaMotivo] || '') + '</span>' : '<span class="ind-sub">Trabajando</span>') + '</td></tr>';
+  }).join('') || '<tr><td colspan="10" class="maq-empty">Sin equipos.</td></tr>';
+  // Calendario: últimos 56 días del rango (8 semanas) para que quepa.
+  var dias = r.dias.slice(-56), ini = r.dias.length - dias.length;
+  var fuenteTxt = { app: 'recorrido en Avance Huerta', gps: 'movimiento en GPS', horometro: 'subió el horómetro (estimado)' };
+  var estadoTxt = { trabajo: 'Trabajó', inactivo: 'Inactivo (sin trabajo y sin falla)', falla: 'Parado por falla', mantenimiento: 'Mantenimiento', descanso: 'Domingo', fuera: 'Fuera del periodo' };
+  var dn = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+  document.getElementById('disp-calendario').innerHTML = '<table class="disp-cal"><thead><tr><th></th>' + dias.map(function(d){ var w = new Date(d + 'T12:00:00').getDay(); return '<th title="' + d + '">' + (w === 1 || dias.length <= 21 ? dispFecha_(d).slice(0, 2) : '') + '<br>' + dn[w] + '</th>'; }).join('') + '</tr></thead><tbody>'
+    + eqs.map(function(e){
+      return '<tr><td class="disp-eq">' + escapeHtml(e.unidad) + '</td>' + e.calendario.slice(ini).map(function(c){
+        var tip = escapeHtml(e.unidad) + ' · ' + ahFechaDia_(c.dia) + ': ' + (estadoTxt[c.estado] || c.estado) + (c.fuente ? ' (' + (fuenteTxt[c.fuente] || c.fuente) + ')' : '') + (c.horas ? ' · ' + n(c.horas) + ' h' : '') + (c.orden ? ' · orden ' + c.orden + (c.descripcion ? ': ' + c.descripcion : '') : '');
+        return '<td><span class="disp-dia disp-' + c.estado + '" title="' + tip.replace(/"/g, '&quot;') + '"></span></td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table>' + (r.dias.length > dias.length ? '<div class="ind-sub">Se muestran las últimas 8 semanas del rango.</div>' : '');
+}
+
 function prepRenderSemanas_(){
   const tbody = document.querySelector('#prep-tabla-semanas tbody');
   if(!PREP_DATOS){ tbody.innerHTML = ''; return; }

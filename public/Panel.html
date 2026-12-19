@@ -12202,9 +12202,62 @@ function ahRenderMapaActividad_(){
     });
   });
   if(!bounds.isEmpty()) AH_GOOGLE_MAP_ACTIVIDAD.fitBounds(bounds);
+  ahDibujarRecorridosActividad_(trabajo);
   var res = ahResumenPorActividad_(AH_ACTIVIDADES, AH_CUADROS).lista.find(function(r){ return r.trabajo === trabajo; });
   document.getElementById('ah-actividad-mapa-leyenda').innerHTML = '<b style="color:var(--text);">' + escapeHtml(trabajo) + (res ? ': ' + res.pctConParcial + '% de avance (' + res.pctCompletado + '% en cuadros completos)' : '') + '</b>'
-    + '<span><i style="background:#2ecc71"></i>Completado</span><span><i style="background:#E8871E"></i>En avance</span><span><i style="background:#ffffff;opacity:.5"></i>Pendiente</span><span><i style="background:#9A9D9E;opacity:.4"></i>Sin esta actividad</span>';
+    + '<span><i style="background:#2ecc71"></i>Completado</span><span><i style="background:#E8871E"></i>En avance</span><span><i style="background:#ffffff;opacity:.5"></i>Pendiente</span><span><i style="background:#9A9D9E;opacity:.4"></i>Sin esta actividad</span>'
+    + '<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="ah-act-ver-recorridos" style="width:auto;margin:0;"' + (AH_ACT_RECORRIDOS.ver ? ' checked' : '') + '> Recorridos de los equipos</label><span id="ah-act-recorridos-ley" style="display:inline-flex;gap:10px;flex-wrap:wrap;"></span>';
+  var chk = document.getElementById('ah-act-ver-recorridos');
+  if(chk) chk.addEventListener('change', function(){ AH_ACT_RECORRIDOS.ver = chk.checked; try{ localStorage.setItem('ah_act_recorridos', chk.checked ? '1' : '0'); }catch(e){} ahDibujarRecorridosActividad_(trabajo); });
+  ahLeyendaRecorridosActividad_();
+}
+
+// Dic-2026 (Carlos): "rayado" de los recorridos de los equipos que trabajaron la actividad, tenue y
+// suavizado (promedio móvil de 5 puntos) para que no tape los porcentajes. Se pide una vez por
+// huerta+actividad (getRecorridosActividadHuerta) y se guarda en memoria.
+var AH_ACT_RECORRIDOS = { clave: '', datos: null, pidiendo: '', lineas: [], ver: (function(){ try{ return localStorage.getItem('ah_act_recorridos') !== '0'; }catch(e){ return true; } })() };
+function ahSuavizarRecorrido_(pts, n){
+  if(pts.length < 3) return pts.map(function(p){ return { lat: p[0], lng: p[1] }; });
+  var r = Math.floor((n || 5) / 2), out = [];
+  for(var i = 0; i < pts.length; i++){
+    var a = Math.max(0, i - r), b = Math.min(pts.length - 1, i + r), la = 0, ln = 0;
+    for(var j = a; j <= b; j++){ la += pts[j][0]; ln += pts[j][1]; }
+    out.push({ lat: la / (b - a + 1), lng: ln / (b - a + 1) });
+  }
+  out[0] = { lat: pts[0][0], lng: pts[0][1] }; out[out.length - 1] = { lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] };
+  return out;
+}
+function ahColorRecorridoActividad_(r){ return r.codigoUnidad ? ahColorGrupoHistorico_('equipo:' + r.codigoUnidad) : ahColorGrupoHistorico_('sesion:' + r.avanceId); }
+function ahLeyendaRecorridosActividad_(){
+  var el = document.getElementById('ah-act-recorridos-ley'); if(!el) return;
+  var d = AH_ACT_RECORRIDOS.datos;
+  if(!AH_ACT_RECORRIDOS.ver || !d || !d.length){ el.innerHTML = AH_ACT_RECORRIDOS.ver && AH_ACT_RECORRIDOS.pidiendo ? '<span>Cargando recorridos…</span>' : ''; return; }
+  var vistos = {};
+  el.innerHTML = d.filter(function(r){ var k = r.codigoUnidad || r.equipo || ('s' + r.avanceId); if(vistos[k]) return false; vistos[k] = true; return true; })
+    .map(function(r){ return '<span><i style="background:' + ahColorRecorridoActividad_(r) + ';height:3px;vertical-align:3px;"></i>' + escapeHtml(r.equipo || r.operador || 'Sin equipo') + '</span>'; }).join('');
+}
+function ahDibujarRecorridosActividad_(trabajo){
+  (AH_ACT_RECORRIDOS.lineas || []).forEach(function(l){ l.setMap(null); });
+  AH_ACT_RECORRIDOS.lineas = [];
+  if(!AH_GOOGLE_MAP_ACTIVIDAD || typeof google === 'undefined' || !google.maps) return;
+  if(!AH_ACT_RECORRIDOS.ver){ ahLeyendaRecorridosActividad_(); return; }
+  var clave = AH_HUERTA_ACTUAL + '|' + trabajo;
+  if(AH_ACT_RECORRIDOS.clave !== clave){
+    if(AH_ACT_RECORRIDOS.pidiendo === clave) return;
+    AH_ACT_RECORRIDOS.pidiendo = clave; AH_ACT_RECORRIDOS.datos = null; ahLeyendaRecorridosActividad_();
+    google.script.run.withSuccessHandler(function(r){
+      AH_ACT_RECORRIDOS.pidiendo = ''; AH_ACT_RECORRIDOS.clave = clave; AH_ACT_RECORRIDOS.datos = (r && r.recorridos) || [];
+      if(AH_ACTIVIDADES_FILTRO_TRABAJO === trabajo) ahDibujarRecorridosActividad_(trabajo);
+      ahLeyendaRecorridosActividad_();
+    }).withFailureHandler(function(){ AH_ACT_RECORRIDOS.pidiendo = ''; AH_ACT_RECORRIDOS.clave = clave; AH_ACT_RECORRIDOS.datos = []; ahLeyendaRecorridosActividad_(); })
+      .getRecorridosActividadHuerta(ACCESS_CODE, PANEL_USUARIO, AH_HUERTA_ACTUAL, trabajo);
+    return;
+  }
+  (AH_ACT_RECORRIDOS.datos || []).forEach(function(r){
+    AH_ACT_RECORRIDOS.lineas.push(new google.maps.Polyline({ path: ahSuavizarRecorrido_(r.puntos, 5), map: AH_GOOGLE_MAP_ACTIVIDAD, clickable: false, zIndex: 2,
+      strokeColor: ahColorRecorridoActividad_(r), strokeOpacity: 0.45, strokeWeight: 1.5 }));
+  });
+  ahLeyendaRecorridosActividad_();
 }
 
 document.getElementById('ah-avance-actividades').addEventListener('click', function(ev){

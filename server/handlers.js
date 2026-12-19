@@ -8812,6 +8812,35 @@ async function getRecorridosPorFecha(code, nombreUsuario, huerta, fecha) {
   }));
 }
 
+// Dic-2026 (Carlos): el "rayado" de los recorridos que trabajaron una ACTIVIDAD, para dibujarlo
+// tenue en el mapa de avance de esa actividad. Recorridos = los que aportaron avance a esa
+// actividad en la huerta (huerta_actividades_aportes). Se adelgaza (un punto cada ~6 m, máx.
+// ~40 000 puntos en total) para que el mapa no se haga pesado.
+async function getRecorridosActividadHuerta(code, nombreUsuario, huerta, trabajo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  const h = String(huerta || '').trim(), t = String(trabajo || '').trim();
+  if (!h || !t) return { success: true, recorridos: [] };
+  const [ses] = await pool.query(
+    `SELECT DISTINCT s.id, s.nombre, s.codigo_unidad, m.unidad AS equipoUnidad
+       FROM huerta_actividades a
+       JOIN huerta_actividades_aportes x ON x.actividad_id = a.id
+       JOIN avance_huerta s ON s.id = x.avance_id
+       LEFT JOIN maquinaria m ON m.codigo_unidad = s.codigo_unidad
+      WHERE LOWER(TRIM(a.huerta)) = LOWER(TRIM(?)) AND a.trabajo = ? AND x.pasadas > 0`, [h, t]);
+  if (!ses.length) return { success: true, recorridos: [] };
+  const [pts] = await pool.query('SELECT avance_id, lat, lng, capturado_en FROM avance_huerta_puntos WHERE avance_id IN (?) ORDER BY avance_id, capturado_en, id', [ses.map((x) => x.id)]);
+  const porSes = {};
+  pts.forEach((p) => { (porSes[p.avance_id] = porSes[p.avance_id] || []).push({ lat: Number(p.lat), lng: Number(p.lng), capturadoEn: p.capturado_en }); });
+  const total = pts.length, paso = total > 40000 ? Math.max(6, 6 * total / 40000) : 6;
+  const recorridos = ses.map((x) => {
+    const lista = filtrarSaltosGps_(porSes[x.id] || []);
+    const out = []; let ult = null;
+    lista.forEach((p, i) => { if (!ult || i === lista.length - 1 || distanciaMetros_(ult, p) >= paso) { out.push([Math.round(p.lat * 1e6) / 1e6, Math.round(p.lng * 1e6) / 1e6]); ult = p; } });
+    return { avanceId: x.id, operador: x.nombre || '', codigoUnidad: x.codigo_unidad || '', equipo: x.equipoUnidad || x.codigo_unidad || '', puntos: out };
+  }).filter((r) => r.puntos.length > 1);
+  return { success: true, recorridos };
+}
+
 // ------------------------------------------------------------
 // Avance por RANGO de fechas y horas + RALENTÍ (petición de Carlos,
 // oct-2026): "si estoy viendo hoy a las 5 pm, quiero ver cuánto avanzó de
@@ -16567,6 +16596,7 @@ module.exports = {
   getAvanceAbierto,
   getAvanceHuerta,
   getRecorridosPorFecha,
+  getRecorridosActividadHuerta,
   eliminarHistoricoAvanceHuerta,
   guardarCuadroHuerta,
   eliminarCuadroHuerta,

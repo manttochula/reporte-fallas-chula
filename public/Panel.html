@@ -32605,7 +32605,7 @@ document.getElementById('ll-f-guardar').addEventListener('click', function(){
   var datos = { codigoUnidad: LL_UNIDAD.codigoUnidad, posiciones: pos, tipo: document.getElementById('ll-f-tipo').value, fecha: document.getElementById('ll-f-fecha').value,
     lectura: document.getElementById('ll-f-lectura').value, marca: document.getElementById('ll-f-marca').value, medidaLlanta: document.getElementById('ll-f-medida').value,
     costo: document.getElementById('ll-f-costo').value, orden: document.getElementById('ll-f-orden').value, notas: document.getElementById('ll-f-notas').value,
-    facturaUrl: LL_FACTURA ? LL_FACTURA.url : '' };
+    facturaUrl: LL_FACTURA ? LL_FACTURA.url : '', facturaUuid: LL_FACTURA && LL_FACTURA.factura ? (LL_FACTURA.factura.uuid || '') : '' };
   var b = this; b.disabled = true; llStatus_('ll-f-status', 'Guardando...');
   google.script.run
     .withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ llStatus_('ll-f-status', (r && r.error) || 'No se pudo guardar.', true); return; } LL_ULTIMO_FOLIO = r.folio || ''; llRecargarModal_(); })

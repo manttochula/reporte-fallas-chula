@@ -4567,3 +4567,8 @@ CREATE TABLE IF NOT EXISTS conector_paquetes (
   actualizado DATETIME     DEFAULT NULL,
   payload     MEDIUMTEXT   NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026: UUID de la factura de las llantas (para ligarla con Contabilidad en la Conciliación contable).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'factura_uuid');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN factura_uuid VARCHAR(40) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

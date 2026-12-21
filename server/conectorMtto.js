@@ -130,6 +130,17 @@ function folioEnTexto(folio, texto) {
   if (f.length < 3) return false;
   return new RegExp('(^|[^0-9])0*' + f + '([^0-9]|$)').test(normTxt(texto));
 }
+// Código corto de la unidad ("AF-511-6115 JD" → "AF511") y si aparece en el texto (AF511, AF-511, AF 511, "511,640" tras AF).
+function codigoUnidad(unidad) {
+  const m = /([A-Z]{2,4})\s*-?\s*(\d{2,5})/.exec(normTxt(unidad));
+  return m ? m[1] + m[2] : '';
+}
+function unidadEnTexto(codigo, texto) {
+  if (!codigo) return false;
+  const t = normTxt(texto).replace(/([A-Z]{2,4})[\s-]?(\d{2,5})/g, '$1$2');
+  return new RegExp('(^|[^A-Z0-9])' + codigo + '([^0-9]|$)').test(t);
+}
+const diasEntre = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
 function serieFolioEnTexto(serie, folio, texto) {
   if (!serie || !folio) return false;
   return new RegExp('\\b' + String(serie).toUpperCase().replace(/[^A-Z0-9]/g, '') + '\\s*-?\\s*0*' + String(folio).replace(/^0+/, '') + '\\b').test(normTxt(texto));
@@ -155,6 +166,8 @@ function conciliar(sistema, gastos, compras) {
     ['uuid', (s, g) => s.uuid && g.uuid && s.uuid === g.uuid, true],
     ['folio', (s, g) => s.facturaFolio && (folioEnTexto(s.facturaFolio, g.conceptoMovimiento) || folioEnTexto(s.facturaFolio, g.referencia)), false],
     ['serie y folio', (s, g) => serieFolioEnTexto(s.ocSerie, s.ocFolio, g.referencia) || serieFolioEnTexto(s.ocSerie, s.ocFolio, g.conceptoMovimiento) || serieFolioEnTexto(s.facturaSerie, s.facturaFolio, g.referencia), false],
+    // e329: sin UUID ni folio (p. ej. llantas capturadas a mano): la unidad aparece en el concepto y el importe es igual (±$1).
+    ['unidad e importe', (s, g) => s.unidadCodigo && unidadEnTexto(s.unidadCodigo, g.conceptoMovimiento) && Math.abs(g.neto - s.importe) <= 1, false],
   ];
   for (const [nombre, f, varios] of reglas) {
     sistema.forEach((s) => {
@@ -200,4 +213,4 @@ function conciliar(sistema, gastos, compras) {
   return { resumen, sistema, gastos };
 }
 
-module.exports = { crearRutas, leerPayload, mesesEntre, mapaCuentas, conceptoDeCuenta, conciliar, CONCEPTOS, CLAVE_RE, sha256, folioEnTexto, serieFolioEnTexto };
+module.exports = { codigoUnidad, unidadEnTexto, crearRutas, leerPayload, mesesEntre, mapaCuentas, conceptoDeCuenta, conciliar, CONCEPTOS, CLAVE_RE, sha256, folioEnTexto, serieFolioEnTexto };

@@ -2910,8 +2910,9 @@ async function sistemaCostosContables_(d0, d1) {
     if (t.gasolina) items.push(Object.assign({}, base, { key: 'fg' + f.id, concepto: 'combustible', importe: Math.round((Number(t.gasolina.subtotal) || 0) * 100) / 100, descripcion: 'Gasolina (base)' }));
   });
   const [lls] = await pool.query(
-    `SELECT e.folio, MIN(e.id) AS id, MIN(e.fecha) AS fecha, SUM(e.costo) AS costo, COUNT(*) AS n, MAX(e.notas) AS notas, MAX(e.marca) AS marca, MAX(e.medida_llanta) AS medida,
-            m.codigo_unidad, m.unidad, m.tipo_unidad, m.placa, m.usa_gasolina, m.combustible_automotriz_tipo, m.empresa_id
+    `SELECT MAX(e.folio) AS folio, MIN(e.id) AS id, MIN(e.fecha) AS fecha, SUM(e.costo) AS costo, COUNT(*) AS n, MAX(e.notas) AS notas, MAX(e.marca) AS marca, MAX(e.medida_llanta) AS medida,
+            m.codigo_unidad, MAX(m.unidad) AS unidad, MAX(m.tipo_unidad) AS tipo_unidad, MAX(m.placa) AS placa, MAX(m.usa_gasolina) AS usa_gasolina,
+            MAX(m.combustible_automotriz_tipo) AS combustible_automotriz_tipo, MAX(m.empresa_id) AS empresa_id
        FROM llantas_eventos e JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad
       WHERE e.tipo = 'montaje' AND e.costo IS NOT NULL AND e.fecha BETWEEN ? AND ?
         AND (e.orden IS NULL OR NOT EXISTS (SELECT 1 FROM ordenes_compra o WHERE o.orden = e.orden AND o.estado <> 'cancelada'))

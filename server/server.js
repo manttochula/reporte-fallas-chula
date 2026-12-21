@@ -46,6 +46,9 @@ app.use('/api', (req, res, next) => {
 });
 app.use('/api', express.text({ type: 'text/plain', limit: '25mb' }));
 
+// Dic-2026: conector de Mantenimientos 2.0 (CONTPAQi → conciliación contable). Ver server/conectorMtto.js.
+require('./conectorMtto').crearRutas(app, require('./db'));
+
 // Fotos/videos: en tu computadora se sirven directo desde la carpeta
 // /uploads (igual que siempre); si el sistema está configurado para
 // guardarlas en la nube (ver server/storage.js), en vez de eso se

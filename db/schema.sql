@@ -4555,3 +4555,15 @@ CREATE TABLE IF NOT EXISTS huerta_caminos_aportes (
   PRIMARY KEY (actividad_id, avance_id, dia),
   INDEX idx_hcap_avance (avance_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dic-2026 (Carlos): paquetes del conector de Mantenimientos 2.0 (CONTPAQi Comercial y Contabilidad).
+-- Una fila por paquete (clave = existencias:EMP | salidas:EMP:AAAA-MM | compras:EMP:AAAA-MM | gastos:EMP:AAAA-MM),
+-- payload = JSON comprimido con gzip, en base64, tal como lo manda el conector. Ver server/conectorMtto.js.
+CREATE TABLE IF NOT EXISTS conector_paquetes (
+  clave       VARCHAR(60)  NOT NULL PRIMARY KEY,
+  hash        CHAR(64)     NOT NULL,
+  filas       INT          NOT NULL DEFAULT 0,
+  tomada_en   DATETIME     DEFAULT NULL,
+  actualizado DATETIME     DEFAULT NULL,
+  payload     MEDIUMTEXT   NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

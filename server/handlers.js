@@ -15,6 +15,7 @@ const ocProv = require('./ordenCompraProveedor');
 const facComb = require('./facturasCombustible.js');
 const llFact = require('./llantasFactura.js');
 const caminosGeo = require('./caminos.js');
+const conMtto = require('./conectorMtto.js');
 const {
   preguntarleAClaudeSobreDocumento_,
   preguntarleAClaudeSobreImagen_,
@@ -2816,6 +2817,151 @@ async function verPasswordMecanicoTaller(code, nombreUsuario, id) {
   if (!clave) return { success: false, error: 'No está disponible: se puso antes de que se guardara para verla. Ponle una contraseña nueva (Editar → Contraseña nueva).' };
   await registrarAuditoria_('usuarios', u.nombre, 'ver_contrasena', nombreUsuario, 'Vio la contraseña del mecánico');
   return { success: true, password: clave };
+}
+
+
+// ---- Conciliación contable: costos del sistema contra Contabilidad (dic-2026) ----
+// Los datos de CONTPAQi llegan con el conector de Mantenimientos 2.0 (server/conectorMtto.js) a conector_paquetes.
+// Sistema = órdenes de compra con factura (importe sin IVA = subtotal − descuento), facturas de combustible (diésel:
+// base + todo el IEPS de la factura, como lo registra Contabilidad; gasolina: base) y llantas montadas que no van
+// ligadas a una OC. Contabilidad = cargo − abono de las cuentas de los 6 conceptos (sin ajustes ni IEPS que no es
+// de combustible, que se muestran aparte).
+function claveEmpresaConector_(e) {
+  const s = String((e && e.siglas) || '').trim().toUpperCase();
+  if (/^[A-Z0-9]{2,10}$/.test(s)) return s;
+  const n = String((e && e.nombre) || '').toUpperCase();
+  if (/GOLFO/.test(n)) return 'CBG';
+  if (/PAPAYA|GENETIC/.test(n)) return 'DGP';
+  if (/GAMA/.test(n)) return 'GAMA2';
+  if (/CHULA/.test(n)) return 'CBM';
+  return '';
+}
+const PERMISO_CONCILIACION_ = ['costo_refacciones', 'indicadores'];
+async function estadoConectorMtto_() {
+  const [cfg] = await pool.query("SELECT clave, valor, actualizado_en FROM configuracion WHERE clave IN ('conector_mtto_estado', 'conector_mtto_solicitud', 'conector_mtto_llave')");
+  const v = {}; cfg.forEach((r) => { v[r.clave] = r; });
+  let estado = null, sol = {};
+  try { estado = v.conector_mtto_estado ? JSON.parse(v.conector_mtto_estado.valor) : null; } catch (e) { estado = null; }
+  try { sol = v.conector_mtto_solicitud ? JSON.parse(v.conector_mtto_solicitud.valor) || {} : {}; } catch (e) { sol = {}; }
+  const [paq] = await pool.query('SELECT clave, filas, tomada_en, actualizado FROM conector_paquetes ORDER BY clave');
+  const porEmpresa = {};
+  paq.forEach((p) => {
+    const partes = p.clave.split(':'), tipo = partes[0], emp = partes.length >= 2 && /^[A-Z]/.test(partes[1]) && !/^\d/.test(partes[1]) ? partes[1] : 'CBM (1.0)';
+    const e = porEmpresa[emp] = porEmpresa[emp] || { empresa: emp, paquetes: 0, compras: 0, gastos: 0, ultimo: null, desde: null, hasta: null };
+    e.paquetes++; if (tipo === 'compras') e.compras++; if (tipo === 'gastos') e.gastos++;
+    const mes = partes[partes.length - 1]; if (/^\d{4}-\d{2}$/.test(mes) && tipo === 'gastos') { if (!e.desde || mes < e.desde) e.desde = mes; if (!e.hasta || mes > e.hasta) e.hasta = mes; }
+    const t = p.tomada_en ? new Date(p.tomada_en) : null; if (t && (!e.ultimo || t > e.ultimo)) e.ultimo = t;
+  });
+  const horas = estado && estado.ultimoContacto ? (Date.now() - Date.parse(estado.ultimoContacto)) / 3600000 : null;
+  return { conectado: !!estado, ultimoContacto: estado ? estado.ultimoContacto : null, version: estado ? estado.version : '', semaforo: horas === null ? 'gris' : horas < 8 ? 'verde' : horas < 24 ? 'amarillo' : 'rojo',
+    resumen: estado ? estado.empresas : [], sinCoincidencia: estado ? estado.sinCoincidencia : [], serviciosSinConcepto: estado ? estado.serviciosSinConcepto : 0,
+    solicitud: { pendiente: !!sol.pendiente, completa: !!sol.completa, atendida: sol.atendida || null }, tieneLlave: !!(v.conector_mtto_llave && v.conector_mtto_llave.valor),
+    llaveCreada: v.conector_mtto_llave ? isoOrNull(v.conector_mtto_llave.actualizado_en) : null,
+    empresas: Object.values(porEmpresa).map((e) => Object.assign(e, { ultimo: isoOrNull(e.ultimo) })).sort((a, b) => a.empresa.localeCompare(b.empresa)) };
+}
+async function getEstadoConectorMtto(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_CONCILIACION_.concat(['usuarios']), 'visualizar');
+  return Object.assign({ success: true }, await estadoConectorMtto_());
+}
+// La llave se muestra UNA sola vez; aquí solo queda su SHA-256. Generar otra invalida la anterior.
+async function generarLlaveConectorMtto(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, 'usuarios', 'capturar');
+  const llave = 'mtto_' + crypto.randomBytes(24).toString('base64url');
+  await guardarConfigOc_('conector_mtto_llave', conMtto.sha256(llave));
+  await registrarAuditoria_('configuracion', 'conector_mtto_llave', 'generar', nombreUsuario, 'Llave nueva del conector de Mantenimientos');
+  return { success: true, llave };
+}
+async function solicitarLecturaConectorMtto(code, nombreUsuario, completa) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_CONCILIACION_.concat(['usuarios']), 'visualizar');
+  await guardarConfigOc_('conector_mtto_solicitud', JSON.stringify({ pendiente: true, completa: !!completa, pedida: new Date().toISOString(), por: nombreUsuario || '' }));
+  return { success: true };
+}
+
+async function sistemaCostosContables_(d0, d1) {
+  const [emps] = await pool.query('SELECT id, nombre, siglas FROM empresas');
+  const claveDe = {}; emps.forEach((e) => { claveDe[e.id] = claveEmpresaConector_(e); });
+  const mesDe = (f) => fechaYmd_(f).slice(0, 7);
+  const items = [], ocSinFactura = [];
+  const [ocs] = await pool.query(
+    `SELECT o.id, o.orden, o.serie, o.folio, o.fecha, o.factura_fecha, o.factura_uuid, o.factura_serie, o.factura_folio, o.factura_total, o.factura_xml_url,
+            o.subtotal, o.descuento, o.total, o.cuenta_numero, o.cuenta_nombre, o.segmento, o.huerta, o.gasto_estado, o.gasto_oc_serie, o.gasto_oc_folio, o.empresa_id,
+            p.nombre AS proveedor, p.rfc
+       FROM ordenes_compra o LEFT JOIN proveedores p ON p.id = o.proveedor_id
+      WHERE o.estado <> 'cancelada' AND COALESCE(o.factura_fecha, o.fecha) >= ? AND COALESCE(o.factura_fecha, o.fecha) < DATE_ADD(?, INTERVAL 1 DAY)`, [d0, d1]);
+  ocs.forEach((o) => {
+    const conFactura = !!(o.factura_uuid || o.factura_xml_url || o.factura_total !== null || o.gasto_estado === 'convertido');
+    const it = { key: 'oc' + o.id, origen: 'oc', empresa: claveDe[o.empresa_id] || '', fecha: fechaYmd_(o.factura_fecha || o.fecha), mes: mesDe(o.factura_fecha || o.fecha),
+      cuenta: o.cuenta_numero || '', cuentaNombre: o.cuenta_nombre || '', importe: Math.round(((Number(o.subtotal) || 0) - (Number(o.descuento) || 0)) * 100) / 100,
+      uuid: String(o.factura_uuid || '').toUpperCase(), rfc: String(o.rfc || '').toUpperCase(), proveedor: o.proveedor || '', facturaSerie: o.factura_serie || '', facturaFolio: o.factura_folio || '',
+      ocSerie: o.gasto_oc_serie || o.serie || '', ocFolio: o.gasto_oc_folio || o.folio || '', documento: 'OC ' + [o.serie, o.folio].filter(Boolean).join(' ') + (o.orden ? ' · ' + o.orden : ''),
+      descripcion: [o.cuenta_nombre, o.huerta].filter(Boolean).join(' · ') };
+    if (conFactura) items.push(it); else ocSinFactura.push(it);
+  });
+  const [fcs] = await pool.query(
+    `SELECT f.id, f.empresa_id, f.fecha_factura, f.fecha_hasta, f.uuid, f.serie, f.folio, f.rfc_emisor, f.nombre_emisor, f.detalle FROM combustible_facturas f
+      WHERE f.eliminado = 0 AND COALESCE(f.fecha_factura, f.fecha_hasta) >= ? AND COALESCE(f.fecha_factura, f.fecha_hasta) < DATE_ADD(?, INTERVAL 1 DAY)`, [d0, d1]);
+  fcs.forEach((f) => {
+    let t = {}; try { t = JSON.parse(f.detalle || '{}') || {}; } catch (e) { t = {}; }
+    const iepsTodo = ['diesel', 'gasolina'].reduce((a, k) => a + (Number(t[k] && t[k].ieps) || 0), 0);
+    const base = { origen: 'combustible', empresa: claveDe[f.empresa_id] || '', fecha: fechaYmd_(f.fecha_factura || f.fecha_hasta), mes: mesDe(f.fecha_factura || f.fecha_hasta),
+      uuid: String(f.uuid || '').toUpperCase(), rfc: String(f.rfc_emisor || '').toUpperCase(), proveedor: f.nombre_emisor || '', facturaSerie: f.serie || '', facturaFolio: f.folio || '',
+      documento: 'Factura combustible ' + [f.serie, f.folio].filter(Boolean).join(' ') };
+    if (t.diesel || iepsTodo) items.push(Object.assign({}, base, { key: 'fd' + f.id, concepto: 'diesel_ieps', importe: Math.round(((Number(t.diesel && t.diesel.subtotal) || 0) + iepsTodo) * 100) / 100, descripcion: 'Diésel + IEPS' }));
+    if (t.gasolina) items.push(Object.assign({}, base, { key: 'fg' + f.id, concepto: 'combustible', importe: Math.round((Number(t.gasolina.subtotal) || 0) * 100) / 100, descripcion: 'Gasolina (base)' }));
+  });
+  const [lls] = await pool.query(
+    `SELECT e.folio, MIN(e.id) AS id, MIN(e.fecha) AS fecha, SUM(e.costo) AS costo, COUNT(*) AS n, MAX(e.notas) AS notas, MAX(e.marca) AS marca, MAX(e.medida_llanta) AS medida,
+            m.codigo_unidad, m.unidad, m.tipo_unidad, m.placa, m.usa_gasolina, m.combustible_automotriz_tipo, m.empresa_id
+       FROM llantas_eventos e JOIN maquinaria m ON m.codigo_unidad = e.codigo_unidad
+      WHERE e.tipo = 'montaje' AND e.costo IS NOT NULL AND e.fecha BETWEEN ? AND ?
+        AND (e.orden IS NULL OR NOT EXISTS (SELECT 1 FROM ordenes_compra o WHERE o.orden = e.orden AND o.estado <> 'cancelada'))
+      GROUP BY COALESCE(e.folio, e.id), m.codigo_unidad`, [d0, d1]);
+  lls.forEach((l) => {
+    const g = grupoLlantas_(l);
+    const fm = /Fact\.\s*([A-Z0-9-]+)?\s*(\d{3,})/i.exec(l.notas || '');
+    items.push({ key: 'll' + l.id, origen: 'llantas', empresa: claveDe[l.empresa_id] || '', fecha: fechaYmd_(l.fecha), mes: mesDe(l.fecha), concepto: g === 'otros' ? '' : g,
+      importe: Math.round((Number(l.costo) || 0) * 100) / 100, uuid: '', rfc: '', proveedor: '', facturaSerie: fm && fm[1] ? fm[1] : '', facturaFolio: fm ? fm[2] : '',
+      documento: 'Llantas ' + (l.folio || '') + ' · ' + l.unidad, descripcion: l.n + ' llanta(s) ' + [l.marca, l.medida].filter(Boolean).join(' ') });
+  });
+  return { items, ocSinFactura };
+}
+
+// filtros: { desde: 'AAAA-MM', hasta: 'AAAA-MM' }
+async function getConciliacionContable(code, nombreUsuario, filtros) {
+  await requierePermisoPanel_(code, nombreUsuario, PERMISO_CONCILIACION_, 'visualizar');
+  const f = filtros || {};
+  const hoy = fechaMexico_().slice(0, 7);
+  let desde = /^\d{4}-\d{2}$/.test(f.desde || '') ? f.desde : hoy, hasta = /^\d{4}-\d{2}$/.test(f.hasta || '') ? f.hasta : hoy;
+  if (desde > hasta) [desde, hasta] = [hasta, desde];
+  const meses = conMtto.mesesEntre(desde, hasta);
+  if (meses.length > 24) return { success: false, error: 'Elige como máximo 24 meses.' };
+  const d0 = desde + '-01', ult = new Date(Date.UTC(Number(hasta.slice(0, 4)), Number(hasta.slice(5, 7)), 0)), d1 = ult.toISOString().slice(0, 10);
+  const [paqs] = await pool.query("SELECT clave, payload FROM conector_paquetes WHERE clave LIKE 'gastos:%' OR clave LIKE 'compras:%'");
+  const gastos = [], compras = [];
+  const empresasConector = new Set();
+  paqs.forEach((p) => {
+    const [tipo, emp, mes] = p.clave.split(':');
+    if (!mes || !meses.includes(mes)) { if (emp) empresasConector.add(emp); return; }
+    empresasConector.add(emp);
+    let filas = []; try { filas = conMtto.leerPayload(p.payload); } catch (e) { filas = []; }
+    if (!Array.isArray(filas)) return;
+    if (tipo === 'gastos') filas.forEach((g, i) => gastos.push({ key: p.clave + '#' + i, empresa: emp, mes, fecha: g.fecha || '', concepto: g.concepto || '', cuenta: g.cuenta || '', cuentaNombre: g.cuentaNombre || '',
+      neto: Math.round(((Number(g.cargo) || 0) - (Number(g.abono) || 0)) * 100) / 100, uuid: String(g.uuid || '').toUpperCase(), clase: g.clase || (g.uuid ? 'factura' : 'sinUuid'),
+      iepsNoCombustible: !!g.iepsNoCombustible, referencia: g.referencia || '', conceptoMovimiento: g.conceptoMovimiento || '', segmento: g.segmentoNombre || g.segmento || '',
+      poliza: [g.tipoPolizaNombre, g.folioPoliza].filter((x) => x !== undefined && x !== '').join(' ') }));
+    else filas.forEach((c) => compras.push({ uuid: c.uuid, rfc: c.rfc, folio: c.folio, serie: c.serie }));
+  });
+  const { items, ocSinFactura } = await sistemaCostosContables_(d0, d1);
+  // Concepto de las OC por su cuenta contable (lo que dicen los gastos de esa empresa manda)
+  const mapas = {};
+  const mapaDe = (emp) => mapas[emp] || (mapas[emp] = conMtto.mapaCuentas(gastos.filter((g) => g.empresa === emp)));
+  items.forEach((it) => { if (it.origen === 'oc') it.concepto = conMtto.conceptoDeCuenta(mapaDe(it.empresa), it.cuenta); });
+  const sinConcepto = items.filter((it) => !it.concepto || !it.empresa);
+  const sistema = items.filter((it) => it.concepto && it.empresa);
+  const r = conMtto.conciliar(sistema, gastos.filter((g) => g.concepto), compras);
+  const estado = await estadoConectorMtto_();
+  return { success: true, desde, hasta, conceptos: conMtto.CONCEPTOS, resumen: r.resumen, sistema: r.sistema, gastos: r.gastos,
+    sinConcepto, ocSinFactura, empresasConector: Array.from(empresasConector).sort(), hayDatos: gastos.length > 0, conector: estado };
 }
 
 // ---- Órdenes eliminadas (nov-2026) ----
@@ -17002,6 +17148,7 @@ async function getPanelInicio(code, nombreUsuario) {
 }
 
 module.exports = {
+  getConciliacionContable, getEstadoConectorMtto, generarLlaveConectorMtto, solicitarLecturaConectorMtto, claveEmpresaConector_,
   getActividadesCaminosHuerta,
   generarCaminosHuerta, getCaminosHuerta, guardarCaminoHuerta, asignarActividadCaminos, recalcularCaminosHuerta, recalcularCaminosHuerta_,
   getMecanicosTaller, guardarMecanicoTaller, verPasswordMecanicoTaller,

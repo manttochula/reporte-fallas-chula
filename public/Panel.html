@@ -527,6 +527,18 @@
   .cam-chip.ok{ border-color:#16a34a; color:#4ade80; }
   .cam-chip b{ font-weight:600; }
   .cam-inactivo td{ opacity:.45; }
+  .cc-conector{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:10px 14px; margin:0 0 12px; font-size:13px; }
+  .cc-conector table{ min-width:0 !important; margin-top:6px; }
+  .cc-dot{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .cc-dot.verde{ background:#22c55e; } .cc-dot.amarillo{ background:#eab308; } .cc-dot.rojo{ background:#ef4444; } .cc-dot.gris{ background:#6b7280; }
+  .cc-tabla{ min-width:0 !important; }
+  .cc-tabla tbody tr.cc-fila{ cursor:pointer; }
+  .cc-tabla tbody tr.cc-abierta td{ background:var(--panel-2); }
+  .cc-det td{ background:var(--panel-2); padding:8px 12px !important; }
+  .cc-det h5{ margin:10px 0 4px; font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-dim); }
+  .cc-det table{ min-width:0 !important; font-size:12px; }
+  .cc-det table td, .cc-det table th{ padding:4px 8px !important; }
+  .cc-llave{ margin-top:8px; padding:8px 10px; border:1px dashed var(--amber); border-radius:6px; font-family:'IBM Plex Mono',monospace; word-break:break-all; }
   .ahg-card{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:10px 12px 6px; margin-bottom:12px; position:relative; }
   .ahg-card h4{ margin:0 0 2px; font-size:13.5px; color:var(--text); font-weight:700; }
   .ahg-sub{ font-size:12px; color:#9c9c9c; margin-bottom:6px; }
@@ -1822,7 +1834,9 @@
       <div class="panel-tab" id="ptab-inocuidad"><span class="ic">🧼</span><span class="t">Inocuidad</span></div>
       <div class="panel-tab" id="ptab-indicadores"><span class="ic">📈</span><span class="t">Indicadores</span></div>
       <div class="panel-tab" id="ptab-operadores"><span class="ic">👷</span><span class="t">Operadores</span></div>
+      <div class="panel-tab" id="ptab-encargados"><span class="ic">🧑‍🌾</span><span class="t">Encargados</span></div>
       <div class="panel-tab" id="ptab-mecanicos"><span class="ic">🔧</span><span class="t">Mecánicos</span></div>
+      <div class="panel-tab" id="ptab-conciliacion"><span class="ic">📒</span><span class="t">Conciliación contable</span></div>
       <div class="panel-tab" id="ptab-usuarios"><span class="ic">👤</span><span class="t">Usuarios</span></div>
     </div>
 
@@ -5935,7 +5949,8 @@
 
     <!-- Operadores de la app (nov-2026): alta simple para reportar fallas y avance de huerta -->
     <div id="pview-operadores" style="display:none;">
-      <div class="mnt-subtext" style="margin-bottom:8px;">Operadores que entran a la app del celular a <b>Reportar falla</b>, <b>Avance huerta</b> y, si lo marcas, <b>Cargar diésel</b> (tú eliges qué ve cada uno). Si tiene varias huertas, al cargar diésel la app le pregunta en cuál. Con su nombre y contraseña entran en <b>https://reporte-fallas-chula.onrender.com</b> o en la app. Si le asignas tractores, solo podrá elegir esos.</div>
+      <div class="mnt-subtext" id="op-ayuda-enc" style="margin-bottom:8px;display:none;">Encargados de huerta: entran a la app del celular con todas sus opciones (o las que les marques): <b>Reportar falla</b>, <b>Cargar diésel</b>, <b>Solicitar diésel</b>, <b>Movimientos</b> (confirman las llegadas a su huerta), <b>Mis reportes</b> y <b>Avance huerta</b>. Con su nombre y contraseña entran en <b>https://reporte-fallas-chula.onrender.com</b> o en la app. Un encargado es quien ve <b>Reportar falla</b> y todas o casi todas las opciones; si le quitas opciones y le dejas Avance huerta, pasa a la pestaña Operadores.</div>
+      <div class="mnt-subtext" id="op-ayuda-op" style="margin-bottom:8px;">Operadores que entran a la app del celular a <b>Reportar falla</b>, <b>Avance huerta</b> y, si lo marcas, <b>Cargar diésel</b> (tú eliges qué ve cada uno). Si tiene varias huertas, al cargar diésel la app le pregunta en cuál. Con su nombre y contraseña entran en <b>https://reporte-fallas-chula.onrender.com</b> o en la app. Si le asignas tractores, solo podrá elegir esos.</div>
       <div class="toolbar">
         <input type="text" id="op-buscar" placeholder="Buscar operador, huerta o tractor...">
         <select id="op-f-huerta"><option value="">Todas las huertas</option></select>
@@ -5955,6 +5970,24 @@
         </div>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Operador</th><th>Huerta(s)</th><th>En la app</th><th>Equipos</th><th>Estado</th><th></th></tr></thead><tbody id="op-tbody"></tbody></table></div>
+    </div>
+
+    <div id="pview-conciliacion" style="display:none;">
+      <div class="mnt-subtext" style="margin-bottom:8px;">Costos del sistema (órdenes de compra con factura, facturas de combustible y llantas montadas) contra lo registrado en <b>Contabilidad</b> de CONTPAQi, por empresa, mes y concepto (las 6 cuentas de mantenimiento). Los datos de CONTPAQi los manda el conector de Mantenimientos desde el servidor de CONTPAQi. Importes sin IVA.</div>
+      <div class="cc-conector" id="cc-conector"></div>
+      <div class="toolbar" style="flex-wrap:wrap;">
+        <div class="maq-field"><label for="cc-desde">Desde</label><input type="month" id="cc-desde"></div>
+        <div class="maq-field"><label for="cc-hasta">Hasta</label><input type="month" id="cc-hasta"></div>
+        <div class="maq-field"><label for="cc-empresa">Empresa</label><select id="cc-empresa"><option value="">Todas</option></select></div>
+        <div class="maq-field"><label for="cc-concepto">Concepto</label><select id="cc-concepto"><option value="">Todos</option></select></div>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;"><input type="checkbox" id="cc-solo-dif" style="width:auto;"> Solo con diferencia</label>
+        <button class="export-btn" id="cc-consultar">Consultar</button>
+        <button class="export-btn" id="cc-excel">Exportar Excel</button>
+      </div>
+      <div class="seg-status" id="cc-status"></div>
+      <div class="seg-tarjetas" id="cc-tarjetas"></div>
+      <div class="table-wrap"><table class="cc-tabla"><thead><tr><th>Empresa</th><th>Mes</th><th>Concepto</th><th class="num">Sistema</th><th class="num">Contabilidad</th><th class="num">Diferencia</th><th class="num">%</th><th></th></tr></thead><tbody id="cc-tbody"></tbody><tfoot id="cc-tfoot"></tfoot></table></div>
+      <div id="cc-extra"></div>
     </div>
 
     <div id="pview-mecanicos" style="display:none;">
@@ -6610,7 +6643,9 @@ function aplicarPermisosPanelUI(){
     ['inocuidad', ptabInocuidad, pviewInocuidad],
     ['indicadores', ptabIndicadores, pviewIndicadores],
     ['operadores', ptabOperadores, pviewOperadores],
+    ['operadores', ptabEncargados, pviewOperadores],
     [['mecanicos', 'operadores'], ptabMecanicos, pviewMecanicos],
+    [['costo_refacciones', 'indicadores'], ptabConciliacion, pviewConciliacion],
     ['usuarios', ptabUsuarios, pviewUsuarios],
   ];
   let primeraVisible = null;
@@ -8995,6 +9030,8 @@ const ptabAvanceHuerta = document.getElementById('ptab-avancehuerta');
 const ptabInocuidad = document.getElementById('ptab-inocuidad');
 const ptabOperadores = document.getElementById('ptab-operadores');
 const ptabMecanicos = document.getElementById('ptab-mecanicos');
+const ptabEncargados = document.getElementById('ptab-encargados');
+const ptabConciliacion = document.getElementById('ptab-conciliacion');
 const ptabUsuarios = document.getElementById('ptab-usuarios');
 const ptabIndicadores = document.getElementById('ptab-indicadores');
 const ptabLlantas = document.getElementById('ptab-llantas');
@@ -9017,6 +9054,7 @@ const pviewAvanceHuerta = document.getElementById('pview-avancehuerta');
 const pviewInocuidad = document.getElementById('pview-inocuidad');
 const pviewOperadores = document.getElementById('pview-operadores');
 const pviewMecanicos = document.getElementById('pview-mecanicos');
+const pviewConciliacion = document.getElementById('pview-conciliacion');
 const pviewUsuarios = document.getElementById('pview-usuarios');
 const pviewIndicadores = document.getElementById('pview-indicadores');
 const pviewLlantas = document.getElementById('pview-llantas');
@@ -9034,8 +9072,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabMecanicos, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewMecanicos, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabEncargados, ptabMecanicos, ptabConciliacion, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewMecanicos, pviewConciliacion, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -13413,13 +13451,28 @@ function opEquiposCelda_(o){
   return '<div style="font-size:12px;line-height:1.5;">' + partes.map(function(p){ return '<b>' + p[1] + ':</b> ' + escapeHtml(em[p[0]].map(opNombreEquipo_).join(', ')); }).join('<br>')
     + (otras.length ? '<br><b>' + otras.map(function(p){ return p[1]; }).join(', ') + ':</b> ' + gen : '') + '</div>';
 }
+// Dic-2026 (Carlos): pestaña Encargados (misma pantalla que Operadores, filtrada). Mismo criterio que la
+// categoría de Usuarios (usrCategoria_): operador = ve Avance huerta y tiene opciones ocultas; encargado = ve
+// Reportar falla y no es operador.
+var OP_MODO = 'operadores';
+var OP_PESTANAS_TODAS_ = ['form', 'diesel', 'movimientos', 'misreportes', 'avance', 'solicitud'];
+function opEsEncargado_(o){
+  var pv = opPestanasDe_(o), ocultas = OP_PESTANAS_TODAS_.filter(function(p){ return pv.indexOf(p) === -1; });
+  if(pv.indexOf('avance') !== -1 && ocultas.length > 0) return false;
+  return pv.indexOf('form') !== -1;
+}
 function opPintar_(){
   if(!OP_DATOS) return;
   const q = document.getElementById('op-buscar').value.trim().toLowerCase();
   const fh = document.getElementById('op-f-huerta').value, inact = document.getElementById('op-ver-inactivos').checked;
   const puede = puedeCapturarPestana('operadores');
   document.getElementById('op-nuevo').style.display = puede ? '' : 'none';
-  const lista = OP_DATOS.operadores.filter(function(o){
+  const enc = OP_MODO === 'encargados';
+  document.getElementById('op-nuevo').textContent = enc ? '+ Nuevo encargado' : '+ Nuevo operador';
+  document.getElementById('op-ayuda-enc').style.display = enc ? '' : 'none';
+  document.getElementById('op-ayuda-op').style.display = enc ? 'none' : '';
+  const base = OP_DATOS.operadores.filter(function(o){ return opEsEncargado_(o) === enc; });
+  const lista = base.filter(function(o){
     if(!inact && !o.activo) return false;
     if(fh && opHuertasDe_(o).indexOf(fh) === -1) return false;
     return !q || [o.nombre, o.nombreCompleto].concat(opHuertasDe_(o)).concat(o.tractores.map(opNombreTractor_)).join(' ').toLowerCase().indexOf(q) !== -1;
@@ -13429,7 +13482,7 @@ function opPintar_(){
       + '<td>' + escapeHtml(opHuertasDe_(o).join(', ') || '—') + '</td><td style="font-size:12px;">' + escapeHtml(opPestanasDe_(o).map(opNombrePestana_).join(', ')) + '</td><td>' + opEquiposCelda_(o) + '</td>'
       + '<td>' + (o.activo ? '<span class="seg-badge vigente">Activo</span>' : '<span class="seg-badge vencida">Desactivado</span>') + (o.tieneClave ? '' : ' <span class="mnt-subtext" style="display:inline;">sin contraseña</span>') + '</td>'
       + '<td>' + (puede ? '<button type="button" class="row-view op-editar" data-id="' + o.id + '">Editar</button> <button type="button" class="row-view op-duplicar" data-id="' + o.id + '" title="Crear otro operador igual (mismas huertas, permisos y equipos); solo cambias nombre y contraseña">Duplicar</button> <button type="button" class="row-view op-activar" data-id="' + o.id + '">' + (o.activo ? 'Desactivar' : 'Activar') + '</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:20px;">' + (OP_DATOS.operadores.length ? 'Nada coincide con los filtros.' : 'Todavía no hay operadores. Da "+ Nuevo operador".') + '</td></tr>';
+  }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:20px;">' + (base.length ? 'Nada coincide con los filtros.' : (enc ? 'Todavía no hay encargados. Da "+ Nuevo encargado".' : 'Todavía no hay operadores. Da "+ Nuevo operador".')) + '</td></tr>';
 }
 function opPintarTractores_(){
   const q = document.getElementById('op-tr-buscar').value.trim().toLowerCase();
@@ -13472,7 +13525,8 @@ function opAbrir_(o){
   const ov = document.getElementById('op-overlay');
   if(ov.parentNode !== document.body) document.body.appendChild(ov);
   const editando = !!(o && o.id);
-  document.getElementById('op-titulo').textContent = editando ? 'Operador: ' + o.nombre : 'Nuevo operador';
+  const palabraOp = OP_MODO === 'encargados' ? 'encargado' : 'operador';
+  document.getElementById('op-titulo').textContent = editando ? (palabraOp === 'encargado' ? 'Encargado: ' : 'Operador: ') + o.nombre : 'Nuevo ' + palabraOp;
   document.getElementById('op-id').value = editando ? o.id : '';
   document.getElementById('op-nombre').value = o ? o.nombre : '';
   document.getElementById('op-nombre-completo').value = o ? o.nombreCompleto : '';
@@ -13486,7 +13540,7 @@ function opAbrir_(o){
   document.getElementById('op-pass-ver').dataset.visto = ''; document.getElementById('op-pass-ver').textContent = '👁 Ver';
   OP_HU_SEL = o ? opHuertasDe_(o).slice() : (document.getElementById('op-f-huerta').value ? [document.getElementById('op-f-huerta').value] : []);
   opPintarHuertas_();
-  const pv = o ? opPestanasDe_(o) : ['form', 'avance'];
+  const pv = o ? opPestanasDe_(o) : (OP_MODO === 'encargados' ? OP_PESTANAS_TODAS_.slice() : ['form', 'avance']);
   document.getElementById('op-pestanas').innerHTML = (OP_DATOS.pestanasApp || []).map(function(p){
     return '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;"><input type="checkbox" class="op-pe" value="' + p.id + '"' + (pv.indexOf(p.id) !== -1 ? ' checked' : '') + ' style="width:auto;"> ' + escapeHtml(p.label) + '</label>';
   }).join('');
@@ -13614,7 +13668,14 @@ document.getElementById('op-apk-publicar').addEventListener('click', async funct
   } catch(e){ alert('No se pudo subir: ' + (e && e.message ? e.message : e)); }
   finally { btn.disabled = false; btn.textContent = 'Publicar APK'; }
 });
+ptabEncargados.addEventListener('click', function(){
+  OP_MODO = 'encargados';
+  activarPanelTab(ptabEncargados, pviewOperadores);
+  if(!OP_DATOS) opCargar_(); else opPintar_();
+  opApkCargar_();
+});
 ptabOperadores.addEventListener('click', function(){
+  OP_MODO = 'operadores';
   activarPanelTab(ptabOperadores, pviewOperadores);
   if(!OP_DATOS) opCargar_(); else opPintar_();
   opApkCargar_();
@@ -13716,6 +13777,149 @@ document.getElementById('mec-guardar').addEventListener('click', function(){
 ptabMecanicos.addEventListener('click', function(){
   activarPanelTab(ptabMecanicos, pviewMecanicos);
   mecCargar_();
+});
+
+// ---- Conciliación contable: sistema contra Contabilidad (dic-2026) ----
+var CC_DATOS = null, CC_ABIERTA = '';
+function ccStatus_(m, err){ var el = document.getElementById('cc-status'); el.textContent = m || ''; el.className = 'seg-status' + (m ? ' show' : '') + (err ? ' err' : ''); }
+function ccMes_(m){ var n = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']; return m ? n[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) : ''; }
+function ccFecha_(iso){ if(!iso) return '—'; var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }); }
+function ccPintarConector_(e){
+  var el = document.getElementById('cc-conector'), admin = puedeCapturarPestana('usuarios');
+  if(!e){ el.innerHTML = ''; return; }
+  var txt = e.conectado ? '<span class="cc-dot ' + e.semaforo + '"></span><b>Conector de CONTPAQi</b> · último contacto ' + escapeHtml(ccFecha_(e.ultimoContacto)) + (e.version ? ' · ' + escapeHtml(e.version) : '')
+    : '<span class="cc-dot gris"></span><b>Conector de CONTPAQi:</b> todavía no se ha conectado.' + (e.tieneLlave ? ' La llave ya está generada; falta instalar el conector en el servidor de CONTPAQi.' : ' Genera la llave e instala el conector en el servidor de CONTPAQi.');
+  var sol = e.solicitud && e.solicitud.pendiente ? ' · <span style="color:#d97706;">lectura pedida' + (e.solicitud.completa ? ' (completa)' : '') + ', esperando al conector</span>' : '';
+  var res = {}; (e.resumen || []).forEach(function(r){ res[r.empresa] = r; });
+  var filas = (e.empresas || []).map(function(x){ var r = res[x.empresa] || {};
+    return '<tr><td><b>' + escapeHtml(x.empresa) + '</b></td><td class="num">' + x.paquetes + '</td><td>' + (x.desde ? escapeHtml(ccMes_(x.desde) + ' – ' + ccMes_(x.hasta)) : '—') + '</td><td>' + escapeHtml(ccFecha_(x.ultimo)) + '</td><td style="color:#ef4444;">' + escapeHtml(r.error || '') + '</td></tr>'; }).join('');
+  el.innerHTML = '<div>' + txt + sol + '</div>'
+    + (filas ? '<table><thead><tr><th>Empresa</th><th class="num">Paquetes</th><th>Meses en Contabilidad</th><th>Última lectura</th><th>Avisos</th></tr></thead><tbody>' + filas + '</tbody></table>' : '')
+    + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="export-btn" id="cc-pedir">Actualizar desde CONTPAQi</button>'
+    + (admin ? '<button type="button" class="export-btn" id="cc-pedir-todo">Pedir lectura completa</button><button type="button" class="export-btn" id="cc-llave">' + (e.tieneLlave ? 'Generar llave nueva del conector' : 'Generar llave del conector') + '</button>' : '') + '</div><div id="cc-llave-caja"></div>';
+  document.getElementById('cc-pedir').onclick = function(){ ccPedir_(false); };
+  if(admin){
+    document.getElementById('cc-pedir-todo').onclick = function(){ ccPedir_(true); };
+    document.getElementById('cc-llave').onclick = function(){
+      if(e.tieneLlave && !confirm('Al generar una llave nueva, la anterior deja de servir y hay que volver a correr Configurar-Mantenimientos.cmd en el servidor de CONTPAQi. ¿Continuar?')) return;
+      google.script.run.withSuccessHandler(function(r){
+        if(!r || !r.success){ ccStatus_((r && r.error) || 'No se pudo.', true); return; }
+        document.getElementById('cc-llave-caja').innerHTML = '<div class="cc-llave"><b>Llave del conector (se muestra solo esta vez):</b><br><span id="cc-llave-txt">' + escapeHtml(r.llave) + '</span> <button type="button" class="export-btn" id="cc-llave-copiar" style="padding:2px 8px;">Copiar</button><br><span class="mnt-subtext" style="display:inline;">Pégala cuando Configurar-Mantenimientos.cmd la pida. Al recargar la página ya no se puede volver a ver.</span></div>';
+        document.getElementById('cc-llave-copiar').onclick = function(){ try { navigator.clipboard.writeText(r.llave); this.textContent = 'Copiada ✓'; } catch(er){} };
+      }).withFailureHandler(function(er){ ccStatus_((er && er.message) || 'No se pudo.', true); }).generarLlaveConectorMtto(ACCESS_CODE, PANEL_USUARIO);
+    };
+  }
+}
+function ccPedir_(completa){
+  google.script.run.withSuccessHandler(function(){ ccStatus_('✔ Lectura pedida. El conector la toma en menos de un minuto y tarda unos minutos en mandar los datos' + (completa ? ' (la completa, varios minutos más)' : '') + '. Vuelve a dar Consultar después.'); ccCargarEstado_(); })
+    .withFailureHandler(function(er){ ccStatus_((er && er.message) || 'No se pudo.', true); }).solicitarLecturaConectorMtto(ACCESS_CODE, PANEL_USUARIO, !!completa);
+}
+function ccCargarEstado_(){
+  google.script.run.withSuccessHandler(function(r){ if(r && r.success) ccPintarConector_(r); }).withFailureHandler(function(){}).getEstadoConectorMtto(ACCESS_CODE, PANEL_USUARIO);
+}
+function ccConsultar_(){
+  ccStatus_('Consultando...');
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ ccStatus_((r && r.error) || 'No se pudo consultar.', true); return; }
+    CC_DATOS = r; CC_ABIERTA = '';
+    ccPintarConector_(r.conector);
+    var se = document.getElementById('cc-empresa'), v = se.value;
+    var emps = {}; r.resumen.forEach(function(x){ emps[x.empresa] = 1; }); (r.empresasConector || []).forEach(function(x){ emps[x] = 1; });
+    se.innerHTML = '<option value="">Todas</option>' + Object.keys(emps).sort().map(function(x){ return '<option>' + escapeHtml(x) + '</option>'; }).join(''); se.value = v;
+    var sc = document.getElementById('cc-concepto'), vc = sc.value;
+    sc.innerHTML = '<option value="">Todos</option>' + Object.keys(r.conceptos).map(function(k){ return '<option value="' + k + '">' + escapeHtml(r.conceptos[k]) + '</option>'; }).join(''); sc.value = vc;
+    ccStatus_(r.hayDatos ? '' : 'Todavía no hay datos de Contabilidad de esas fechas (el conector no ha mandado esos meses). Se muestran solo los costos del sistema.', !r.hayDatos);
+    ccPintar_();
+  }).withFailureHandler(function(er){ ccStatus_((er && er.message) || 'No se pudo consultar.', true); })
+    .getConciliacionContable(ACCESS_CODE, PANEL_USUARIO, { desde: document.getElementById('cc-desde').value, hasta: document.getElementById('cc-hasta').value });
+}
+function ccFilas_(){
+  var d = CC_DATOS; if(!d) return [];
+  var emp = document.getElementById('cc-empresa').value, con = document.getElementById('cc-concepto').value, dif = document.getElementById('cc-solo-dif').checked;
+  return d.resumen.filter(function(f){ return (!emp || f.empresa === emp) && (!con || f.concepto === con) && (!dif || f.semaforo !== 'verde'); });
+}
+function ccPintar_(){
+  var d = CC_DATOS; if(!d) return;
+  var filas = ccFilas_(), m = segMoney_;
+  var tot = filas.reduce(function(a, f){ a.s += f.sistema; a.c += f.contabilidad; a.sl += f.soloSistema; a.cl += f.soloContabilidad; a.aj += f.ajustes; a.ie += f.iepsNoCombustible; return a; }, { s: 0, c: 0, sl: 0, cl: 0, aj: 0, ie: 0 });
+  var tarjeta = function(n, t){ return '<div class="seg-tarjeta"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
+  document.getElementById('cc-tarjetas').innerHTML = tarjeta(m(tot.s), 'Costos en el sistema') + tarjeta(m(tot.c), 'Registrado en Contabilidad') + tarjeta(m(tot.s - tot.c), 'Diferencia')
+    + tarjeta(m(tot.sl), 'En el sistema sin póliza') + tarjeta(m(tot.cl), 'En Contabilidad sin el sistema') + (tot.aj ? tarjeta(m(tot.aj), 'Otros movimientos (ajustes), aparte') : '');
+  var html = filas.map(function(f){
+    var k = f.empresa + '|' + f.mes + '|' + f.concepto;
+    var tipS = 'OC ' + m(f.sistemaOc) + ' · Combustible ' + m(f.sistemaCombustible) + ' · Llantas ' + m(f.sistemaLlantas);
+    var tipC = 'Con factura ' + m(f.conFactura) + ' · Facilidades ' + m(f.facilidad) + (f.ajustes ? ' · Ajustes (no cuentan) ' + m(f.ajustes) : '') + (f.iepsNoCombustible ? ' · IEPS no combustible (no cuenta) ' + m(f.iepsNoCombustible) : '');
+    var tr = '<tr class="cc-fila' + (CC_ABIERTA === k ? ' cc-abierta' : '') + '" data-k="' + escapeHtml(k) + '"><td><b>' + escapeHtml(f.empresa) + '</b></td><td>' + ccMes_(f.mes) + '</td><td>' + escapeHtml(f.nombre) + '</td>'
+      + '<td class="num" title="' + escapeHtml(tipS) + '">' + m(f.sistema) + '</td><td class="num" title="' + escapeHtml(tipC) + '">' + m(f.contabilidad) + '</td><td class="num"><b>' + m(f.diferencia) + '</b></td><td class="num">' + f.pct.toFixed(1) + '%</td><td><span class="cc-dot ' + f.semaforo + '"></span></td></tr>';
+    return tr + (CC_ABIERTA === k ? '<tr class="cc-det"><td colspan="8">' + ccDetalle_(f) + '</td></tr>' : '');
+  }).join('');
+  document.getElementById('cc-tbody').innerHTML = html || '<tr><td colspan="8" class="mnt-subtext" style="padding:14px;">Sin costos ni movimientos en esas fechas.</td></tr>';
+  document.getElementById('cc-tfoot').innerHTML = filas.length ? '<tr><td colspan="3"><b>Total</b></td><td class="num"><b>' + m(tot.s) + '</b></td><td class="num"><b>' + m(tot.c) + '</b></td><td class="num"><b>' + m(tot.s - tot.c) + '</b></td><td></td><td></td></tr>' : '';
+  var x = '';
+  if(d.sinConcepto.length) x += '<h5 style="margin:16px 0 4px;">Costos del sistema que no entran en los 6 conceptos (' + d.sinConcepto.length + ' · ' + m(d.sinConcepto.reduce(function(a, s){ return a + s.importe; }, 0)) + ')</h5><div class="mnt-subtext">Su cuenta contable no es de las 6 de mantenimiento (por ejemplo refacciones que entran a almacén) o la empresa no se reconoce.</div>' + ccTablaSistema_(d.sinConcepto.slice(0, 300), true);
+  if(d.ocSinFactura.length) x += '<h5 style="margin:16px 0 4px;">Órdenes de compra todavía sin factura (' + d.ocSinFactura.length + ' · ' + m(d.ocSinFactura.reduce(function(a, s){ return a + s.importe; }, 0)) + ')</h5><div class="mnt-subtext">No se comparan hasta que tengan factura.</div>';
+  document.getElementById('cc-extra').innerHTML = x;
+}
+function ccTablaSistema_(lista, conCuenta){
+  return '<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Documento</th><th>Proveedor</th><th>Factura</th>' + (conCuenta ? '<th>Cuenta</th>' : '') + '<th class="num">Importe</th></tr></thead><tbody>'
+    + lista.map(function(s){ return '<tr><td>' + escapeHtml(s.fecha) + '</td><td>' + escapeHtml(s.documento) + (s.descripcion ? '<div class="mnt-subtext">' + escapeHtml(s.descripcion) + '</div>' : '') + '</td><td>' + escapeHtml(s.proveedor || '') + '</td><td>' + escapeHtml([s.facturaSerie, s.facturaFolio].filter(Boolean).join(' ')) + (s.uuid ? '<div class="mnt-subtext" title="' + escapeHtml(s.uuid) + '">UUID …' + escapeHtml(s.uuid.slice(-8)) + '</div>' : '') + '</td>' + (conCuenta ? '<td>' + escapeHtml([s.cuenta, s.cuentaNombre].filter(Boolean).join(' ')) + '</td>' : '') + '<td class="num">' + segMoney_(s.importe) + '</td></tr>'; }).join('')
+    + '</tbody></table></div>';
+}
+function ccTablaGastos_(lista){
+  return '<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Póliza</th><th>Cuenta</th><th>Concepto del movimiento</th><th>Referencia</th><th>Segmento</th><th class="num">Neto</th></tr></thead><tbody>'
+    + lista.map(function(g){ return '<tr><td>' + escapeHtml(g.fecha) + '</td><td>' + escapeHtml(g.poliza) + '</td><td>' + escapeHtml(g.cuentaNombre || g.cuenta) + '</td><td>' + escapeHtml(g.conceptoMovimiento) + (g.uuid ? '<div class="mnt-subtext" title="' + escapeHtml(g.uuid) + '">UUID …' + escapeHtml(g.uuid.slice(-8)) + '</div>' : '') + (g.clase === 'facilidad' ? ' <span class="mnt-subtext" style="display:inline;">(F/A)</span>' : '') + '</td><td>' + escapeHtml(g.referencia) + '</td><td>' + escapeHtml(g.segmento) + '</td><td class="num">' + segMoney_(g.neto) + '</td></tr>'; }).join('')
+    + '</tbody></table></div>';
+}
+function ccDetalle_(f){
+  var d = CC_DATOS, m = segMoney_;
+  var en = function(x){ return x.empresa === f.empresa && x.mes === f.mes && x.concepto === f.concepto; };
+  var gPorKey = {}; d.gastos.forEach(function(g){ gPorKey[g.key] = g; });
+  var sis = d.sistema.filter(en), gas = d.gastos.filter(en);
+  var lig = sis.filter(function(s){ return s.ligado.length; });
+  var h = '';
+  if(lig.length){
+    h += '<h5>Ligadas (' + lig.length + ')</h5><div class="table-wrap"><table><thead><tr><th>Documento del sistema</th><th>Movimiento(s) en Contabilidad</th><th>Ligado por</th><th class="num">Sistema</th><th class="num">Contabilidad</th><th class="num">Diferencia</th></tr></thead><tbody>'
+      + lig.map(function(s){ var gs = s.ligado.map(function(k){ return gPorKey[k]; }).filter(Boolean); var c = gs.reduce(function(a, g){ return a + g.neto; }, 0), df = Math.round((s.importe - c) * 100) / 100;
+        return '<tr><td>' + escapeHtml(s.documento) + '<div class="mnt-subtext">' + escapeHtml([s.proveedor, [s.facturaSerie, s.facturaFolio].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</div></td><td>' + gs.map(function(g){ return escapeHtml(g.poliza + ' · ' + (g.conceptoMovimiento || g.referencia) + (g.mes !== f.mes ? ' (' + ccMes_(g.mes) + ')' : '')); }).join('<br>') + '</td><td>' + escapeHtml(s.regla || '') + (s.uuidDe === 'comercial' ? ' (UUID de Comercial)' : '') + '</td><td class="num">' + m(s.importe) + '</td><td class="num">' + m(c) + '</td><td class="num"' + (Math.abs(df) > 1 ? ' style="color:#ef4444;font-weight:600;"' : '') + '>' + m(df) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  var soloS = sis.filter(function(s){ return !s.ligado.length; });
+  if(soloS.length) h += '<h5>En el sistema y no en Contabilidad (' + soloS.length + ')</h5>' + ccTablaSistema_(soloS);
+  var soloC = gas.filter(function(g){ return !g.ligado && g.clase !== 'sinUuid' && !g.iepsNoCombustible; });
+  if(soloC.length) h += '<h5>En Contabilidad y no en el sistema (' + soloC.length + ')</h5>' + ccTablaGastos_(soloC);
+  var aj = gas.filter(function(g){ return g.clase === 'sinUuid'; });
+  if(aj.length) h += '<h5>Otros movimientos (ajustes): no cuentan en la diferencia (' + aj.length + ')</h5><div class="mnt-subtext">Reclasificaciones, reversas o facturas sin CFDI ligado.</div>' + ccTablaGastos_(aj);
+  var ie = gas.filter(function(g){ return g.iepsNoCombustible && g.clase !== 'sinUuid'; });
+  if(ie.length) h += '<h5>IEPS que no es de combustible: revisar captura (' + ie.length + ')</h5>' + ccTablaGastos_(ie);
+  return h || '<div class="mnt-subtext">Sin detalle.</div>';
+}
+document.getElementById('cc-tbody').addEventListener('click', function(e){
+  if(e.target.closest('.cc-det')) return;
+  var tr = e.target.closest('tr.cc-fila'); if(!tr) return;
+  CC_ABIERTA = CC_ABIERTA === tr.dataset.k ? '' : tr.dataset.k; ccPintar_();
+});
+['cc-empresa', 'cc-concepto', 'cc-solo-dif'].forEach(function(id){ document.getElementById(id).addEventListener('change', ccPintar_); });
+document.getElementById('cc-consultar').addEventListener('click', ccConsultar_);
+document.getElementById('cc-excel').addEventListener('click', function(){
+  var d = CC_DATOS; if(!d){ ccStatus_('Primero da Consultar.', true); return; }
+  var filas = ccFilas_(), claves = {}; filas.forEach(function(f){ claves[f.empresa + '|' + f.mes + '|' + f.concepto] = 1; });
+  var gPorKey = {}; d.gastos.forEach(function(g){ gPorKey[g.key] = g; });
+  var dentro = function(x){ return claves[x.empresa + '|' + x.mes + '|' + x.concepto]; };
+  var mon = '"$"#,##0.00';
+  var secciones = [
+    { titulo: 'Resumen por empresa, mes y concepto', columnas: [{ header: 'Empresa', key: 'e', width: 10 }, { header: 'Mes', key: 'm', width: 10 }, { header: 'Concepto', key: 'c', width: 28 }, { header: 'Sistema', key: 's', width: 14, numFmt: mon }, { header: 'OC', key: 'so', width: 13, numFmt: mon }, { header: 'Combustible', key: 'sc', width: 13, numFmt: mon }, { header: 'Llantas', key: 'sl', width: 13, numFmt: mon }, { header: 'Contabilidad', key: 'k', width: 14, numFmt: mon }, { header: 'Con factura', key: 'kf', width: 13, numFmt: mon }, { header: 'Facilidades', key: 'ka', width: 13, numFmt: mon }, { header: 'Diferencia', key: 'd', width: 14, numFmt: mon }, { header: '%', key: 'p', width: 8 }, { header: 'Ajustes (aparte)', key: 'aj', width: 14, numFmt: mon }, { header: 'IEPS no combustible', key: 'ie', width: 14, numFmt: mon }],
+      filas: filas.map(function(f){ return { e: f.empresa, m: f.mes, c: f.nombre, s: f.sistema, so: f.sistemaOc, sc: f.sistemaCombustible, sl: f.sistemaLlantas, k: f.contabilidad, kf: f.conFactura, ka: f.facilidad, d: f.diferencia, p: f.pct, aj: f.ajustes, ie: f.iepsNoCombustible }; }) },
+    { titulo: 'Costos del sistema', columnas: [{ header: 'Empresa', key: 'e', width: 10 }, { header: 'Mes', key: 'm', width: 10 }, { header: 'Concepto', key: 'c', width: 14 }, { header: 'Fecha', key: 'f', width: 11 }, { header: 'Documento', key: 'doc', width: 30 }, { header: 'Proveedor', key: 'pr', width: 28 }, { header: 'Factura', key: 'fa', width: 14 }, { header: 'UUID', key: 'u', width: 38 }, { header: 'Importe', key: 'i', width: 13, numFmt: mon }, { header: 'Ligado por', key: 'r', width: 14 }, { header: 'Contabilidad ligada', key: 'cl', width: 14, numFmt: mon }],
+      filas: d.sistema.filter(dentro).map(function(s){ var c = s.ligado.reduce(function(a, k){ return a + ((gPorKey[k] || {}).neto || 0); }, 0); return { e: s.empresa, m: s.mes, c: s.concepto, f: s.fecha, doc: s.documento, pr: s.proveedor, fa: [s.facturaSerie, s.facturaFolio].filter(Boolean).join(' '), u: s.uuid, i: s.importe, r: s.ligado.length ? s.regla : 'Sin póliza', cl: s.ligado.length ? Math.round(c * 100) / 100 : '' }; }) },
+    { titulo: 'Movimientos de Contabilidad', columnas: [{ header: 'Empresa', key: 'e', width: 10 }, { header: 'Mes', key: 'm', width: 10 }, { header: 'Concepto', key: 'c', width: 14 }, { header: 'Fecha', key: 'f', width: 11 }, { header: 'Póliza', key: 'po', width: 14 }, { header: 'Cuenta', key: 'cu', width: 26 }, { header: 'Concepto del movimiento', key: 'cm', width: 40 }, { header: 'Referencia', key: 're', width: 16 }, { header: 'Segmento', key: 'sg', width: 16 }, { header: 'Clase', key: 'cl', width: 12 }, { header: 'Neto', key: 'n', width: 13, numFmt: mon }, { header: 'En el sistema', key: 'li', width: 12 }],
+      filas: d.gastos.filter(dentro).map(function(g){ return { e: g.empresa, m: g.mes, c: g.concepto, f: g.fecha, po: g.poliza, cu: g.cuentaNombre || g.cuenta, cm: g.conceptoMovimiento, re: g.referencia, sg: g.segmento, cl: g.iepsNoCombustible ? 'IEPS no comb.' : g.clase === 'sinUuid' ? 'Ajuste' : g.clase, n: g.neto, li: g.ligado ? 'Sí' : (g.clase === 'sinUuid' || g.iepsNoCombustible ? '' : 'No') }; }) }
+  ];
+  descargarComoExcel_('Conciliación contable', 'Sistema vs. Contabilidad · ' + ccMes_(d.desde) + ' a ' + ccMes_(d.hasta), secciones, 'conciliacion_contable_' + d.desde + '_' + d.hasta);
+});
+ptabConciliacion.addEventListener('click', function(){
+  activarPanelTab(ptabConciliacion, pviewConciliacion);
+  var de = document.getElementById('cc-desde'), ha = document.getElementById('cc-hasta');
+  if(!de.value){ var h = new Date(), mm = function(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }; ha.value = mm(h); h.setMonth(h.getMonth() - 1); de.value = mm(h); }
+  if(!CC_DATOS) ccConsultar_(); else ccCargarEstado_();
 });
 
 ptabUsuarios.addEventListener('click', function(){

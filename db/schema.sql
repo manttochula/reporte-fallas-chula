@@ -4572,3 +4572,22 @@ CREATE TABLE IF NOT EXISTS conector_paquetes (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'factura_uuid');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN factura_uuid VARCHAR(40) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e330 (dic-2026): la marca "lo hace la agencia" pasa al servicio del preventivo (regla + equipo),
+-- con límite por lectura (horómetro/km). Se pasan las marcas que había en Maquinaria.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'mantenimiento_servicios' AND column_name = 'agencia');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE mantenimiento_servicios ADD COLUMN agencia TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN agencia_hasta DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+INSERT INTO mantenimiento_servicios (regla_id, codigo_unidad, agencia)
+  SELECT r.id, m.codigo_unidad, 1 FROM mantenimiento_reglas r JOIN maquinaria m ON m.modelo_id = r.modelo_id
+   WHERE m.preventivo_agencia = 1 AND r.activo = 1
+  ON DUPLICATE KEY UPDATE agencia = 1;
+INSERT INTO mantenimiento_servicios (regla_id, codigo_unidad, agencia)
+  SELECT ur.regla_id, ur.codigo_unidad, 1 FROM mantenimiento_unidad_reglas ur JOIN maquinaria m ON m.codigo_unidad = ur.codigo_unidad
+   WHERE ur.accion = 'agregar' AND m.preventivo_agencia = 1
+  ON DUPLICATE KEY UPDATE agencia = 1;
+INSERT INTO mantenimiento_servicios (regla_id, codigo_unidad, agencia)
+  SELECT r.id, r.codigo_unidad, 1 FROM mantenimiento_reglas r JOIN maquinaria m ON m.codigo_unidad = r.codigo_unidad
+   WHERE r.modelo_id IS NULL AND m.preventivo_agencia = 1 AND r.activo = 1
+  ON DUPLICATE KEY UPDATE agencia = 1;
+UPDATE maquinaria SET preventivo_agencia = 0, preventivo_agencia_hasta = NULL WHERE preventivo_agencia = 1;

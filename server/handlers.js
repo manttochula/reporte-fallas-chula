@@ -6691,6 +6691,8 @@ async function obtenerServiciosMantenimiento_(scope) {
       s.intervalo_override AS IntervaloOverride,
       s.ultima_lectura     AS UltimaLectura,
       s.ultima_fecha       AS UltimaFecha,
+      s.agencia            AS Agencia,
+      s.agencia_hasta      AS AgenciaHasta,
       par.agregado         AS Agregado
     FROM mantenimiento_reglas r
     -- Equipo ↔ regla: los de su modelo, más los agregados a mano a ese
@@ -6759,6 +6761,10 @@ async function obtenerServiciosMantenimiento_(scope) {
       ProximaFecha: calc.proximaFecha ? calc.proximaFecha.toISOString() : null,
       Restante: calc.restante,
       Vencido: calc.vencido,
+      // e330: este servicio lo hace la agencia hasta cierta lectura (horómetro/km).
+      Agencia: !!Number(r.Agencia),
+      AgenciaHasta: r.AgenciaHasta !== null && r.AgenciaHasta !== undefined ? Number(r.AgenciaHasta) : null,
+      AgenciaVigente: agenciaVigente_(r.Agencia, r.AgenciaHasta, lect.lecturaActual),
     };
   });
 
@@ -6990,6 +6996,13 @@ async function guardarServicioMantenimiento_(nombreUsuario, reglaId, codigoUnida
         intervalo_override = VALUES(intervalo_override)`,
       [Number(reglaId), codigoUnidad, ultimaLectura, ultimaFecha, intervaloOverride]
     );
+    // e330: "Este servicio lo hace la agencia" hasta X horas/km (solo si el Panel lo manda).
+    if (Object.prototype.hasOwnProperty.call(data, 'agencia')) {
+      const hasta = (data.agenciaHasta === '' || data.agenciaHasta === undefined || data.agenciaHasta === null) ? null : Number(data.agenciaHasta);
+      if (hasta !== null && !(Number.isFinite(hasta) && hasta >= 0)) return { success: false, error: 'La lectura "hasta" de la agencia no es válida.' };
+      await pool.query('UPDATE mantenimiento_servicios SET agencia = ?, agencia_hasta = ? WHERE regla_id = ? AND codigo_unidad = ?',
+        [data.agencia ? 1 : 0, data.agencia ? hasta : null, Number(reglaId), codigoUnidad]);
+    }
     return { success: true };
   } catch (err) {
     return { success: false, error: err.toString() };
@@ -15015,6 +15028,13 @@ async function generarOrdenServicioAutomotriz(code, nombreUsuario, reglaId, codi
 // tanto la ruta manual (botón "Generar orden" del Panel, ya autenticada más
 // arriba) como el job automático (revisarYGenerarOrdenesPreventivasAutomaticas_,
 // que no tiene una sesión de usuario real detrás).
+// e330: agencia vigente = marcada y (sin límite, o lectura desconocida, o lectura <= límite).
+function agenciaVigente_(agencia, hasta, lectura) {
+  if (!Number(agencia)) return false;
+  if (hasta === null || hasta === undefined || hasta === '') return true;
+  if (lectura === null || lectura === undefined || !Number.isFinite(Number(lectura))) return true;
+  return Number(lectura) <= Number(hasta);
+}
 async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
   data = data || {};
   try {
@@ -15037,7 +15057,7 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     }
     if (!codigoUnidad) return { success: false, error: 'No se pudo determinar el equipo de esta orden.' };
 
-    const [maquinasLabel] = await pool.query("SELECT unidad, usa_gasolina, preventivo_agencia, DATE_FORMAT(preventivo_agencia_hasta, '%Y-%m-%d') AS agencia_hasta FROM maquinaria WHERE codigo_unidad = ?", [codigoUnidad]);
+    const [maquinasLabel] = await pool.query('SELECT unidad, usa_gasolina FROM maquinaria WHERE codigo_unidad = ?', [codigoUnidad]);
     const unidadLabel = maquinasLabel.length > 0 ? maquinasLabel[0].unidad : codigoUnidad;
     // Las órdenes generadas desde una regla de un equipo automotriz
     // (usa_gasolina = 1, el mismo criterio que Combustible Automotriz y
@@ -15046,9 +15066,14 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     // alguien hubiera marcado esa casilla a mano — así Carlos las ve ahí,
     // no mezcladas con la tabla principal (que es la de huertas/agrícola).
     const esAutomotriz = maquinasLabel.length > 0 && !!maquinasLabel[0].usa_gasolina;
-    // Dic-2026: equipo nuevo cuyos preventivos hace la agencia (hasta la fecha marcada, si hay).
-    const esAgencia = maquinasLabel.length > 0 && !!Number(maquinasLabel[0].preventivo_agencia)
-      && (!maquinasLabel[0].agencia_hasta || maquinasLabel[0].agencia_hasta >= ahoraMexico_().slice(0, 10));
+    // e330: el servicio (regla + equipo) lo hace la agencia mientras la lectura no pase su "hasta".
+    const [srvAg] = await pool.query('SELECT agencia, agencia_hasta FROM mantenimiento_servicios WHERE regla_id = ? AND codigo_unidad = ?', [reglaId, codigoUnidad]);
+    let esAgencia = false;
+    if (srvAg.length && Number(srvAg[0].agencia)) {
+      let lecturaAg = (data.lecturaActual === '' || data.lecturaActual === undefined || data.lecturaActual === null) ? null : Number(data.lecturaActual);
+      if (lecturaAg === null && srvAg[0].agencia_hasta !== null) lecturaAg = ((await getLecturasActualesPorEquipo_())[codigoUnidad] || {}).lecturaActual;
+      esAgencia = agenciaVigente_(srvAg[0].agencia, srvAg[0].agencia_hasta, lecturaAg);
+    }
 
     const ubicMap = await getUbicacionesActuales_();
     const huerta = ubicMap[codigoUnidad] || '';

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal de proveedor · Chula Brand</title>
+<!--
+  e334 (dic-2026, Carlos): link fijo por proveedor (/proveedor?token=...), sin clave.
+  - Solicitudes de cotización que le pedimos (abre /cotizar?token= de cada una).
+  - Enviar un presupuesto aunque no haya orden (llega a la bandeja del Panel).
+  - Sus órdenes de compra: PDF y subir factura (abre /factura?token= de cada una).
+  Ver server/handlers.js: getPortalProveedor / enviarPresupuestoPortal.
+-->
+<style>
+  :root { --azul:#1E88E5; --texto:#1c1e1f; --suave:#6b6b6b; --linea:#d9d9d9; --fondo:#f4f6f8; --ok:#2e7d32; --err:#c62828; --aviso:#ef6c00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--fondo); color: var(--texto); }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 16px; }
+  .card { background:#fff; border:1px solid var(--linea); border-radius:10px; padding:16px; margin-bottom:14px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--azul); }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .sub { color: var(--suave); font-size: 13px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .ocultar-movil { display:none; } }
+  table { width:100%; border-collapse: collapse; font-size: 13px; }
+  th { background: var(--azul); color:#fff; text-align:left; padding:6px; font-weight:600; }
+  td { border-bottom:1px solid var(--linea); padding:6px; vertical-align: middle; }
+  td.num, th.num { text-align:right; white-space:nowrap; }
+  label { display:block; font-size: 13px; font-weight:600; margin: 10px 0 4px; }
+  input[type=text], input[type=file], textarea { width:100%; padding:9px; border:1px solid var(--linea); border-radius:6px; font-size: 14px; background:#fff; font-family: inherit; }
+  .btn { display:inline-block; background: var(--azul); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size: 13px; font-weight:600; cursor:pointer; text-decoration:none; white-space:nowrap; }
+  .btn.sec { background:#fff; color: var(--azul); border:1px solid var(--azul); }
+  .btn:disabled { opacity:.6; cursor: default; }
+  .msg { margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 14px; display:none; }
+  .msg.show { display:block; }
+  .msg.ok { background:#e8f5e9; color: var(--ok); }
+  .msg.err { background:#ffebee; color: var(--err); }
+  .estado { display:inline-block; font-size:12px; padding:2px 8px; border-radius:10px; background:#e3f2fd; color: var(--azul); font-weight:600; }
+  .estado.ok { background:#e8f5e9; color: var(--ok); }
+  .estado.pend { background:#fff3e0; color: var(--aviso); }
+  .estado.no { background:#ffebee; color: var(--err); }
+  .vacio { color: var(--suave); font-size: 13px; padding: 6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="cargando" class="card">Cargando...</div>
+  <div id="contenido" style="display:none;">
+    <div class="card">
+      <h1 id="titulo">Portal de proveedor</h1>
+      <div class="sub">Chula Brand · Mantenimiento. Guarde este enlace: es siempre el mismo. Aquí nos manda sus cotizaciones, ve sus órdenes de compra y sube sus facturas.</div>
+    </div>
+
+    <div class="card">
+      <h2>1. Cotizaciones que le pedimos</h2>
+      <div id="solicitudes"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Enviar un presupuesto</h2>
+      <div class="sub">Si nos cotiza algo que no aparece arriba, mándelo aquí (PDF o foto). Si lo sabe, escriba la unidad u orden de trabajo; si no, déjelo vacío y nosotros lo relacionamos.</div>
+      <div class="grid">
+        <div><label for="p-nombre">Su nombre *</label><input type="text" id="p-nombre" maxlength="150"></div>
+        <div><label for="p-folio">Folio de su presupuesto</label><input type="text" id="p-folio" maxlength="50" placeholder="Ej. 0657"></div>
+        <div><label for="p-ref">Unidad u orden (opcional)</label><input type="text" id="p-ref" maxlength="255" placeholder="Ej. AF-511 / OF-00700"></div>
+        <div><label for="p-archivo">Presupuesto (PDF o foto) *</label><input type="file" id="p-archivo" accept="application/pdf,image/*"></div>
+      </div>
+      <label for="p-com">Comentarios</label>
+      <textarea id="p-com" rows="2" maxlength="1000"></textarea>
+      <div style="margin-top:12px;"><button class="btn" id="p-enviar">Enviar presupuesto</button></div>
+      <div class="msg" id="p-msg"></div>
+      <div id="presupuestos" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Órdenes de compra y facturas</h2>
+      <div class="sub" style="margin-bottom:8px;">Facture con los datos de cada orden de compra e indique su Serie y Folio. Suba el PDF y el XML desde "Subir factura".</div>
+      <div id="ocs"></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var token = new URLSearchParams(location.search).get('token') || '';
+  function api(fn, args){
+    return fetch('/api/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ args: args }) })
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error((j && j.error) || 'Error'); return j; }); });
+  }
+  function esc(t){ return String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function dinero(n){ return Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fecha(iso){ if(!iso) return ''; var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? m[3] + '/' + m[2] + '/' + m[1] : iso; }
+  function resultado(j){ return j && Object.prototype.hasOwnProperty.call(j, 'result') ? j.result : j; }
+
+  function pintar(d){
+    document.getElementById('cargando').style.display = 'none';
+    document.getElementById('contenido').style.display = '';
+    document.getElementById('titulo').textContent = d.proveedor;
+    document.getElementById('solicitudes').innerHTML = d.solicitudes.length
+      ? '<table><thead><tr><th>Folio</th><th>Fecha</th><th class="num">Piezas</th><th>Estado</th><th></th></tr></thead><tbody>' + d.solicitudes.map(function(s){
+          return '<tr><td>' + esc(s.folio) + '</td><td>' + esc(fecha(s.fecha)) + '</td><td class="num">' + s.piezas + '</td><td>' +
+            (s.respondida ? '<span class="estado ok">Cotizada</span>' : '<span class="estado pend">Por cotizar</span>') + '</td>' +
+            '<td class="num"><a class="btn' + (s.respondida ? ' sec' : '') + '" href="/cotizar?token=' + encodeURIComponent(s.token) + '" target="_blank" rel="noopener">' + (s.respondida ? 'Ver / cotizar otra vez' : 'Cotizar') + '</a></td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<div class="vacio">No tiene solicitudes pendientes.</div>';
+    document.getElementById('presupuestos').innerHTML = d.presupuestos.length
+      ? '<table><thead><tr><th>Enviado</th><th>Folio</th><th class="ocultar-movil">Referencia</th><th>Estado</th></tr></thead><tbody>' + d.presupuestos.map(function(p){
+          var cls = /^Autorizado/.test(p.estado) ? 'ok' : (/^No aceptado/.test(p.estado) ? 'no' : 'pend');
+          return '<tr><td>' + esc(fecha(p.fecha)) + '</td><td>' + esc(p.folio || '—') + '</td><td class="ocultar-movil">' + esc(p.referencia || '—') + '</td><td><span class="estado ' + cls + '">' + esc(p.estado) + '</span></td></tr>';
+        }).join('') + '</tbody></table>'
+      : '';
+    document.getElementById('ocs').innerHTML = d.ocs.length
+      ? '<table><thead><tr><th>OC</th><th>Fecha</th><th class="ocultar-movil">Facturar a</th><th class="num">Total</th><th>Estado</th><th></th></tr></thead><tbody>' + d.ocs.map(function(o){
+          var fact = o.estado === 'facturada';
+          return '<tr><td><b>' + esc(o.serie + ' ' + o.folio) + '</b></td><td>' + esc(fecha(o.fecha)) + '</td><td class="ocultar-movil">' + esc(o.empresa) + '</td><td class="num">$' + dinero(o.total) + '</td><td>' +
+            (fact ? '<span class="estado ok">Factura recibida</span>' : '<span class="estado pend">Pendiente de factura</span>') + '</td>' +
+            '<td class="num"><a class="btn sec" href="/oc/pdf?token=' + encodeURIComponent(o.token) + '" target="_blank" rel="noopener">PDF</a> ' +
+            '<a class="btn' + (fact ? ' sec' : '') + '" href="/factura?token=' + encodeURIComponent(o.token) + '" target="_blank" rel="noopener">' + (fact ? 'Ver factura' : 'Subir factura') + '</a></td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<div class="vacio">Todavía no tiene órdenes de compra.</div>';
+  }
+  function cargar(){
+    return api('getPortalProveedor', [token]).then(function(j){
+      var d = resultado(j);
+      if(!d || !d.success) throw new Error((d && d.error) || 'Este enlace no es válido.');
+      pintar(d);
+    }).catch(function(e){ document.getElementById('cargando').innerHTML = '<b>No se pudo abrir.</b> ' + esc(e.message); });
+  }
+  function msg(t, c){ var el = document.getElementById('p-msg'); el.textContent = t; el.className = 'msg show ' + c; }
+  document.getElementById('p-enviar').addEventListener('click', function(){
+    var btn = this, f = document.getElementById('p-archivo').files[0];
+    var nombre = document.getElementById('p-nombre').value.trim();
+    if(!nombre){ msg('Escriba su nombre.', 'err'); return; }
+    if(!f){ msg('Adjunte el presupuesto (PDF o foto).', 'err'); return; }
+    if(f.size > 15 * 1024 * 1024){ msg('El archivo pesa más de 15 MB.', 'err'); return; }
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    var fr = new FileReader();
+    fr.onload = function(){
+      api('enviarPresupuestoPortal', [token, { nombreEnvia: nombre, folio: document.getElementById('p-folio').value, referencia: document.getElementById('p-ref').value,
+        comentario: document.getElementById('p-com').value, archivo: fr.result, nombre: f.name }]).then(function(j){
+        var r = resultado(j);
+        btn.disabled = false; btn.textContent = 'Enviar presupuesto';
+        if(!r || !r.success){ msg((r && r.error) || 'No se pudo enviar.', 'err'); return; }
+        msg('✓ Recibido. Lo revisamos y, si se autoriza, aquí mismo le aparecerá la orden de compra.', 'ok');
+        ['p-folio', 'p-ref', 'p-com', 'p-archivo'].forEach(function(id){ document.getElementById(id).value = ''; });
+        cargar();
+      }).catch(function(e){ btn.disabled = false; btn.textContent = 'Enviar presupuesto'; msg(e.message || 'No se pudo enviar.', 'err'); });
+    };
+    fr.readAsDataURL(f);
+  });
+  try { var n = localStorage.getItem('portal_nombre'); if(n) document.getElementById('p-nombre').value = n; } catch(e){}
+  document.getElementById('p-nombre').addEventListener('change', function(){ try { localStorage.setItem('portal_nombre', this.value.trim()); } catch(e){} });
+  cargar();
+})();
+</script>
+</body>
+</html>

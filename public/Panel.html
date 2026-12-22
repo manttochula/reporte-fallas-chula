@@ -3960,6 +3960,7 @@
       <h3 class="ref-reporte-titulo" style="margin-top:0;">Solicitudes de cotización</h3>
       <div class="toolbar">
         <button class="export-btn" id="cot-add">+ Nueva solicitud</button>
+        <button class="export-btn" id="presrec-abrir" title="Presupuestos que mandaron los proveedores por su link fijo">📥 Presupuestos recibidos <span id="presrec-badge" class="cot-badge" style="display:none;background:var(--danger);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;"></span></button>
         <button class="export-btn" id="pres-abrir" title="Sube el presupuesto que ya mandó el proveedor (PDF o foto): se registra autorizado, se genera la OC y el correo con la liga para su factura">📄 Cargar presupuesto</button>
         <button class="export-btn" id="alm-abrir" title="Compras para almacén sin orden (p. ej. aceite): cuánto queda y a qué órdenes se cargó">📦 Existencias de almacén <span id="alm-badge" class="cot-badge" style="display:none;background:var(--danger);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;"></span></button>
         <button class="export-btn" id="ocpl-abrir" title="Órdenes de compra enviadas a proveedores y sus facturas (con la nota contable)">🧾 OC a proveedores</button>
@@ -4279,6 +4280,33 @@
     </div>
 
 
+    <!-- e334: link fijo del proveedor y bandeja de presupuestos recibidos -->
+    <div class="maq-modal-overlay" id="portal-modal-overlay">
+      <div class="maq-modal" style="max-width:640px;">
+        <button class="maq-modal-close" id="portal-modal-close">&times;</button>
+        <h3 id="portal-titulo">Link fijo del proveedor</h3>
+        <div class="mnt-subtext">Mándaselo una vez: es siempre el mismo. Ahí ve las cotizaciones que le pedimos, nos manda presupuestos (aunque no haya orden), ve sus órdenes de compra y sube sus facturas.</div>
+        <input type="text" id="portal-url" readonly style="margin-top:10px;width:100%;">
+        <div class="maq-modal-actions" style="gap:8px;flex-wrap:wrap;">
+          <button class="export-btn" id="portal-copiar">📋 Copiar</button>
+          <a class="export-btn" id="portal-abrir" target="_blank" rel="noopener" style="text-decoration:none;">Abrir</a>
+          <button class="export-btn" id="portal-regenerar" title="El link anterior deja de servir">↻ Cambiar link</button>
+        </div>
+        <div class="maq-modal-status" id="portal-status"></div>
+      </div>
+    </div>
+    <div class="maq-modal-overlay" id="presrec-modal-overlay">
+      <div class="maq-modal" style="max-width:1000px;width:96vw;">
+        <button class="maq-modal-close" id="presrec-modal-close">&times;</button>
+        <h3>Presupuestos recibidos de proveedores</h3>
+        <div class="toolbar" style="margin-bottom:8px;">
+          <select id="presrec-estado" style="width:auto;"><option value="pendiente">Por revisar</option><option value="registrado">Registrados</option><option value="descartado">Descartados</option><option value="todos">Todos</option></select>
+        </div>
+        <div id="presrec-lista"><div class="mnt-subtext">Cargando...</div></div>
+        <div class="maq-modal-status" id="presrec-status"></div>
+      </div>
+    </div>
+
     <!-- e333: presupuesto del proveedor → cotización autorizada + OC + correo con liga de factura -->
     <div class="maq-modal-overlay" id="pres-modal-overlay">
       <div class="maq-modal" style="max-width:980px;width:96vw;">
@@ -4286,10 +4314,13 @@
         <h3>Cargar presupuesto del proveedor</h3>
         <div class="mnt-subtext" style="margin-bottom:10px;">Sube el presupuesto (PDF o foto). La IA lo lee; revisa proveedor, piezas y precios, y al registrar se crea la cotización <b>autorizada</b>, se genera la <b>OC</b> y se abre el correo con el PDF de la OC y la liga para que el proveedor suba su factura.</div>
         <div class="maq-field-row">
-          <div class="maq-field"><label>Presupuesto (PDF o foto)</label><input type="file" id="pres-archivo" accept="application/pdf,image/*"></div>
+          <div class="maq-field" id="pres-archivo-wrap"><label>Presupuesto (PDF o foto)</label><input type="file" id="pres-archivo" accept="application/pdf,image/*"></div>
+          <div class="maq-field" id="pres-recibido-info" style="display:none;font-size:12.5px;"></div>
           <div class="maq-field"><label>Orden de trabajo</label>
             <input type="text" id="pres-orden-buscar" placeholder="Buscar folio, unidad o descripción..." style="margin-bottom:4px;">
-            <select id="pres-orden"><option value="">Elige la orden...</option></select></div>
+            <select id="pres-orden"><option value="">Elige la orden...</option></select>
+            <label style="margin-top:6px;"><input type="checkbox" id="pres-almacen" style="width:auto;margin-right:6px;">Sin orden: compra para almacén</label>
+            <select id="pres-almacen-empresa" style="display:none;"><option value="">Elige la empresa...</option></select></div>
         </div>
         <div id="pres-revision"></div>
         <div class="maq-modal-actions" id="pres-acciones" style="display:none;">
@@ -27517,6 +27548,7 @@ function renderProveedores(){
       <td>${escapeHtml(p.Marcas || '—')}</td>
       <td>
         <button type="button" class="export-btn prov-btn-editar" data-id="${p.Id}" style="padding:6px 10px;font-size:11px;">Editar</button>
+        <button type="button" class="export-btn prov-btn-portal" data-id="${p.Id}" style="padding:6px 10px;font-size:11px;" title="Link fijo del proveedor: ahí manda cotizaciones, ve sus OC y sube facturas">🔗 Link fijo</button>
         ${mailto}
       </td>
     </tr>
@@ -27527,6 +27559,9 @@ function renderProveedores(){
       const prov = ALL_PROVEEDORES.find(function(p){ return String(p.Id) === btn.dataset.id; });
       if(prov) abrirModalProveedor(prov);
     });
+  });
+  tbody.querySelectorAll('.prov-btn-portal').forEach(function(btn){
+    btn.addEventListener('click', function(){ abrirLinkPortalProveedor_(Number(btn.dataset.id)); });
   });
   ocultarControlesSoloLectura();
 }
@@ -27844,6 +27879,7 @@ function cargarOrdenesPorCotizar(){
 
 function cargarSolicitudesCotizacion(onListo){
   cargarOrdenesPorCotizar();
+  if(typeof cargarBadgePresRecibidos_ === 'function') cargarBadgePresRecibidos_();
   cargarExistenciasAlmacen_(false);
   const tbody = document.getElementById('cot-table-body');
   tbody.innerHTML = '<tr><td colspan="8"><div class="empty">Cargando...</div></td></tr>';
@@ -29290,8 +29326,22 @@ function presPoblarOrdenes_(filtro){
   }).join('');
   if(actual && lista.some(function(r){ return r.Orden === actual; })) sel.value = actual;
 }
-document.getElementById('pres-abrir').addEventListener('click', function(){
+function presReset_(){
   PRES_DATOS = null;
+  document.getElementById('pres-archivo-wrap').style.display = '';
+  document.getElementById('pres-recibido-info').style.display = 'none';
+  document.getElementById('pres-almacen').checked = false;
+  document.getElementById('pres-almacen-empresa').style.display = 'none';
+  document.getElementById('pres-orden').disabled = false;
+  const se = document.getElementById('pres-almacen-empresa');
+  se.innerHTML = '<option value="">Elige la empresa...</option>' + (ALM_EMPRESAS || []).map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.nombre) + '</option>'; }).join('');
+}
+document.getElementById('pres-almacen').addEventListener('change', function(){
+  document.getElementById('pres-almacen-empresa').style.display = this.checked ? '' : 'none';
+  document.getElementById('pres-orden').disabled = this.checked;
+});
+document.getElementById('pres-abrir').addEventListener('click', function(){
+  presReset_();
   document.getElementById('pres-archivo').value = '';
   document.getElementById('pres-orden-buscar').value = '';
   document.getElementById('pres-revision').innerHTML = '';
@@ -29380,8 +29430,11 @@ function presPintarRevision_(){
 document.getElementById('pres-btn-registrar').addEventListener('click', function(){
   if(!PRES_DATOS) return;
   const btn = this;
+  const almacen = document.getElementById('pres-almacen').checked;
   const datos = {
-    orden: document.getElementById('pres-orden').value,
+    orden: almacen ? '' : document.getElementById('pres-orden').value,
+    paraAlmacen: almacen, empresaId: almacen ? Number(document.getElementById('pres-almacen-empresa').value) || 0 : null,
+    recibidoId: PRES_DATOS.recibido ? PRES_DATOS.recibido.id : null,
     proveedorId: Number(document.getElementById('pres-proveedor').value) || 0,
     folio: document.getElementById('pres-folio').value, fecha: document.getElementById('pres-fecha').value,
     preciosIncluyenIva: document.getElementById('pres-con-iva').checked, ivaPct: document.getElementById('pres-iva').value,
@@ -29392,7 +29445,8 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
         cantidad: tr.querySelector('.pres-cant').value, precio: tr.querySelector('.pres-precio').value };
     }),
   };
-  if(!datos.orden){ presStatus_('Elige la orden de trabajo.', 'err'); return; }
+  if(!almacen && !datos.orden){ presStatus_('Elige la orden de trabajo (o "Sin orden: compra para almacén").', 'err'); return; }
+  if(almacen && !datos.empresaId){ presStatus_('Elige la empresa de la compra para almacén.', 'err'); return; }
   if(!datos.proveedorId){ presStatus_('Elige el proveedor.', 'err'); return; }
   const enviar = function(repetir){
     datos.repetir = !!repetir;
@@ -29405,6 +29459,7 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
         if(!r || !r.success){ presStatus_((r && r.error) || 'No se pudo registrar.', 'err'); return; }
         presOverlay.classList.remove('open');
         if(typeof cargarSolicitudesCotizacion === 'function') cargarSolicitudesCotizacion();
+        cargarBadgePresRecibidos_();
         if(r.oc){
           ocpOverlay.classList.add('open');
           mostrarOcGenerada_(r.oc);
@@ -29420,6 +29475,102 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
   };
   enviar(false);
 });
+
+// ---- e334: link fijo del proveedor ----
+const portalOverlay = document.getElementById('portal-modal-overlay');
+let PORTAL_PROV_ID = null;
+function abrirLinkPortalProveedor_(proveedorId, regenerar){
+  PORTAL_PROV_ID = proveedorId;
+  const st = document.getElementById('portal-status'); st.textContent = ''; st.className = 'maq-modal-status';
+  document.getElementById('portal-url').value = 'Cargando...';
+  portalOverlay.classList.add('open');
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ document.getElementById('portal-url').value = ''; st.textContent = (r && r.error) || 'No se pudo.'; st.className = 'maq-modal-status show err'; return; }
+    const url = location.origin + r.ruta;
+    document.getElementById('portal-titulo').textContent = 'Link fijo de ' + r.proveedor;
+    document.getElementById('portal-url').value = url;
+    document.getElementById('portal-abrir').href = url;
+    if(regenerar){ st.textContent = 'Listo: el link anterior ya no sirve. Mándale este.'; st.className = 'maq-modal-status show ok'; }
+  }).withFailureHandler(function(e){ st.textContent = (e && e.message) || 'No se pudo.'; st.className = 'maq-modal-status show err'; })
+    .getLinkPortalProveedor(ACCESS_CODE, PANEL_USUARIO, proveedorId, !!regenerar);
+}
+document.getElementById('portal-modal-close').addEventListener('click', function(){ portalOverlay.classList.remove('open'); });
+document.getElementById('portal-copiar').addEventListener('click', function(){
+  const inp = document.getElementById('portal-url'); inp.select();
+  const st = document.getElementById('portal-status');
+  const ok = function(){ st.textContent = '✓ Copiado. Pégalo en un correo o WhatsApp al proveedor.'; st.className = 'maq-modal-status show ok'; };
+  if(navigator.clipboard) navigator.clipboard.writeText(inp.value).then(ok, function(){ document.execCommand('copy'); ok(); }); else { document.execCommand('copy'); ok(); }
+});
+document.getElementById('portal-regenerar').addEventListener('click', function(){
+  if(PORTAL_PROV_ID && confirm('¿Cambiar el link? El anterior dejará de funcionar.')) abrirLinkPortalProveedor_(PORTAL_PROV_ID, true);
+});
+
+// ---- e334: bandeja de presupuestos recibidos ----
+const presrecOverlay = document.getElementById('presrec-modal-overlay');
+let PRESREC_DATOS = [];
+function cargarBadgePresRecibidos_(){
+  google.script.run.withSuccessHandler(function(r){
+    const n = (r || []).length, b = document.getElementById('presrec-badge');
+    if(b){ b.style.display = n ? '' : 'none'; b.textContent = n; }
+  }).withFailureHandler(function(){}).getPresupuestosRecibidos(ACCESS_CODE, PANEL_USUARIO, { estado: 'pendiente' });
+}
+function cargarPresRecibidos_(){
+  const cont = document.getElementById('presrec-lista');
+  cont.innerHTML = '<div class="mnt-subtext">Cargando...</div>';
+  const estado = document.getElementById('presrec-estado').value;
+  google.script.run.withSuccessHandler(function(r){
+    PRESREC_DATOS = r || [];
+    if(estado === 'pendiente'){ const b = document.getElementById('presrec-badge'); b.style.display = PRESREC_DATOS.length ? '' : 'none'; b.textContent = PRESREC_DATOS.length; }
+    if(!PRESREC_DATOS.length){ cont.innerHTML = '<div class="mnt-subtext">No hay presupuestos ' + (estado === 'pendiente' ? 'por revisar' : 'aquí') + '. Los proveedores los mandan desde su link fijo (Proveedores → 🔗 Link fijo).</div>'; return; }
+    const puede = puedeCapturarPestana('refacciones');
+    cont.innerHTML = '<div class="table-wrap"><table style="min-width:0;"><thead><tr><th>Recibido</th><th>Proveedor</th><th>Folio</th><th>Referencia / comentario</th><th>Estado</th><th></th></tr></thead><tbody>' +
+      PRESREC_DATOS.map(function(p, i){
+        const est = p.estado === 'registrado' ? '✓ ' + escapeHtml(p.solicitudFolio || '') + (p.orden ? ' · ' + escapeHtml(p.orden) : '') : (p.estado === 'descartado' ? 'Descartado' + (p.motivo ? ': ' + escapeHtml(p.motivo) : '') : 'Por revisar');
+        return '<tr><td>' + escapeHtml(new Date(p.recibidoEn).toLocaleString('es-MX')) + '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.nombreEnvia) + '</span></td>' +
+          '<td>' + escapeHtml(p.proveedor) + '</td><td>' + escapeHtml(p.folio || '—') + '</td>' +
+          '<td>' + escapeHtml(p.referencia || '—') + (p.comentario ? '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.comentario) + '</span>' : '') + '</td>' +
+          '<td>' + est + '</td><td style="white-space:nowrap;"><a class="row-view" href="' + escapeHtml(p.archivoUrl) + '" target="_blank" rel="noopener">📄 Ver</a>' +
+          (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y autorizar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    cont.querySelectorAll('.presrec-procesar').forEach(function(b){ b.addEventListener('click', function(){ procesarPresRecibido_(PRESREC_DATOS[Number(b.dataset.i)]); }); });
+    cont.querySelectorAll('.presrec-descartar').forEach(function(b){ b.addEventListener('click', function(){
+      const p = PRESREC_DATOS[Number(b.dataset.i)];
+      const motivo = prompt('¿Por qué no se acepta? (lo verá el proveedor en su link)', '');
+      if(motivo === null) return;
+      google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ alert((r && r.error) || 'No se pudo.'); } cargarPresRecibidos_(); })
+        .withFailureHandler(function(){ alert('No se pudo (¿sin internet?).'); }).descartarPresupuestoRecibido(ACCESS_CODE, PANEL_USUARIO, p.id, motivo);
+    }); });
+  }).withFailureHandler(function(){ cont.innerHTML = '<div class="mnt-subtext">No se pudo cargar.</div>'; })
+    .getPresupuestosRecibidos(ACCESS_CODE, PANEL_USUARIO, { estado: estado });
+}
+document.getElementById('presrec-abrir').addEventListener('click', function(){ presrecOverlay.classList.add('open'); cargarPresRecibidos_(); });
+document.getElementById('presrec-modal-close').addEventListener('click', function(){ presrecOverlay.classList.remove('open'); });
+document.getElementById('presrec-estado').addEventListener('change', cargarPresRecibidos_);
+// Abre la ventana de "Cargar presupuesto" con el que mandó el proveedor (ya leído por la IA).
+function procesarPresRecibido_(p){
+  presrecOverlay.classList.remove('open');
+  presReset_();
+  document.getElementById('pres-archivo-wrap').style.display = 'none';
+  const info = document.getElementById('pres-recibido-info');
+  info.style.display = '';
+  info.innerHTML = '<label>Enviado por el proveedor</label><b>' + escapeHtml(p.proveedor) + '</b> · ' + escapeHtml(p.nombreEnvia) + '<br>Referencia: <b>' + escapeHtml(p.referencia || '—') + '</b>' + (p.comentario ? '<br>' + escapeHtml(p.comentario) : '');
+  document.getElementById('pres-orden-buscar').value = '';
+  presPoblarOrdenes_('');
+  const m = /(OF|ALM|OT)-\d{3,6}/i.exec(p.referencia || '');
+  if(m){ document.getElementById('pres-orden-buscar').value = m[0].toUpperCase(); presPoblarOrdenes_(m[0]); const sel = document.getElementById('pres-orden'); if(sel.options.length === 2) sel.selectedIndex = 1; }
+  else if(p.referencia){ document.getElementById('pres-orden-buscar').value = p.referencia; presPoblarOrdenes_(p.referencia); }
+  document.getElementById('pres-revision').innerHTML = '';
+  document.getElementById('pres-acciones').style.display = 'none';
+  presStatus_('Leyendo el presupuesto con IA...', 'ok');
+  presOverlay.classList.add('open');
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ presStatus_((r && r.error) || 'No se pudo leer.', 'err'); return; }
+    PRES_DATOS = r;
+    presStatus_(r.repetido ? '⚠ Este presupuesto ya se registró (' + r.repetido.folio + ').' : 'Revisa, elige la orden y autoriza.', r.repetido ? 'err' : 'ok');
+    presPintarRevision_();
+  }).withFailureHandler(function(e){ presStatus_((e && e.message) || 'No se pudo leer (¿sin internet?).', 'err'); })
+    .leerPresupuestoRecibido(ACCESS_CODE, PANEL_USUARIO, p.id);
+}
 
 // Ventanita "Generar OC": todo viene propuesto y se puede corregir.
 function abrirModalOcp_(orden, proveedorId, solicitudId){

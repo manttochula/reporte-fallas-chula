@@ -102,6 +102,9 @@ app.get('/cotizar', (req, res) => res.sendFile(path.join(__dirname, '..', 'publi
 // factura (PDF + XML) y el PDF de la OC. Ver server/handlers.js:
 // getOcPublica / subirFacturaOc / pdfOcProveedor_.
 app.get('/factura', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Factura.html')));
+// e334 (dic-2026): link fijo del proveedor (cotizaciones, presupuestos, OC y facturas).
+// Ver server/handlers.js: getPortalProveedor / enviarPresupuestoPortal.
+app.get('/proveedor', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'Proveedor.html')));
 app.get('/oc/pdf', async (req, res) => {
   try {
     const base = (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host');

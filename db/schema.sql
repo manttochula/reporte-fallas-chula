@@ -4601,3 +4601,27 @@ PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'solicitudes_cotizacion' AND column_name = 'presupuesto_folio');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE solicitudes_cotizacion ADD COLUMN presupuesto_folio VARCHAR(50) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e334 (dic-2026): link fijo por proveedor y presupuestos que mandan por ahí.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'proveedores' AND column_name = 'portal_token');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE proveedores ADD COLUMN portal_token VARCHAR(64) DEFAULT NULL, ADD UNIQUE KEY uq_proveedores_portal (portal_token)', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+CREATE TABLE IF NOT EXISTS presupuestos_recibidos (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  proveedor_id   INT NOT NULL,
+  folio          VARCHAR(50)  DEFAULT NULL,
+  referencia     VARCHAR(255) DEFAULT NULL,   -- unidad / orden / lo que escriba el proveedor (opcional)
+  comentario     TEXT         DEFAULT NULL,
+  nombre_envia   VARCHAR(150) DEFAULT NULL,
+  archivo_url    VARCHAR(500) NOT NULL,
+  archivo_nombre VARCHAR(200) DEFAULT NULL,
+  recibido_en    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  estado         VARCHAR(20)  NOT NULL DEFAULT 'pendiente',  -- pendiente | registrado | descartado
+  motivo         VARCHAR(255) DEFAULT NULL,
+  solicitud_id   INT          DEFAULT NULL,
+  orden          VARCHAR(20)  DEFAULT NULL,
+  procesado_por  VARCHAR(150) DEFAULT NULL,
+  procesado_en   DATETIME     DEFAULT NULL,
+  INDEX idx_pres_rec_estado (estado),
+  INDEX idx_pres_rec_proveedor (proveedor_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -16740,16 +16740,25 @@ async function leerFacturaLlantas_(data) {
 // 2) registrarPresupuestoProveedor (ya revisado): crea la solicitud de cotización con su
 //    respuesta (el presupuesto adjunto), la autoriza, genera la OC al proveedor y el Panel
 //    abre el correo con el PDF de la OC y la liga para que suba su factura.
+// PDF o foto → data URL limpio (o error).
+function dataUrlPresupuesto_(archivo) {
+  const buf = bufferDeDataUrl_(archivo);
+  if (!buf || !buf.length) return { error: 'Adjunta el presupuesto (PDF o foto).' };
+  if (buf.length > MAX_FACTURA_BYTES_) return { error: 'El archivo es demasiado grande (máximo 15 MB).' };
+  const tipo = (/^data:([^;]+);/.exec(archivo) || [])[1] || '';
+  const esPdf = buf.slice(0, 1024).toString('latin1').indexOf('%PDF') >= 0;
+  if (!esPdf && !/^image\/(png|jpe?g|webp|gif)$/i.test(tipo)) return { error: 'Sube el presupuesto en PDF o foto (JPG/PNG).' };
+  return { esPdf, dataUrl: 'data:' + (esPdf ? 'application/pdf' : tipo.toLowerCase().replace('jpg', 'jpeg')) + ';base64,' + buf.toString('base64') };
+}
 async function leerPresupuestoProveedor(code, nombreUsuario, data) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
   const d = data || {};
-  const buf = bufferDeDataUrl_(d.archivo);
-  if (!buf || !buf.length) return { success: false, error: 'Adjunta el presupuesto (PDF o foto).' };
-  if (buf.length > MAX_FACTURA_BYTES_) return { success: false, error: 'El archivo es demasiado grande (máximo 15 MB).' };
-  const tipo = (/^data:([^;]+);/.exec(d.archivo) || [])[1] || '';
-  const esPdf = buf.slice(0, 1024).toString('latin1').indexOf('%PDF') >= 0;
-  if (!esPdf && !/^image\/(png|jpe?g|webp|gif)$/i.test(tipo)) return { success: false, error: 'Sube el presupuesto en PDF o foto (JPG/PNG).' };
-  const dataUrl = 'data:' + (esPdf ? 'application/pdf' : tipo.toLowerCase().replace('jpg', 'jpeg')) + ';base64,' + buf.toString('base64');
+  const a = dataUrlPresupuesto_(d.archivo);
+  if (a.error) return { success: false, error: a.error };
+  const archivoUrl = await guardarArchivo_(a.dataUrl);
+  return leerPresupuestoDeDataUrl_(a.dataUrl, archivoUrl, txtCorto_(d.nombre, 200) || (a.esPdf ? 'presupuesto.pdf' : 'presupuesto.jpg'), null);
+}
+async function leerPresupuestoDeDataUrl_(dataUrl, archivoUrl, archivoNombre, proveedorFijo) {
   let leido;
   try {
     leido = presu.normalizarPresupuesto(extraerJson_(await preguntarleAClaudeSobreDocumento_(dataUrl, presu.PROMPT_PRESUPUESTO)));
@@ -16758,7 +16767,7 @@ async function leerPresupuestoProveedor(code, nombreUsuario, data) {
   }
   if (!leido.partidas.length) return { success: false, error: 'No encontré renglones (cantidad, descripción, precio) en el presupuesto.' };
   const [provs] = await pool.query('SELECT id, nombre, rfc FROM proveedores ORDER BY nombre');
-  const proveedorId = presu.emparejarProveedor(provs, leido);
+  const proveedorId = proveedorFijo || presu.emparejarProveedor(provs, leido);
   const [cat] = await pool.query('SELECT id, codigo, no_parte, descripcion, proveedor_id FROM refacciones');
   const [rp] = await pool.query('SELECT refaccion_id, proveedor_id FROM refacciones_proveedores');
   const provsPorRef = {};
@@ -16770,23 +16779,32 @@ async function leerPresupuestoProveedor(code, nombreUsuario, data) {
     const [rep] = await pool.query("SELECT folio, orden FROM solicitudes_cotizacion WHERE proveedor_id = ? AND presupuesto_folio = ? AND estado <> 'cancelada' LIMIT 1", [proveedorId, leido.folio]);
     if (rep.length) repetido = rep[0];
   }
-  const archivoUrl = await guardarArchivo_(dataUrl);
-  return { success: true, presupuesto: leido, proveedorId, archivoUrl, archivoNombre: txtCorto_(d.nombre, 200) || (esPdf ? 'presupuesto.pdf' : 'presupuesto.jpg'), repetido };
+  return { success: true, presupuesto: leido, proveedorId, archivoUrl, archivoNombre, repetido };
 }
 function txtCorto_(v, max) { return String(v === null || v === undefined ? '' : v).trim().slice(0, max); }
 
 async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
   const d = data || {};
-  const orden = txtCorto_(d.orden, 20);
+  let orden = txtCorto_(d.orden, 20);
+  const paraAlmacen = !!d.paraAlmacen;
   const proveedorId = Number(d.proveedorId) || 0;
   const folio = txtCorto_(d.folio, 50);
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) ? d.fecha : '';
   const conIva = d.preciosIncluyenIva === undefined ? true : !!d.preciosIncluyenIva;
   const ivaPct = d.ivaPct === undefined || d.ivaPct === null || d.ivaPct === '' ? 16 : Number(d.ivaPct);
-  if (!orden) return { success: false, error: 'Elige la orden de trabajo.' };
-  const [ords] = await pool.query('SELECT orden FROM reportes WHERE orden = ?', [orden]);
-  if (!ords.length) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
+  if (!paraAlmacen) {
+    if (!orden) return { success: false, error: 'Elige la orden de trabajo (o "Compra para almacén").' };
+    const [ords] = await pool.query('SELECT orden FROM reportes WHERE orden = ?', [orden]);
+    if (!ords.length) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
+  }
+  let recibido = null;
+  if (d.recibidoId) {
+    const [rr] = await pool.query("SELECT * FROM presupuestos_recibidos WHERE id = ?", [Number(d.recibidoId)]);
+    if (!rr.length) return { success: false, error: 'No se encontró el presupuesto recibido.' };
+    if (rr[0].estado !== 'pendiente') return { success: false, error: 'Ese presupuesto recibido ya se procesó.' };
+    recibido = rr[0];
+  }
   const [provRows] = await pool.query('SELECT id, nombre FROM proveedores WHERE id = ?', [proveedorId]);
   if (!provRows.length) return { success: false, error: 'Elige el proveedor (si es nuevo, dalo de alta en Refacciones → Proveedores).' };
   if (!Number.isFinite(ivaPct) || ivaPct < 0 || ivaPct > 100) return { success: false, error: 'El IVA no es válido.' };
@@ -16820,16 +16838,18 @@ async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   }
   const textoPres = 'Presupuesto' + (folio ? ' ' + folio : '') + (fecha ? ' del ' + fecha : '');
   const sol = await crearSolicitudesCotizacion(code, nombreUsuario, {
-    orden, mensaje: textoPres + ' (cargado en el Panel)',
+    orden, paraAlmacen, empresaId: d.empresaId, mensaje: textoPres + (recibido ? ' (enviado por el proveedor en su portal)' : ' (cargado en el Panel)'),
     items: partidas.map((p) => ({ refaccionId: p.refaccionId, cantidad: p.cantidad, proveedorIds: [proveedorId] })),
   });
   if (!sol.success) return sol;
+  if (paraAlmacen) orden = sol.orden;
   const solicitudId = sol.solicitudes[0].id;
+  if (recibido) await pool.query("UPDATE presupuestos_recibidos SET estado = 'registrado', solicitud_id = ?, orden = ?, procesado_por = ?, procesado_en = NOW() WHERE id = ?", [solicitudId, orden, (nombreUsuario || '').slice(0, 150), recibido.id]);
   await pool.query('UPDATE solicitudes_cotizacion SET presupuesto_folio = ? WHERE id = ?', [folio || null, solicitudId]);
   const [resp] = await pool.query(
     'INSERT INTO solicitud_cotizacion_respuestas (solicitud_id, nombre_responde, comentario, pdf_url, pdf_nombre) VALUES (?, ?, ?, ?, ?)',
     [solicitudId, provRows[0].nombre.slice(0, 200), textoPres + ' · cargado por ' + (nombreUsuario || '') + (conIva ? ' · precios con IVA' : ''),
-      /^https?:\/\//.test(String(d.archivoUrl || '')) ? String(d.archivoUrl).slice(0, 500) : null, txtCorto_(d.archivoNombre, 200) || null]);
+      /^(https?:\/\/|\/uploads\/)/.test(String(d.archivoUrl || '')) ? String(d.archivoUrl).slice(0, 500) : null, txtCorto_(d.archivoNombre, 200) || null]);
   const [its] = await pool.query('SELECT id, refaccion_id, cantidad FROM solicitud_cotizacion_items WHERE solicitud_id = ? ORDER BY id', [solicitudId]);
   const pendientes = partidas.slice();
   const respItems = [];
@@ -16859,6 +16879,115 @@ async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   });
   if (!g.success) return Object.assign(base, { oc: null, ocError: g.error });
   return Object.assign(base, { oc: g.oc });
+}
+
+// ------------------------------------------------------------
+// e334 (dic-2026, Carlos): LINK FIJO POR PROVEEDOR (/proveedor?token=...). Ahí el
+// proveedor ve las solicitudes que le pedimos, manda presupuestos aunque no haya
+// orden, y ve sus OC para subir la factura. Todo pasa por las mismas tablas
+// (solicitudes, respuestas, ordenes_compra), así que la carga a Comercial (Exportar
+// OC / agente) y la conversión de la factura a gasto siguen igual.
+async function proveedorPorPortal_(token) {
+  const t = String(token || '').trim();
+  if (!/^[a-f0-9]{40,64}$/.test(t)) return null;
+  const [r] = await pool.query('SELECT id, nombre FROM proveedores WHERE portal_token = ?', [t]);
+  return r.length ? r[0] : null;
+}
+async function getLinkPortalProveedor(code, nombreUsuario, proveedorId, regenerar) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [r] = await pool.query('SELECT id, nombre, portal_token FROM proveedores WHERE id = ?', [Number(proveedorId) || 0]);
+  if (!r.length) return { success: false, error: 'No se encontró el proveedor.' };
+  let token = r[0].portal_token;
+  if (!token || regenerar) {
+    token = crypto.randomBytes(24).toString('hex');
+    await pool.query('UPDATE proveedores SET portal_token = ? WHERE id = ?', [token, r[0].id]);
+    await registrarAuditoria_('proveedores', String(r[0].id), regenerar ? 'link-portal-nuevo' : 'link-portal', nombreUsuario, r[0].nombre);
+  }
+  return { success: true, token, ruta: '/proveedor?token=' + token, proveedor: r[0].nombre };
+}
+// Pública (sin clave): lo que ve el proveedor en su link.
+async function getPortalProveedor(token) {
+  const p = await proveedorPorPortal_(token);
+  if (!p) return { success: false, error: 'Este enlace no es válido. Pide uno nuevo a Chula Brand.' };
+  const [sols] = await pool.query(
+    `SELECT s.id, s.folio, s.token, s.estado, s.creado_en, s.mensaje,
+            (SELECT COUNT(*) FROM solicitud_cotizacion_items i WHERE i.solicitud_id = s.id) AS piezas,
+            (SELECT COUNT(*) FROM solicitud_cotizacion_respuestas r WHERE r.solicitud_id = s.id) AS respuestas
+       FROM solicitudes_cotizacion s
+      WHERE s.proveedor_id = ? AND s.estado <> 'cancelada' AND s.presupuesto_folio IS NULL AND s.creado_en >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+      ORDER BY s.id DESC LIMIT 100`, [p.id]);
+  const [pres] = await pool.query(
+    `SELECT pr.id, pr.folio, pr.referencia, pr.recibido_en, pr.estado, pr.motivo, s.folio AS solicitud_folio,
+            (SELECT COUNT(*) FROM solicitud_cotizacion_respuesta_items ri JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id WHERE r.solicitud_id = pr.solicitud_id AND ri.autorizado = 1) AS autorizadas
+       FROM presupuestos_recibidos pr LEFT JOIN solicitudes_cotizacion s ON s.id = pr.solicitud_id
+      WHERE pr.proveedor_id = ? AND pr.recibido_en >= DATE_SUB(NOW(), INTERVAL 180 DAY) ORDER BY pr.id DESC LIMIT 100`, [p.id]);
+  const [ocs] = await pool.query(
+    `SELECT o.token, o.serie, o.folio, o.fecha, o.estado, o.total, o.factura_en, e.nombre AS empresa
+       FROM ordenes_compra o JOIN empresas e ON e.id = o.empresa_id
+      WHERE o.proveedor_id = ? AND o.estado <> 'cancelada' AND o.generado_en >= DATE_SUB(NOW(), INTERVAL 365 DAY)
+      ORDER BY o.id DESC LIMIT 200`, [p.id]);
+  return {
+    success: true,
+    proveedor: p.nombre,
+    solicitudes: sols.map((s) => ({ folio: s.folio, token: s.token, fecha: isoOrNull(s.creado_en), piezas: Number(s.piezas) || 0, respondida: Number(s.respuestas) > 0, mensaje: s.mensaje || '' })),
+    presupuestos: pres.map((x) => ({ folio: x.folio || '', referencia: x.referencia || '', fecha: isoOrNull(x.recibido_en),
+      estado: x.estado === 'registrado' ? 'Autorizado' + (x.solicitud_folio ? ' (' + x.solicitud_folio + ')' : '') : (x.estado === 'descartado' ? 'No aceptado' + (x.motivo ? ': ' + x.motivo : '') : 'En revisión') })),
+    ocs: ocs.map((o) => ({ token: o.token, serie: o.serie, folio: o.folio, fecha: fechaSoloOrNull(o.fecha), estado: o.estado, total: Number(o.total), empresa: o.empresa, facturaEn: isoOrNull(o.factura_en) })),
+  };
+}
+// Pública: el proveedor manda un presupuesto (con o sin orden/unidad de referencia).
+async function enviarPresupuestoPortal(token, data) {
+  const p = await proveedorPorPortal_(token);
+  if (!p) return { success: false, error: 'Este enlace no es válido. Pide uno nuevo a Chula Brand.' };
+  const d = data || {};
+  const nombreEnvia = txtCorto_(d.nombreEnvia, 150);
+  if (!nombreEnvia) return { success: false, error: 'Escribe tu nombre.' };
+  const a = dataUrlPresupuesto_(d.archivo);
+  if (a.error) return { success: false, error: a.error };
+  const archivoUrl = await guardarArchivo_(a.dataUrl);
+  const folio = txtCorto_(d.folio, 50);
+  const [ins] = await pool.query(
+    'INSERT INTO presupuestos_recibidos (proveedor_id, folio, referencia, comentario, nombre_envia, archivo_url, archivo_nombre) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [p.id, folio || null, txtCorto_(d.referencia, 255) || null, txtCorto_(d.comentario, 1000) || null, nombreEnvia, archivoUrl, txtCorto_(d.nombre, 200) || (a.esPdf ? 'presupuesto.pdf' : 'presupuesto.jpg')]);
+  try {
+    avisos.avisarTexto_('Presupuesto recibido de ' + p.nombre, [['Folio', folio || '—'], ['Referencia', txtCorto_(d.referencia, 255) || '—'], ['Envió', nombreEnvia]], '/panel', 'presupuesto-' + ins.insertId);
+  } catch (e) { /* el aviso no detiene el envío */ }
+  return { success: true, id: ins.insertId };
+}
+// Panel: bandeja de presupuestos que mandaron los proveedores por su link.
+async function getPresupuestosRecibidos(code, nombreUsuario, filtro) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'visualizar');
+  const estado = (filtro && filtro.estado) || 'pendiente';
+  const [rows] = await pool.query(
+    `SELECT pr.*, p.nombre AS proveedor, s.folio AS solicitud_folio FROM presupuestos_recibidos pr
+       JOIN proveedores p ON p.id = pr.proveedor_id LEFT JOIN solicitudes_cotizacion s ON s.id = pr.solicitud_id
+      ${estado === 'todos' ? '' : 'WHERE pr.estado = ?'} ORDER BY pr.id DESC LIMIT 300`, estado === 'todos' ? [] : [estado]);
+  return rows.map((r) => ({ id: r.id, proveedorId: r.proveedor_id, proveedor: r.proveedor, folio: r.folio || '', referencia: r.referencia || '', comentario: r.comentario || '',
+    nombreEnvia: r.nombre_envia || '', archivoUrl: r.archivo_url, archivoNombre: r.archivo_nombre || '', recibidoEn: isoOrNull(r.recibido_en), estado: r.estado,
+    motivo: r.motivo || '', orden: r.orden || '', solicitudFolio: r.solicitud_folio || '', procesadoPor: r.procesado_por || '' }));
+}
+async function leerPresupuestoRecibido(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [rr] = await pool.query('SELECT * FROM presupuestos_recibidos WHERE id = ?', [Number(id) || 0]);
+  if (!rr.length) return { success: false, error: 'No se encontró el presupuesto.' };
+  const r = rr[0];
+  const buf = await leerArchivoComoBuffer_(r.archivo_url);
+  if (!buf) return { success: false, error: 'No se pudo abrir el archivo del presupuesto.' };
+  const esPdf = buf.slice(0, 1024).toString('latin1').indexOf('%PDF') >= 0;
+  const ext = String(r.archivo_url).split('.').pop().toLowerCase();
+  const mime = esPdf ? 'application/pdf' : (ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
+  const res = await leerPresupuestoDeDataUrl_('data:' + mime + ';base64,' + buf.toString('base64'), r.archivo_url, r.archivo_nombre, r.proveedor_id);
+  if (res.success) {
+    if (r.folio && !res.presupuesto.folio) res.presupuesto.folio = r.folio;
+    res.recibido = { id: r.id, referencia: r.referencia || '', comentario: r.comentario || '', nombreEnvia: r.nombre_envia || '' };
+  }
+  return res;
+}
+async function descartarPresupuestoRecibido(code, nombreUsuario, id, motivo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [r] = await pool.query("UPDATE presupuestos_recibidos SET estado = 'descartado', motivo = ?, procesado_por = ?, procesado_en = NOW() WHERE id = ? AND estado = 'pendiente'",
+    [txtCorto_(motivo, 255) || null, (nombreUsuario || '').slice(0, 150), Number(id) || 0]);
+  return r.affectedRows ? { success: true } : { success: false, error: 'Ese presupuesto ya no está pendiente.' };
 }
 
 // Dic-2026 (Carlos): adjuntar la factura a un montaje ya registrado (por folio). Liga el archivo a todas
@@ -17584,6 +17713,7 @@ module.exports = {
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
   leerPresupuestoProveedor, registrarPresupuestoProveedor,
+  getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,

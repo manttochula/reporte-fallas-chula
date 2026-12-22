@@ -29365,39 +29365,70 @@ function cargarOcpDeOrden_(orden){
     .getOcsProveedorDeOrden(ACCESS_CODE, PANEL_USUARIO, orden);
 }
 
-// ---- e336 (dic-2026, Carlos): buscar por nombre en las listas de refacciones/aceite ----
-// Pone un cuadro "Buscar..." arriba del <select>; filtra sus opciones por palabras
-// (descripción, no. de parte). Si queda una sola, la deja elegida. Cuando el Panel
-// vuelve a llenar el <select>, se toma la lista nueva y se limpia la búsqueda.
+// ---- e336/e337 (dic-2026, Carlos): buscar por nombre en las listas de refacciones/aceite ----
+// Cuadro "Buscar..." arriba del <select>: al escribir aparece una lista de sugerencias
+// (las refacciones dadas de alta que coinciden por nombre, no. de parte o código).
+// Clic (o flechas + Enter) la elige en el <select>, lista para "+ Agregar".
 function selectBuscable_(id, placeholder){
   const sel = document.getElementById(id);
   if(!sel || sel._buscable) return;
   sel._buscable = true;
+  const caja = document.createElement('div');
+  caja.style.cssText = 'position:relative;width:100%;margin:0 0 4px;';
   const inp = document.createElement('input');
-  inp.type = 'text'; inp.className = 'select-buscar'; inp.id = id + '-buscar';
+  inp.type = 'text'; inp.className = 'select-buscar'; inp.id = id + '-buscar'; inp.autocomplete = 'off';
   inp.placeholder = placeholder || 'Buscar por nombre o no. de parte...';
-  inp.style.cssText = 'width:100%;margin:0 0 4px;';
+  inp.style.cssText = 'width:100%;';
+  const lista = document.createElement('div');
+  lista.className = 'select-buscar-sug'; lista.id = id + '-sug';
+  lista.style.cssText = 'display:none;position:absolute;left:0;right:0;top:100%;z-index:50;max-height:260px;overflow:auto;background:#fff;color:#1c1e1f;border:1px solid #bbb;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25);font-size:13px;';
+  caja.appendChild(inp); caja.appendChild(lista);
   const fila = sel.parentNode;
-  fila.parentNode.insertBefore(inp, fila);
-  const tomar = function(){ sel._todas = Array.prototype.map.call(sel.options, function(o){ return { v: o.value, t: o.textContent }; }); };
-  tomar();
-  new MutationObserver(function(){ if(sel._filtrando) return; tomar(); inp.value = ''; }).observe(sel, { childList: true });
+  fila.parentNode.insertBefore(caja, fila);
   const norm = function(x){ return String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
-  inp.addEventListener('input', function(){
+  let actuales = [], marcado = -1;
+  const pintar = function(){
+    lista.innerHTML = actuales.length ? actuales.map(function(o, i){
+      return '<div class="select-buscar-op" data-i="' + i + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid #eee;' + (i === marcado ? 'background:#e3f2fd;' : '') + '">' + escapeHtml(o.t) + '</div>';
+    }).join('') : '<div style="padding:7px 10px;color:#777;">Sin coincidencias en las refacciones dadas de alta.</div>';
+    lista.style.display = '';
+  };
+  const elegir = function(o){
+    sel.value = o.v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    inp.value = o.t;
+    lista.style.display = 'none';
+  };
+  const buscar = function(){
     const palabras = norm(inp.value).split(/\s+/).filter(Boolean);
-    const previo = sel.value;
-    const todas = sel._todas || [];
-    const vacia = todas.filter(function(o){ return !o.v; });
-    const coinciden = todas.filter(function(o){ return o.v && palabras.every(function(w){ return norm(o.t).indexOf(w) !== -1; }); });
-    sel._filtrando = true;
-    sel.innerHTML = vacia.concat(coinciden).map(function(o){ return '<option value="' + escapeHtml(o.v) + '">' + escapeHtml(o.t) + '</option>'; }).join('') +
-      (palabras.length && !coinciden.length ? '<option value="" disabled>— sin coincidencias —</option>' : '');
-    if(coinciden.length === 1) sel.value = coinciden[0].v;
-    else if(coinciden.some(function(o){ return o.v === previo; })) sel.value = previo;
-    else sel.value = '';
-    setTimeout(function(){ sel._filtrando = false; }, 0);
+    if(!palabras.length){ lista.style.display = 'none'; actuales = []; return; }
+    actuales = Array.prototype.filter.call(sel.options, function(o){ return o.value && !o.disabled; })
+      .map(function(o){ return { v: o.value, t: o.textContent }; })
+      .filter(function(o){ const t = norm(o.t); return palabras.every(function(w){ return t.indexOf(w) !== -1; }); })
+      .slice(0, 30);
+    marcado = actuales.length ? 0 : -1;
+    pintar();
+  };
+  inp.addEventListener('input', buscar);
+  inp.addEventListener('focus', function(){ if(inp.value.trim()) buscar(); });
+  inp.addEventListener('keydown', function(e){
+    if(lista.style.display === 'none') return;
+    if(e.key === 'ArrowDown'){ e.preventDefault(); marcado = Math.min(actuales.length - 1, marcado + 1); pintar(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); marcado = Math.max(0, marcado - 1); pintar(); }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(actuales[marcado]) elegir(actuales[marcado]); }
+    else if(e.key === 'Escape'){ lista.style.display = 'none'; }
   });
-  inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); sel.focus(); } });
+  lista.addEventListener('mousedown', function(e){
+    const op = e.target.closest('.select-buscar-op');
+    if(!op) return;
+    e.preventDefault();
+    elegir(actuales[Number(op.dataset.i)]);
+  });
+  inp.addEventListener('blur', function(){ setTimeout(function(){ lista.style.display = 'none'; }, 150); });
+  // Si el Panel vuelve a llenar la lista o la limpia (después de "+ Agregar"), se limpia la búsqueda.
+  new MutationObserver(function(){ inp.value = ''; lista.style.display = 'none'; }).observe(sel, { childList: true });
+  sel.addEventListener('change', function(){ if(!sel.value){ inp.value = ''; } });
+  fila.querySelectorAll('button').forEach(function(b){ b.addEventListener('click', function(){ setTimeout(function(){ if(!sel.value) inp.value = ''; }, 0); }); });
 }
 ['mnt-ref-select', 'sa-mnt-ref-select', 'cot-ref-select'].forEach(function(id){ selectBuscable_(id, 'Buscar refacción por nombre o no. de parte...'); });
 ['mnt-aceite-select', 'sa-mnt-aceite-select'].forEach(function(id){ selectBuscable_(id, 'Buscar aceite por nombre...'); });

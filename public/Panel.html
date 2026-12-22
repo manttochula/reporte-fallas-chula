@@ -28074,12 +28074,29 @@ function proveedoresDeRefaccionCot_(refaccionId){
   return ref.ProveedorId ? [ref.ProveedorId] : [];
 }
 
+// e332: Mano de obra y Kilometraje de agencia se cotizan con el mismo proveedor
+// que las refacciones (SAMEI, etc.), mientras no se les elija otro a mano.
+function esConceptoAgenciaCot_(refaccionId){
+  const ref = ALL_REFACCIONES.find(function(r){ return r.Id === refaccionId; });
+  return !!ref && /^(MO|KM)-AGENCIA$/i.test(String(ref.NoParte || '').trim());
+}
+function sincronizarProveedoresAgenciaCot_(){
+  const deLasPiezas = [];
+  cotFormItems.forEach(function(it){
+    if(esConceptoAgenciaCot_(it.refaccionId)) return;
+    (it.proveedorIds || []).forEach(function(pid){ if(deLasPiezas.indexOf(pid) === -1) deLasPiezas.push(pid); });
+  });
+  cotFormItems.forEach(function(it){
+    if(esConceptoAgenciaCot_(it.refaccionId) && !it.provManual) it.proveedorIds = deLasPiezas.slice();
+  });
+}
 function renderListaRefaccionesCot(){
   const ul = document.getElementById('cot-ref-lista');
   if(cotFormItems.length === 0){
     ul.innerHTML = '<li style="background:none;">Sin refacciones agregadas.</li>';
     return;
   }
+  sincronizarProveedoresAgenciaCot_();
   const proveedoresOrdenados = ALL_PROVEEDORES.slice().sort(function(a,b){
     return (a.Nombre || '').localeCompare(b.Nombre || '', 'es');
   });
@@ -28115,6 +28132,8 @@ function renderListaRefaccionesCot(){
       const pid = Number(cb.value);
       it.proveedorIds = (it.proveedorIds || []).filter(function(x){ return x !== pid; });
       if(cb.checked) it.proveedorIds.push(pid);
+      if(esConceptoAgenciaCot_(it.refaccionId)) it.provManual = true;
+      else if(cotFormItems.some(function(x){ return esConceptoAgenciaCot_(x.refaccionId) && !x.provManual; })) renderListaRefaccionesCot();
     });
   });
   ul.querySelectorAll('.cot-item-proveedor-select').forEach(function(sel){
@@ -28123,6 +28142,7 @@ function renderListaRefaccionesCot(){
       const pid = Number(sel.value);
       if(it && pid){
         it.proveedorIds = (it.proveedorIds || []).filter(function(x){ return x !== pid; }).concat([pid]);
+        if(esConceptoAgenciaCot_(it.refaccionId)) it.provManual = true;
         renderListaRefaccionesCot();
       }
     });

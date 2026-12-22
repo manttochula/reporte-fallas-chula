@@ -3960,6 +3960,7 @@
       <h3 class="ref-reporte-titulo" style="margin-top:0;">Solicitudes de cotización</h3>
       <div class="toolbar">
         <button class="export-btn" id="cot-add">+ Nueva solicitud</button>
+        <button class="export-btn" id="pres-abrir" title="Sube el presupuesto que ya mandó el proveedor (PDF o foto): se registra autorizado, se genera la OC y el correo con la liga para su factura">📄 Cargar presupuesto</button>
         <button class="export-btn" id="alm-abrir" title="Compras para almacén sin orden (p. ej. aceite): cuánto queda y a qué órdenes se cargó">📦 Existencias de almacén <span id="alm-badge" class="cot-badge" style="display:none;background:var(--danger);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;"></span></button>
         <button class="export-btn" id="ocpl-abrir" title="Órdenes de compra enviadas a proveedores y sus facturas (con la nota contable)">🧾 OC a proveedores</button>
         <button class="export-btn" id="ocx-abrir" title="Arma el Excel (hoja Lote) para la carga masiva de Órdenes de Compra en CONTPAQi Comercial con las refacciones de precio autorizado">Exportar OC para CONTPAQi</button>
@@ -4277,6 +4278,26 @@
       </div>
     </div>
 
+
+    <!-- e333: presupuesto del proveedor → cotización autorizada + OC + correo con liga de factura -->
+    <div class="maq-modal-overlay" id="pres-modal-overlay">
+      <div class="maq-modal" style="max-width:980px;width:96vw;">
+        <button class="maq-modal-close" id="pres-modal-close">&times;</button>
+        <h3>Cargar presupuesto del proveedor</h3>
+        <div class="mnt-subtext" style="margin-bottom:10px;">Sube el presupuesto (PDF o foto). La IA lo lee; revisa proveedor, piezas y precios, y al registrar se crea la cotización <b>autorizada</b>, se genera la <b>OC</b> y se abre el correo con el PDF de la OC y la liga para que el proveedor suba su factura.</div>
+        <div class="maq-field-row">
+          <div class="maq-field"><label>Presupuesto (PDF o foto)</label><input type="file" id="pres-archivo" accept="application/pdf,image/*"></div>
+          <div class="maq-field"><label>Orden de trabajo</label>
+            <input type="text" id="pres-orden-buscar" placeholder="Buscar folio, unidad o descripción..." style="margin-bottom:4px;">
+            <select id="pres-orden"><option value="">Elige la orden...</option></select></div>
+        </div>
+        <div id="pres-revision"></div>
+        <div class="maq-modal-actions" id="pres-acciones" style="display:none;">
+          <button class="maq-save-btn" id="pres-btn-registrar">Registrar, autorizar y generar OC</button>
+        </div>
+        <div class="maq-modal-status" id="pres-status"></div>
+      </div>
+    </div>
 
     <div class="maq-modal-overlay" id="ocp-modal-overlay">
       <div class="maq-modal" style="max-width:900px;width:96vw;">
@@ -29253,6 +29274,152 @@ function cargarOcpDeOrden_(orden){
     })
     .getOcsProveedorDeOrden(ACCESS_CODE, PANEL_USUARIO, orden);
 }
+
+// ---- e333: Cargar presupuesto del proveedor ----
+const presOverlay = document.getElementById('pres-modal-overlay');
+let PRES_DATOS = null;
+function presStatus_(t, tipo){ const st = document.getElementById('pres-status'); st.textContent = t || ''; st.className = 'maq-modal-status' + (t ? ' show ' + (tipo || 'ok') : ''); }
+function presPoblarOrdenes_(filtro){
+  const sel = document.getElementById('pres-orden');
+  const actual = sel.value;
+  const texto = (filtro || '').trim().toUpperCase();
+  const lista = (ALL_RECORDS || []).slice().sort(function(a, b){ return new Date(b.Fecha) - new Date(a.Fecha); })
+    .filter(function(r){ return !texto || [r.Orden, r.Unidad, r.CodigoUnidad, r.Descripcion].join(' ').toUpperCase().indexOf(texto) !== -1; }).slice(0, 200);
+  sel.innerHTML = '<option value="">Elige la orden...</option>' + lista.map(function(r){
+    return '<option value="' + escapeHtml(r.Orden) + '">' + escapeHtml(r.Orden + ' · ' + (r.Unidad || r.CodigoUnidad || '') + ' · ' + String(r.Descripcion || '').slice(0, 60)) + '</option>';
+  }).join('');
+  if(actual && lista.some(function(r){ return r.Orden === actual; })) sel.value = actual;
+}
+document.getElementById('pres-abrir').addEventListener('click', function(){
+  PRES_DATOS = null;
+  document.getElementById('pres-archivo').value = '';
+  document.getElementById('pres-orden-buscar').value = '';
+  document.getElementById('pres-revision').innerHTML = '';
+  document.getElementById('pres-acciones').style.display = 'none';
+  presStatus_('');
+  presPoblarOrdenes_('');
+  presOverlay.classList.add('open');
+});
+document.getElementById('pres-modal-close').addEventListener('click', function(){ presOverlay.classList.remove('open'); });
+document.getElementById('pres-orden-buscar').addEventListener('input', function(){ presPoblarOrdenes_(this.value); });
+document.getElementById('pres-archivo').addEventListener('change', function(){
+  const file = this.files && this.files[0];
+  if(!file) return;
+  document.getElementById('pres-revision').innerHTML = '';
+  document.getElementById('pres-acciones').style.display = 'none';
+  presStatus_('Leyendo el presupuesto con IA (puede tardar unos segundos)...', 'ok');
+  const reader = new FileReader();
+  reader.onload = function(){
+    google.script.run
+      .withSuccessHandler(function(r){
+        if(!r || !r.success){ presStatus_((r && r.error) || 'No se pudo leer.', 'err'); return; }
+        PRES_DATOS = r;
+        presStatus_(r.repetido ? '⚠ Este presupuesto ya se registró (' + r.repetido.folio + ', orden ' + (r.repetido.orden || '—') + ').' : 'Revisa y corrige lo que haga falta.', r.repetido ? 'err' : 'ok');
+        presPintarRevision_();
+      })
+      .withFailureHandler(function(e){ presStatus_((e && e.message) || 'No se pudo leer (¿sin internet?).', 'err'); })
+      .leerPresupuestoProveedor(ACCESS_CODE, PANEL_USUARIO, { archivo: reader.result, nombre: file.name });
+  };
+  reader.readAsDataURL(file);
+});
+function presTotales_(){
+  const conIva = document.getElementById('pres-con-iva').checked;
+  const iva = Number(document.getElementById('pres-iva').value) || 0;
+  let total = 0;
+  document.querySelectorAll('#pres-tabla tbody tr').forEach(function(tr){
+    const c = Number(tr.querySelector('.pres-cant').value) || 0, p = Number(tr.querySelector('.pres-precio').value) || 0;
+    const imp = Math.round(c * p * 100) / 100;
+    tr.querySelector('.pres-importe').textContent = segMoney_(imp);
+    total += conIva ? imp : imp * (1 + iva / 100);
+  });
+  const leido = PRES_DATOS && PRES_DATOS.presupuesto.total;
+  const dif = leido !== null && leido !== undefined && Math.abs(leido - total) > 1;
+  document.getElementById('pres-total').innerHTML = 'Total con IVA: <b>' + segMoney_(Math.round(total * 100) / 100) + '</b>' +
+    (leido !== null && leido !== undefined ? ' · Presupuesto: ' + segMoney_(leido) + (dif ? ' <span style="color:var(--danger);">⚠ no coincide</span>' : ' ✓') : '');
+}
+function presPintarRevision_(){
+  const r = PRES_DATOS, p = r.presupuesto;
+  const provs = ALL_PROVEEDORES.slice().sort(function(a,b){ return (a.Nombre || '').localeCompare(b.Nombre || '', 'es'); });
+  const refs = ALL_REFACCIONES.slice().sort(function(a,b){ return (a.Descripcion || '').localeCompare(b.Descripcion || '', 'es'); });
+  const optsTodas = refs.map(function(x){ return '<option value="' + x.Id + '">' + escapeHtml((x.NoParte ? x.NoParte + ' - ' : '') + x.Descripcion) + '</option>'; }).join('');
+  const filas = p.partidas.map(function(it, i){
+    const sug = (it.sugerencias || []).map(function(x){ return '<option value="' + x.id + '">★ ' + escapeHtml((x.noParte ? x.noParte + ' - ' : '') + x.descripcion) + '</option>'; }).join('');
+    return '<tr data-i="' + i + '">' +
+      '<td><input type="number" class="pres-cant" min="0" step="0.01" value="' + it.cantidad + '" style="width:70px;"></td>' +
+      '<td style="font-size:12px;">' + escapeHtml(it.descripcion) + (it.noParte ? '<br><span class="mnt-subtext">' + escapeHtml(it.noParte) + '</span>' : '') + '</td>' +
+      '<td><select class="pres-ref" style="max-width:330px;">' + (sug ? '<optgroup label="Sugeridas">' + sug + '</optgroup>' : '') +
+        '<option value="nueva">＋ Nueva refacción: ' + escapeHtml(it.descripcion.slice(0, 50)) + '</option><optgroup label="Todo el catálogo">' + optsTodas + '</optgroup></select>' +
+        '<div class="pres-nueva" style="display:none;margin-top:4px;"><input type="text" class="pres-nueva-desc" value="' + escapeHtml(it.descripcion.toUpperCase()) + '" placeholder="Descripción" style="width:200px;"> <input type="text" class="pres-nueva-np" value="' + escapeHtml((it.noParte || '').toUpperCase()) + '" placeholder="No. de parte" style="width:110px;"></div></td>' +
+      '<td><input type="number" class="pres-precio" min="0" step="0.0001" value="' + (it.precioUnitario === null ? '' : it.precioUnitario) + '" style="width:90px;"></td>' +
+      '<td class="pres-importe" style="text-align:right;"></td></tr>';
+  }).join('');
+  document.getElementById('pres-revision').innerHTML =
+    '<div class="maq-field-row">' +
+      '<div class="maq-field"><label>Proveedor' + (p.proveedor ? ' <span class="mnt-subtext" style="display:inline;">(leído: ' + escapeHtml(p.proveedor) + ')</span>' : '') + '</label><select id="pres-proveedor"><option value="">Elige proveedor...</option>' +
+        provs.map(function(x){ return '<option value="' + x.Id + '"' + (x.Id === r.proveedorId ? ' selected' : '') + '>' + escapeHtml(x.Nombre) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="maq-field"><label>Folio del presupuesto</label><input type="text" id="pres-folio" value="' + escapeHtml(p.folio) + '"></div>' +
+      '<div class="maq-field"><label>Fecha</label><input type="date" id="pres-fecha" value="' + escapeHtml(p.fecha) + '"></div>' +
+    '</div>' +
+    '<div class="maq-field"><label style="display:inline;"><input type="checkbox" id="pres-con-iva" style="width:auto;"' + (p.preciosIncluyenIva ? ' checked' : '') + '> Los precios ya incluyen IVA</label> · IVA <input type="number" id="pres-iva" value="16" min="0" max="100" style="width:60px;"> %' +
+      ' <a href="' + escapeHtml(r.archivoUrl) + '" target="_blank" rel="noopener" style="margin-left:10px;">Ver presupuesto</a></div>' +
+    '<div style="overflow:auto;"><table id="pres-tabla" style="min-width:0;width:100%;"><thead><tr><th>Cant.</th><th>Leído en el presupuesto</th><th>Refacción del catálogo</th><th>P. unit.</th><th>Importe</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+    '<div id="pres-total" style="text-align:right;margin:8px 0;"></div>';
+  document.querySelectorAll('#pres-tabla tbody tr').forEach(function(tr){
+    const sel = tr.querySelector('.pres-ref');
+    const it = p.partidas[Number(tr.dataset.i)];
+    sel.value = it.sugerencias && it.sugerencias.length ? String(it.sugerencias[0].id) : 'nueva';
+    const cambio = function(){ tr.querySelector('.pres-nueva').style.display = sel.value === 'nueva' ? '' : 'none'; };
+    sel.addEventListener('change', cambio); cambio();
+    tr.querySelectorAll('.pres-cant,.pres-precio').forEach(function(inp){ inp.addEventListener('input', presTotales_); });
+  });
+  document.getElementById('pres-con-iva').addEventListener('change', presTotales_);
+  document.getElementById('pres-iva').addEventListener('input', presTotales_);
+  presTotales_();
+  document.getElementById('pres-acciones').style.display = '';
+}
+document.getElementById('pres-btn-registrar').addEventListener('click', function(){
+  if(!PRES_DATOS) return;
+  const btn = this;
+  const datos = {
+    orden: document.getElementById('pres-orden').value,
+    proveedorId: Number(document.getElementById('pres-proveedor').value) || 0,
+    folio: document.getElementById('pres-folio').value, fecha: document.getElementById('pres-fecha').value,
+    preciosIncluyenIva: document.getElementById('pres-con-iva').checked, ivaPct: document.getElementById('pres-iva').value,
+    archivoUrl: PRES_DATOS.archivoUrl, archivoNombre: PRES_DATOS.archivoNombre,
+    partidas: Array.prototype.map.call(document.querySelectorAll('#pres-tabla tbody tr'), function(tr){
+      const v = tr.querySelector('.pres-ref').value;
+      return { refaccionId: v === 'nueva' ? 0 : Number(v), nuevaDescripcion: v === 'nueva' ? tr.querySelector('.pres-nueva-desc').value : '', nuevoNoParte: v === 'nueva' ? tr.querySelector('.pres-nueva-np').value : '',
+        cantidad: tr.querySelector('.pres-cant').value, precio: tr.querySelector('.pres-precio').value };
+    }),
+  };
+  if(!datos.orden){ presStatus_('Elige la orden de trabajo.', 'err'); return; }
+  if(!datos.proveedorId){ presStatus_('Elige el proveedor.', 'err'); return; }
+  const enviar = function(repetir){
+    datos.repetir = !!repetir;
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    presStatus_('Registrando y generando la OC...', 'ok');
+    google.script.run
+      .withSuccessHandler(function(r){
+        btn.disabled = false; btn.textContent = 'Registrar, autorizar y generar OC';
+        if(r && !r.success && r.repetido){ if(confirm(r.error + '\n\n¿Registrarlo de todos modos?')) enviar(true); else presStatus_(r.error, 'err'); return; }
+        if(!r || !r.success){ presStatus_((r && r.error) || 'No se pudo registrar.', 'err'); return; }
+        presOverlay.classList.remove('open');
+        if(typeof cargarSolicitudesCotizacion === 'function') cargarSolicitudesCotizacion();
+        if(r.oc){
+          ocpOverlay.classList.add('open');
+          mostrarOcGenerada_(r.oc);
+          const st = document.getElementById('ocp-status');
+          st.textContent = '✓ ' + r.solicitudFolio + ' registrada y autorizada' + (r.nuevas && r.nuevas.length ? ' (refacción nueva: ' + r.nuevas.join(', ') + ')' : '') + '. ' + st.textContent;
+        } else {
+          abrirModalOcp_(r.orden, r.proveedorId, r.solicitudId);
+          setTimeout(function(){ const st = document.getElementById('ocp-status'); if(st && !/err/.test(st.className)){ st.textContent = r.solicitudFolio + ' quedó autorizada, pero la OC no salió sola: ' + (r.ocError || '') + ' Corrige aquí y dale Generar OC.'; st.className = 'maq-modal-status show err'; } }, 1500);
+        }
+      })
+      .withFailureHandler(function(e){ btn.disabled = false; btn.textContent = 'Registrar, autorizar y generar OC'; presStatus_((e && e.message) || 'No se pudo registrar (¿sin internet?).', 'err'); })
+      .registrarPresupuestoProveedor(ACCESS_CODE, PANEL_USUARIO, datos);
+  };
+  enviar(false);
+});
 
 // Ventanita "Generar OC": todo viene propuesto y se puede corregir.
 function abrirModalOcp_(orden, proveedorId, solicitudId){

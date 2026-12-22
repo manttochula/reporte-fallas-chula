@@ -14,6 +14,7 @@ const exportarOc = require('./exportarOcContpaqi');
 const ocProv = require('./ordenCompraProveedor');
 const facComb = require('./facturasCombustible.js');
 const llFact = require('./llantasFactura.js');
+const presu = require('./presupuestoProveedor.js');
 const caminosGeo = require('./caminos.js');
 const conMtto = require('./conectorMtto.js');
 const {
@@ -16733,6 +16734,133 @@ async function leerFacturaLlantas_(data) {
   return { success: true, factura: fac, archivoUrl };
 }
 
+// ------------------------------------------------------------
+// e333 (dic-2026, Carlos): presupuesto que ya mandó el proveedor (PDF/foto, a veces a mano).
+// 1) leerPresupuestoProveedor: la IA lo lee y se proponen proveedor y refacciones.
+// 2) registrarPresupuestoProveedor (ya revisado): crea la solicitud de cotización con su
+//    respuesta (el presupuesto adjunto), la autoriza, genera la OC al proveedor y el Panel
+//    abre el correo con el PDF de la OC y la liga para que suba su factura.
+async function leerPresupuestoProveedor(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const d = data || {};
+  const buf = bufferDeDataUrl_(d.archivo);
+  if (!buf || !buf.length) return { success: false, error: 'Adjunta el presupuesto (PDF o foto).' };
+  if (buf.length > MAX_FACTURA_BYTES_) return { success: false, error: 'El archivo es demasiado grande (máximo 15 MB).' };
+  const tipo = (/^data:([^;]+);/.exec(d.archivo) || [])[1] || '';
+  const esPdf = buf.slice(0, 1024).toString('latin1').indexOf('%PDF') >= 0;
+  if (!esPdf && !/^image\/(png|jpe?g|webp|gif)$/i.test(tipo)) return { success: false, error: 'Sube el presupuesto en PDF o foto (JPG/PNG).' };
+  const dataUrl = 'data:' + (esPdf ? 'application/pdf' : tipo.toLowerCase().replace('jpg', 'jpeg')) + ';base64,' + buf.toString('base64');
+  let leido;
+  try {
+    leido = presu.normalizarPresupuesto(extraerJson_(await preguntarleAClaudeSobreDocumento_(dataUrl, presu.PROMPT_PRESUPUESTO)));
+  } catch (e) {
+    return { success: false, error: 'No pude leer el presupuesto: ' + (e && e.message ? e.message : e) };
+  }
+  if (!leido.partidas.length) return { success: false, error: 'No encontré renglones (cantidad, descripción, precio) en el presupuesto.' };
+  const [provs] = await pool.query('SELECT id, nombre, rfc FROM proveedores ORDER BY nombre');
+  const proveedorId = presu.emparejarProveedor(provs, leido);
+  const [cat] = await pool.query('SELECT id, codigo, no_parte, descripcion, proveedor_id FROM refacciones');
+  const [rp] = await pool.query('SELECT refaccion_id, proveedor_id FROM refacciones_proveedores');
+  const provsPorRef = {};
+  rp.forEach((x) => { (provsPorRef[x.refaccion_id] = provsPorRef[x.refaccion_id] || []).push(x.proveedor_id); });
+  cat.forEach((r) => { r.proveedores = provsPorRef[r.id] || []; });
+  leido.partidas.forEach((p) => { p.sugerencias = presu.sugerenciasRefaccion(cat, p, proveedorId); });
+  let repetido = null;
+  if (proveedorId && leido.folio) {
+    const [rep] = await pool.query("SELECT folio, orden FROM solicitudes_cotizacion WHERE proveedor_id = ? AND presupuesto_folio = ? AND estado <> 'cancelada' LIMIT 1", [proveedorId, leido.folio]);
+    if (rep.length) repetido = rep[0];
+  }
+  const archivoUrl = await guardarArchivo_(dataUrl);
+  return { success: true, presupuesto: leido, proveedorId, archivoUrl, archivoNombre: txtCorto_(d.nombre, 200) || (esPdf ? 'presupuesto.pdf' : 'presupuesto.jpg'), repetido };
+}
+function txtCorto_(v, max) { return String(v === null || v === undefined ? '' : v).trim().slice(0, max); }
+
+async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const d = data || {};
+  const orden = txtCorto_(d.orden, 20);
+  const proveedorId = Number(d.proveedorId) || 0;
+  const folio = txtCorto_(d.folio, 50);
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) ? d.fecha : '';
+  const conIva = d.preciosIncluyenIva === undefined ? true : !!d.preciosIncluyenIva;
+  const ivaPct = d.ivaPct === undefined || d.ivaPct === null || d.ivaPct === '' ? 16 : Number(d.ivaPct);
+  if (!orden) return { success: false, error: 'Elige la orden de trabajo.' };
+  const [ords] = await pool.query('SELECT orden FROM reportes WHERE orden = ?', [orden]);
+  if (!ords.length) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
+  const [provRows] = await pool.query('SELECT id, nombre FROM proveedores WHERE id = ?', [proveedorId]);
+  if (!provRows.length) return { success: false, error: 'Elige el proveedor (si es nuevo, dalo de alta en Refacciones → Proveedores).' };
+  if (!Number.isFinite(ivaPct) || ivaPct < 0 || ivaPct > 100) return { success: false, error: 'El IVA no es válido.' };
+  const partidas = (Array.isArray(d.partidas) ? d.partidas : []).map((p) => ({
+    refaccionId: Number(p.refaccionId) || 0, nuevaDescripcion: txtCorto_(p.nuevaDescripcion, 255).toUpperCase(), nuevoNoParte: txtCorto_(p.nuevoNoParte, 100).toUpperCase(),
+    cantidad: Number(p.cantidad), precio: Number(p.precio),
+  }));
+  if (!partidas.length) return { success: false, error: 'No hay renglones que registrar.' };
+  for (const p of partidas) {
+    if (!(p.cantidad > 0) || !(p.precio >= 0) || !Number.isFinite(p.precio)) return { success: false, error: 'Revisa cantidad y precio de cada renglón.' };
+    if (!p.refaccionId && !p.nuevaDescripcion) return { success: false, error: 'Elige la refacción de cada renglón (o "Nueva").' };
+  }
+  if (folio && !d.repetir) {
+    const [rep] = await pool.query("SELECT folio, orden FROM solicitudes_cotizacion WHERE proveedor_id = ? AND presupuesto_folio = ? AND estado <> 'cancelada' LIMIT 1", [proveedorId, folio]);
+    if (rep.length) return { success: false, repetido: true, error: 'El presupuesto ' + folio + ' de ' + provRows[0].nombre + ' ya se registró (' + rep[0].folio + ', orden ' + (rep[0].orden || '—') + ').' };
+  }
+  // Refacciones nuevas (con el proveedor del presupuesto).
+  const nuevas = [];
+  for (const p of partidas) {
+    if (p.refaccionId) {
+      const [ex] = await pool.query('SELECT id FROM refacciones WHERE id = ?', [p.refaccionId]);
+      if (!ex.length) return { success: false, error: 'Una de las refacciones elegidas ya no existe.' };
+      continue;
+    }
+    const codigo = await siguienteFolio_(pool, 'refaccion', 'REF', 5);
+    const [ins] = await pool.query('INSERT INTO refacciones (codigo, no_parte, descripcion, precio, proveedor_id) VALUES (?, ?, ?, ?, ?)',
+      [codigo, p.nuevoNoParte || null, p.nuevaDescripcion, presu.precioSinIva(p.precio, conIva, ivaPct), proveedorId]);
+    await pool.query('INSERT IGNORE INTO refacciones_proveedores (refaccion_id, proveedor_id) VALUES (?, ?)', [ins.insertId, proveedorId]);
+    p.refaccionId = ins.insertId;
+    nuevas.push(codigo + ' ' + p.nuevaDescripcion);
+  }
+  const textoPres = 'Presupuesto' + (folio ? ' ' + folio : '') + (fecha ? ' del ' + fecha : '');
+  const sol = await crearSolicitudesCotizacion(code, nombreUsuario, {
+    orden, mensaje: textoPres + ' (cargado en el Panel)',
+    items: partidas.map((p) => ({ refaccionId: p.refaccionId, cantidad: p.cantidad, proveedorIds: [proveedorId] })),
+  });
+  if (!sol.success) return sol;
+  const solicitudId = sol.solicitudes[0].id;
+  await pool.query('UPDATE solicitudes_cotizacion SET presupuesto_folio = ? WHERE id = ?', [folio || null, solicitudId]);
+  const [resp] = await pool.query(
+    'INSERT INTO solicitud_cotizacion_respuestas (solicitud_id, nombre_responde, comentario, pdf_url, pdf_nombre) VALUES (?, ?, ?, ?, ?)',
+    [solicitudId, provRows[0].nombre.slice(0, 200), textoPres + ' · cargado por ' + (nombreUsuario || '') + (conIva ? ' · precios con IVA' : ''),
+      /^https?:\/\//.test(String(d.archivoUrl || '')) ? String(d.archivoUrl).slice(0, 500) : null, txtCorto_(d.archivoNombre, 200) || null]);
+  const [its] = await pool.query('SELECT id, refaccion_id, cantidad FROM solicitud_cotizacion_items WHERE solicitud_id = ? ORDER BY id', [solicitudId]);
+  const pendientes = partidas.slice();
+  const respItems = [];
+  for (const it of its) {
+    const i = pendientes.findIndex((p) => p.refaccionId === it.refaccion_id);
+    const p = i >= 0 ? pendientes.splice(i, 1)[0] : partidas.find((x) => x.refaccionId === it.refaccion_id);
+    const [ri] = await pool.query('INSERT INTO solicitud_cotizacion_respuesta_items (respuesta_id, item_id, precio_cotizado, iva_pct, comentario) VALUES (?, ?, ?, ?, ?)',
+      [resp.insertId, it.id, presu.precioSinIva(p.precio, conIva, ivaPct), ivaPct, conIva ? 'Presupuesto: $' + p.precio + ' c/u con IVA' : null]);
+    respItems.push(ri.insertId);
+  }
+  await pool.query("UPDATE solicitudes_cotizacion SET estado = 'respondida' WHERE id = ?", [solicitudId]);
+  for (const id of respItems) {
+    const a = await autorizarPrecioItem(code, nombreUsuario, id);
+    if (!a.success) return { success: false, error: 'Se creó ' + sol.solicitudes[0].folio + ' pero no se pudo autorizar: ' + a.error };
+  }
+  await agregarObservacionOrden_(orden, (nombreUsuario || 'Alguien') + ' cargó el ' + textoPres.toLowerCase() + ' de ' + provRows[0].nombre + ' (' + sol.solicitudes[0].folio + ', autorizado).');
+  await registrarAuditoria_('solicitudes_cotizacion', sol.solicitudes[0].folio, 'presupuesto', nombreUsuario, provRows[0].nombre + ' · ' + textoPres + ' · ' + orden);
+  // OC al proveedor con lo que propone la ventana "Generar OC".
+  const base = { success: true, solicitudId, solicitudFolio: sol.solicitudes[0].folio, orden, proveedorId, nuevas };
+  const prep = await prepararOcProveedor(code, nombreUsuario, orden, proveedorId, solicitudId);
+  if (!prep.success) return Object.assign(base, { oc: null, ocError: prep.error });
+  const serie = (prep.seriesPorEmpresa[prep.empresaId] || {}).serie;
+  const g = await generarOcProveedor(code, nombreUsuario, {
+    orden, proveedorId, solicitudId, respuestaItemIds: prep.partidas.map((p) => p.respuestaItemId),
+    empresaId: prep.empresaId, cuentaContableId: prep.cuentaContableId, huerta: prep.huerta, segmento: prep.segmento,
+    observacion: prep.observacion, firma: prep.firma, firmaAutoriza: prep.firmaAutoriza || nombreUsuario, serie, fecha: fechaHoyLocal_(),
+  });
+  if (!g.success) return Object.assign(base, { oc: null, ocError: g.error });
+  return Object.assign(base, { oc: g.oc });
+}
+
 // Dic-2026 (Carlos): adjuntar la factura a un montaje ya registrado (por folio). Liga el archivo a todas
 // sus posiciones, pone el costo por llanta de la factura y llena marca/medida/notas si estaban vacías.
 async function adjuntarFacturaMontajeLlantas(code, nombreUsuario, data) {
@@ -17455,6 +17583,7 @@ module.exports = {
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
+  leerPresupuestoProveedor, registrarPresupuestoProveedor,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,

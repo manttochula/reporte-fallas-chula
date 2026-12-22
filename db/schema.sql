@@ -4596,3 +4596,8 @@ UPDATE maquinaria SET preventivo_agencia = 0, preventivo_agencia_hasta = NULL WH
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'mantenimiento_reglas' AND column_name = 'agencia');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE mantenimiento_reglas ADD COLUMN agencia TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN agencia_hasta DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e333 (dic-2026): presupuesto del proveedor cargado en el Panel (para no registrarlo dos veces).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'solicitudes_cotizacion' AND column_name = 'presupuesto_folio');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE solicitudes_cotizacion ADD COLUMN presupuesto_folio VARCHAR(50) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

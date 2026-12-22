@@ -4461,6 +4461,11 @@
         </div>
         <div class="maq-field"><label>Notas adicionales (opcional)</label><textarea id="mnt-f-refacciones" placeholder="Cualquier detalle adicional sobre refacciones"></textarea></div>
         <div class="maq-field"><label>Aceite (litros) — dato antiguo, opcional</label><input type="number" id="mnt-f-aceite" min="0" step="0.01"></div>
+        <div class="maq-field" style="background:#f6f8f6;border:1px solid #dfe7e1;border-radius:8px;padding:10px;color:#222;">
+          <label><input type="checkbox" id="mnt-f-agencia" style="width:auto;margin-right:6px;">Este preventivo lo hace la agencia (equipos nuevos / en garantía)</label>
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;">hasta <input type="number" id="mnt-f-agencia-hasta" min="0" step="0.01" style="width:120px;"> <span id="mnt-f-agencia-unidad">horas</span> <span class="mnt-subtext">(vacío = sin límite)</span></span>
+          <span class="mnt-subtext" style="display:block;">Aplica a todos los equipos de este modelo mientras su lectura no pase ese límite: la orden sale en "Preventivos agencia" con Mano de obra y Kilometraje, y todo va al gasto. También se puede marcar un solo equipo en Servicios → Editar.</span>
+        </div>
         <div class="maq-field"><label><input type="checkbox" id="mnt-f-activo" checked style="width:auto;margin-right:6px;">Regla activa</label></div>
         <div class="maq-modal-actions">
           <button class="maq-delete-btn" id="mnt-btn-delete" style="display:none;">Eliminar</button>
@@ -4560,6 +4565,11 @@
         </div>
         <div class="maq-field"><label>Notas adicionales (opcional)</label><textarea id="sa-mnt-f-refacciones" placeholder="Cualquier detalle adicional sobre refacciones"></textarea></div>
         <div class="maq-field"><label>Aceite (litros) — dato antiguo, opcional</label><input type="number" id="sa-mnt-f-aceite" min="0" step="0.01"></div>
+        <div class="maq-field" style="background:#f6f8f6;border:1px solid #dfe7e1;border-radius:8px;padding:10px;color:#222;">
+          <label><input type="checkbox" id="sa-mnt-f-agencia" style="width:auto;margin-right:6px;">Este preventivo lo hace la agencia (vehículos nuevos / en garantía)</label>
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;">hasta <input type="number" id="sa-mnt-f-agencia-hasta" min="0" step="0.01" style="width:120px;"> <span id="sa-mnt-f-agencia-unidad">horas</span> <span class="mnt-subtext">(vacío = sin límite)</span></span>
+          <span class="mnt-subtext" style="display:block;">Aplica a todos los equipos de este modelo mientras su lectura no pase ese límite: la orden sale en "Preventivos agencia" con Mano de obra y Kilometraje, y todo va al gasto. También se puede marcar un solo equipo en Servicios → Editar.</span>
+        </div>
         <div class="maq-field"><label><input type="checkbox" id="sa-mnt-f-activo" checked style="width:auto;margin-right:6px;">Regla activa</label></div>
         <div class="maq-modal-actions">
           <button class="maq-delete-btn" id="sa-mnt-btn-delete" style="display:none;">Eliminar</button>
@@ -22223,6 +22233,7 @@ function limpiarModalMantenimiento(){
   document.getElementById('mnt-f-refacciones').value = '';
   document.getElementById('mnt-f-aceite').value = '';
   document.getElementById('mnt-f-activo').checked = true;
+  srvLlenarAgencia_('mnt', { Agencia: false, AgenciaHasta: null, TipoPeriodicidad: 'horas' });
   mntFormRefaccionesAsignadas = [];
   renderListaRefaccionesMnt();
   actualizarCamposPeriodicidadMnt();
@@ -22248,6 +22259,7 @@ function abrirModalMantenimiento(regla){
     document.getElementById('mnt-f-refacciones').value = regla.Notas || '';
     document.getElementById('mnt-f-aceite').value = regla.AceiteLitros !== null && regla.AceiteLitros !== undefined ? regla.AceiteLitros : '';
     document.getElementById('mnt-f-activo').checked = !!regla.Activo;
+    srvLlenarAgencia_('mnt', regla);
     mntFormRefaccionesAsignadas = (regla.RefaccionesAsignadas || []).map(function(a){
       return { refaccionId: a.Id, cantidad: a.Cantidad };
     });
@@ -22305,6 +22317,8 @@ document.getElementById('mnt-btn-save').addEventListener('click', function(){
     refacciones: document.getElementById('mnt-f-refacciones').value.trim(),
     aceiteLitros: document.getElementById('mnt-f-aceite').value,
     activo: document.getElementById('mnt-f-activo').checked,
+    agencia: document.getElementById('mnt-f-agencia').checked,
+    agenciaHasta: document.getElementById('mnt-f-agencia-hasta').value,
     refaccionesAsignadas: mntFormRefaccionesAsignadas
   };
 
@@ -22501,9 +22515,11 @@ function srvLlenarAgencia_(p, servicio){
   chk.onchange = function(){ hasta.disabled = !chk.checked; if(!chk.checked) hasta.value = ''; };
 }
 function srvEtiquetaAgencia_(r){
-  if(!r.Agencia) return '';
+  const deRegla = !r.Agencia && r.ReglaAgencia;
+  if(!r.Agencia && !r.ReglaAgencia) return '';
   const u = r.TipoPeriodicidad === 'kilometros' || r.EsAutomotriz ? ' km' : ' h';
-  const lim = r.AgenciaHasta !== null && r.AgenciaHasta !== undefined ? ' hasta ' + Number(r.AgenciaHasta).toLocaleString('es-MX') + u : '';
+  const h = deRegla ? r.ReglaAgenciaHasta : r.AgenciaHasta;
+  const lim = h !== null && h !== undefined ? ' hasta ' + Number(h).toLocaleString('es-MX') + u : '';
   return '<span class="mnt-subtext" style="display:block;color:' + (r.AgenciaVigente ? '#1b5e20' : '#9e9e9e') + ';">🏷 Agencia' + lim + (r.AgenciaVigente ? '' : ' (ya pasó)') + '</span>';
 }
 
@@ -23006,6 +23022,7 @@ function limpiarModalReglaSA(){
   document.getElementById('sa-mnt-f-refacciones').value = '';
   document.getElementById('sa-mnt-f-aceite').value = '';
   document.getElementById('sa-mnt-f-activo').checked = true;
+  srvLlenarAgencia_('sa-mnt', { Agencia: false, AgenciaHasta: null, TipoPeriodicidad: 'kilometros', EsAutomotriz: true });
   saFormRefaccionesAsignadas = [];
   renderListaRefaccionesSA();
   actualizarCamposPeriodicidadSA();
@@ -23031,6 +23048,7 @@ function abrirModalReglaSA(regla){
     document.getElementById('sa-mnt-f-refacciones').value = regla.Notas || '';
     document.getElementById('sa-mnt-f-aceite').value = regla.AceiteLitros !== null && regla.AceiteLitros !== undefined ? regla.AceiteLitros : '';
     document.getElementById('sa-mnt-f-activo').checked = !!regla.Activo;
+    srvLlenarAgencia_('sa-mnt', regla);
     saFormRefaccionesAsignadas = (regla.RefaccionesAsignadas || []).map(function(a){
       return { refaccionId: a.Id, cantidad: a.Cantidad };
     });
@@ -23088,6 +23106,8 @@ document.getElementById('sa-mnt-btn-save').addEventListener('click', function(){
     refacciones: document.getElementById('sa-mnt-f-refacciones').value.trim(),
     aceiteLitros: document.getElementById('sa-mnt-f-aceite').value,
     activo: document.getElementById('sa-mnt-f-activo').checked,
+    agencia: document.getElementById('sa-mnt-f-agencia').checked,
+    agenciaHasta: document.getElementById('sa-mnt-f-agencia-hasta').value,
     refaccionesAsignadas: saFormRefaccionesAsignadas
   };
 

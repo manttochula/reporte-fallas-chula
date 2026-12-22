@@ -6450,6 +6450,8 @@ async function obtenerReglasMantenimiento_(scope) {
       r.refacciones       AS Refacciones,
       r.aceite_litros     AS AceiteLitros,
       r.activo            AS Activo,
+      r.agencia           AS Agencia,
+      r.agencia_hasta     AS AgenciaHasta,
       EXISTS(SELECT 1 FROM maquinaria mm WHERE mm.modelo_id = r.modelo_id AND mm.usa_gasolina = 1) AS EsAutomotriz
     FROM mantenimiento_reglas r
     LEFT JOIN modelos_refacciones mo ON mo.id = r.modelo_id
@@ -6476,6 +6478,8 @@ async function obtenerReglasMantenimiento_(scope) {
     RefaccionesAsignadas: asignadasPorRegla[r.Id] || [],
     AceiteLitros: r.AceiteLitros !== null && r.AceiteLitros !== undefined ? Number(r.AceiteLitros) : null,
     Activo: !!r.Activo,
+    Agencia: !!Number(r.Agencia),
+    AgenciaHasta: r.AgenciaHasta !== null && r.AgenciaHasta !== undefined ? Number(r.AgenciaHasta) : null,
     EsAutomotriz: !!r.EsAutomotriz,
   }));
 
@@ -6557,6 +6561,10 @@ async function guardarReglaMantenimiento_(id, data, scope) {
     const aceiteLitros = (data.aceiteLitros === '' || data.aceiteLitros === undefined || data.aceiteLitros === null)
       ? null : Number(data.aceiteLitros);
     const activo = data.activo === undefined ? true : !!data.activo;
+    // e331: "los hace la agencia" para todos los equipos de este modelo, hasta N horas/km.
+    const traeAgencia = Object.prototype.hasOwnProperty.call(data, 'agencia');
+    const agenciaHasta = (data.agenciaHasta === '' || data.agenciaHasta === undefined || data.agenciaHasta === null) ? null : Number(data.agenciaHasta);
+    if (traeAgencia && agenciaHasta !== null && !(Number.isFinite(agenciaHasta) && agenciaHasta >= 0)) return { success: false, error: 'La lectura "hasta" de la agencia no es válida.' };
 
     // Lista de refacciones estructuradas asignadas a esta regla:
     // [{ refaccionId, cantidad }, ...]
@@ -6580,6 +6588,10 @@ async function guardarReglaMantenimiento_(id, data, scope) {
         [modeloId, tipoPreventivoId, nombreServicio, tipo, intervalo, refacciones, aceiteLitros, activo ? 1 : 0]
       );
       reglaId = result.insertId;
+    }
+
+    if (traeAgencia) {
+      await pool.query('UPDATE mantenimiento_reglas SET agencia = ?, agencia_hasta = ? WHERE id = ?', [data.agencia ? 1 : 0, data.agencia ? agenciaHasta : null, reglaId]);
     }
 
     // Reemplaza por completo las refacciones asignadas (borra y vuelve a
@@ -6693,6 +6705,8 @@ async function obtenerServiciosMantenimiento_(scope) {
       s.ultima_fecha       AS UltimaFecha,
       s.agencia            AS Agencia,
       s.agencia_hasta      AS AgenciaHasta,
+      r.agencia            AS ReglaAgencia,
+      r.agencia_hasta      AS ReglaAgenciaHasta,
       par.agregado         AS Agregado
     FROM mantenimiento_reglas r
     -- Equipo ↔ regla: los de su modelo, más los agregados a mano a ese
@@ -6759,12 +6773,14 @@ async function obtenerServiciosMantenimiento_(scope) {
       SinLineaBase: calc.sinLineaBase,
       ProximaLectura: calc.proximaLectura,
       ProximaFecha: calc.proximaFecha ? calc.proximaFecha.toISOString() : null,
-      Restante: calc.restante,
+      Restante: calc.restante === null || calc.restante === undefined ? calc.restante : Math.round(calc.restante * 100) / 100,
       Vencido: calc.vencido,
+      ReglaAgencia: !!Number(r.ReglaAgencia),
+      ReglaAgenciaHasta: r.ReglaAgenciaHasta !== null && r.ReglaAgenciaHasta !== undefined ? Number(r.ReglaAgenciaHasta) : null,
       // e330: este servicio lo hace la agencia hasta cierta lectura (horómetro/km).
       Agencia: !!Number(r.Agencia),
       AgenciaHasta: r.AgenciaHasta !== null && r.AgenciaHasta !== undefined ? Number(r.AgenciaHasta) : null,
-      AgenciaVigente: agenciaVigente_(r.Agencia, r.AgenciaHasta, lect.lecturaActual),
+      AgenciaVigente: agenciaVigente_(r.Agencia, r.AgenciaHasta, lect.lecturaActual) || agenciaVigente_(r.ReglaAgencia, r.ReglaAgenciaHasta, lect.lecturaActual),
     };
   });
 
@@ -15067,12 +15083,16 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     // no mezcladas con la tabla principal (que es la de huertas/agrícola).
     const esAutomotriz = maquinasLabel.length > 0 && !!maquinasLabel[0].usa_gasolina;
     // e330: el servicio (regla + equipo) lo hace la agencia mientras la lectura no pase su "hasta".
+    // e331: o la regla (todo el modelo) lo marca.
     const [srvAg] = await pool.query('SELECT agencia, agencia_hasta FROM mantenimiento_servicios WHERE regla_id = ? AND codigo_unidad = ?', [reglaId, codigoUnidad]);
+    const marcas = [];
+    if (srvAg.length && Number(srvAg[0].agencia)) marcas.push([srvAg[0].agencia, srvAg[0].agencia_hasta]);
+    if (Number(regla.agencia)) marcas.push([regla.agencia, regla.agencia_hasta]);
     let esAgencia = false;
-    if (srvAg.length && Number(srvAg[0].agencia)) {
+    if (marcas.length) {
       let lecturaAg = (data.lecturaActual === '' || data.lecturaActual === undefined || data.lecturaActual === null) ? null : Number(data.lecturaActual);
-      if (lecturaAg === null && srvAg[0].agencia_hasta !== null) lecturaAg = ((await getLecturasActualesPorEquipo_())[codigoUnidad] || {}).lecturaActual;
-      esAgencia = agenciaVigente_(srvAg[0].agencia, srvAg[0].agencia_hasta, lecturaAg);
+      if (lecturaAg === null && marcas.some((m) => m[1] !== null)) lecturaAg = ((await getLecturasActualesPorEquipo_())[codigoUnidad] || {}).lecturaActual;
+      esAgencia = marcas.some((m) => agenciaVigente_(m[0], m[1], lecturaAg));
     }
 
     const ubicMap = await getUbicacionesActuales_();

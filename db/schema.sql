@@ -4591,3 +4591,8 @@ INSERT INTO mantenimiento_servicios (regla_id, codigo_unidad, agencia)
    WHERE r.modelo_id IS NULL AND m.preventivo_agencia = 1 AND r.activo = 1
   ON DUPLICATE KEY UPDATE agencia = 1;
 UPDATE maquinaria SET preventivo_agencia = 0, preventivo_agencia_hasta = NULL WHERE preventivo_agencia = 1;
+
+-- e331 (dic-2026): "los hace la agencia" también en la regla (todo el modelo), hasta N horas/km.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'mantenimiento_reglas' AND column_name = 'agencia');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE mantenimiento_reglas ADD COLUMN agencia TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN agencia_hasta DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

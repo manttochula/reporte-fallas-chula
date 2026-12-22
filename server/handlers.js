@@ -7755,6 +7755,32 @@ async function getRefaccionesNecesarias(code, nombreUsuario, orden) {
 // Reemplaza la lista completa de refacciones necesarias de una orden (más
 // simple y sin ambigüedad que calcular la diferencia exacta contra lo que
 // ya había — mismo criterio que refacciones_modelos en guardarRefaccion).
+// e335 (dic-2026, Carlos): una pieza capturada como texto ("Aceite") no descuenta del
+// almacén porque no está ligada al catálogo. Esto busca la refacción para ligarla; las
+// que tienen existencia en almacén salen primero (con lo que queda).
+async function buscarRefaccionesParaLigar(code, nombreUsuario, orden, texto) {
+  await requiereAccesoOrdenSeccionPorFolio_(code, nombreUsuario, orden, 'visualizar');
+  const [cat] = await pool.query('SELECT id, codigo, no_parte, descripcion, folio_comercial FROM refacciones');
+  const lotes = await lotesAlmacen_(null);
+  const queda = {};
+  lotes.forEach((l) => { queda[l.refaccionId] = Math.round(((queda[l.refaccionId] || 0) + (Number(l.queda) || 0)) * 1000) / 1000; });
+  const norm = (x) => String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const palabras = norm(texto).split(/[^A-Z0-9]+/).filter((w) => w.length > 1);
+  let lista;
+  if (!palabras.length) {
+    lista = cat.filter((r) => queda[r.id] !== undefined).map((r) => ({ r, p: 0 }));
+  } else {
+    lista = cat.map((r) => {
+      const h = norm([r.descripcion, r.no_parte, r.codigo, r.folio_comercial].join(' '));
+      const n = palabras.filter((w) => h.indexOf(w) >= 0).length;
+      return { r, p: n / palabras.length };
+    }).filter((x) => x.p >= 0.5);
+  }
+  lista.sort((a, b) => (Number(queda[b.r.id] !== undefined) - Number(queda[a.r.id] !== undefined)) || (b.p - a.p) || String(a.r.descripcion).localeCompare(String(b.r.descripcion)));
+  return lista.slice(0, 15).map((x) => ({ id: x.r.id, codigo: x.r.codigo || '', noParte: x.r.no_parte || '', descripcion: x.r.descripcion || '', folioComercial: x.r.folio_comercial || '',
+    almacenQueda: queda[x.r.id] !== undefined ? queda[x.r.id] : null }));
+}
+
 async function guardarRefaccionesNecesarias(code, nombreUsuario, orden, items) {
   const [ordenRows] = await pool.query('SELECT orden, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia FROM reportes WHERE orden = ?', [orden]);
   if (ordenRows.length === 0) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
@@ -7809,9 +7835,9 @@ async function guardarRefaccionesNecesarias(code, nombreUsuario, orden, items) {
       limpios.length +
       (limpios.length === 1 ? ' pieza).' : ' piezas).')
   );
-  await sincronizarConsumosOrden_(orden, capturadoPor || nombreUsuario);
+  const sc = await sincronizarConsumosOrden_(orden, capturadoPor || nombreUsuario);
 
-  return { success: true, cantidad: limpios.length };
+  return { success: true, cantidad: limpios.length, almacen: sc.cambios };
 }
 
 // Costo total de la reparación (columna reportes.costo_reparacion) —
@@ -17712,7 +17738,7 @@ module.exports = {
   getExistenciasAlmacen, guardarStockMinimo, sincronizarConsumosOrden_, segmentoComercialDeOc_,
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
-  leerPresupuestoProveedor, registrarPresupuestoProveedor,
+  leerPresupuestoProveedor, registrarPresupuestoProveedor, buscarRefaccionesParaLigar,
   getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,

@@ -17330,7 +17330,7 @@ function renderRefnecLista(){
     const vinculada = !!it.refaccionId;
     const badge = vinculada ? 'En catálogo' : (it.piezaManualId ? 'Nueva: se da de alta al guardar' : 'Pendiente de catalogar');
     const cantidadValor = it.cantidad !== null && it.cantidad !== undefined && it.cantidad !== '' ? it.cantidad : 1;
-    const btnAgregar = (vinculada || it.piezaManualId) ? '' : `<button type="button" class="refnec-item-btn" onclick="abrirAgregarRefaccionDesdeNecesaria(${idx})">Agregar a Refacciones</button>`;
+    const btnAgregar = (vinculada || it.piezaManualId) ? '' : `<button type="button" class="refnec-item-btn" onclick="abrirLigarRefnec_(${idx})" title="Ligarla a una refacción que ya existe (si está en almacén, se descuenta de ahí)">🔗 Ligar a refacción</button><button type="button" class="refnec-item-btn" onclick="abrirAgregarRefaccionDesdeNecesaria(${idx})">Agregar a Refacciones</button>`;
     // "Entregado" (si ya se recogió esta pieza): solo se puede marcar una vez
     // que la pieza ya quedó guardada (tiene id) — mientras se está armando la
     // lista (piezas recién agregadas/sugeridas de un preventivo) todavía no
@@ -17351,9 +17351,61 @@ function renderRefnecLista(){
       ${entregadoHtml}
       ${btnAgregar}
       <button type="button" class="refnec-item-btn refnec-item-quitar" onclick="quitarItemRefnec(${idx})">Quitar</button>
+      ${(vinculada || it.piezaManualId) ? '' : `<div class="refnec-ligar" id="refnec-ligar-${idx}" style="display:none;width:100%;margin-top:6px;">
+        <input type="text" class="refnec-ligar-buscar" placeholder="Buscar en el catálogo (descripción, no. de parte, código)..." oninput="buscarLigarRefnec_(${idx}, this.value)" style="width:100%;">
+        <div class="refnec-ligar-res" style="margin-top:4px;font-size:12.5px;"></div></div>`}
     </div>`;
   }).join('');
   ocultarControlesSoloLectura();
+}
+
+// e335: ligar una pieza escrita a mano ("Aceite") a una refacción del catálogo.
+// Las que hay en almacén salen primero; al "Guardar lista", si está entregada,
+// se descuenta del almacén y se carga el costo a la orden.
+let REFNEC_LIGAR_TIMER = null;
+let REFNEC_LIGAR_RES = {};
+function abrirLigarRefnec_(idx){
+  const cont = document.getElementById('refnec-ligar-' + idx);
+  if(!cont) return;
+  const abrir = cont.style.display === 'none';
+  cont.style.display = abrir ? '' : 'none';
+  if(abrir){
+    const inp = cont.querySelector('.refnec-ligar-buscar');
+    inp.value = (REFNEC_LISTA_TRABAJO[idx].texto || '').toString();
+    inp.focus();
+    buscarLigarRefnec_(idx, inp.value);
+  }
+}
+function buscarLigarRefnec_(idx, texto){
+  clearTimeout(REFNEC_LIGAR_TIMER);
+  REFNEC_LIGAR_TIMER = setTimeout(function(){
+    const cont = document.getElementById('refnec-ligar-' + idx);
+    if(!cont) return;
+    const res = cont.querySelector('.refnec-ligar-res');
+    res.innerHTML = '<span class="mnt-subtext" style="display:inline;">Buscando...</span>';
+    google.script.run.withSuccessHandler(function(lista){
+      REFNEC_LIGAR_RES[idx] = lista || [];
+      if(!REFNEC_LIGAR_RES[idx].length){ res.innerHTML = '<span class="mnt-subtext" style="display:inline;">No encontré nada. Prueba con otra palabra, o usa "Agregar a Refacciones".</span>'; return; }
+      res.innerHTML = REFNEC_LIGAR_RES[idx].map(function(r, j){
+        const alm = r.almacenQueda !== null ? ' <b style="color:var(--ok);">· almacén: quedan ' + fmtCant_(r.almacenQueda) + '</b>' : '';
+        return '<div style="display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid rgba(128,128,128,.25);"><button type="button" class="refnec-item-btn" onclick="ligarRefnec_(' + idx + ',' + j + ')">Ligar</button><span>' +
+          escapeHtml((r.noParte ? r.noParte + ' - ' : '') + r.descripcion) + ' <span class="mnt-subtext" style="display:inline;">' + escapeHtml([r.codigo, r.folioComercial].filter(Boolean).join(' · ')) + '</span>' + alm + '</span></div>';
+      }).join('');
+    }).withFailureHandler(function(){ res.innerHTML = '<span class="mnt-subtext" style="display:inline;">No se pudo buscar (¿sin internet?).</span>'; })
+      .buscarRefaccionesParaLigar(ACCESS_CODE, PANEL_USUARIO, REFNEC_ORDEN_ACTUAL, texto);
+  }, 250);
+}
+function ligarRefnec_(idx, j){
+  const r = (REFNEC_LIGAR_RES[idx] || [])[j];
+  const it = REFNEC_LISTA_TRABAJO[idx];
+  if(!r || !it) return;
+  it.refaccionId = r.id;
+  it.texto = (r.noParte ? r.noParte + ' - ' : '') + r.descripcion;
+  REFNEC_HAY_CAMBIOS_SIN_GUARDAR = true;
+  renderRefnecLista();
+  const st = document.getElementById('refnec-modal-status');
+  st.textContent = 'Ligada a ' + r.descripcion + '. Dale "Guardar lista"' + (r.almacenQueda !== null && it.entregado ? ' para descontar ' + (it.cantidad || 1) + ' del almacén y cargar el costo a la orden.' : '.');
+  st.className = 'maq-modal-status show ok';
 }
 
 // Marca/quita "Entregado" de una pieza ya guardada (con id), sin tener que
@@ -17746,11 +17798,13 @@ document.getElementById('refnec-btn-guardar').addEventListener('click', async fu
       return;
     }
     btn.disabled = false; btn.textContent = 'Guardar lista';
-    statusEl.textContent = 'Guardado correctamente.';
+    const almacen = result.almacen || [];
+    statusEl.textContent = 'Guardado correctamente.' + (almacen.length ? ' ' + almacen.join(' ') : '');
     statusEl.className = 'maq-modal-status show ok';
     REFNEC_HAY_CAMBIOS_SIN_GUARDAR = false;
     document.getElementById('btn-refresh').click();
-    setTimeout(cerrarModalRefaccionesNecesarias, 600);
+    if(almacen.length && typeof cargarExistenciasAlmacen_ === 'function') cargarExistenciasAlmacen_(false);
+    setTimeout(cerrarModalRefaccionesNecesarias, almacen.length ? 3500 : 600);
   } catch(e){
     btn.disabled = false; btn.textContent = 'Guardar lista';
     statusEl.textContent = 'No se pudo guardar. Intenta de nuevo.';

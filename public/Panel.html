@@ -29365,6 +29365,43 @@ function cargarOcpDeOrden_(orden){
     .getOcsProveedorDeOrden(ACCESS_CODE, PANEL_USUARIO, orden);
 }
 
+// ---- e336 (dic-2026, Carlos): buscar por nombre en las listas de refacciones/aceite ----
+// Pone un cuadro "Buscar..." arriba del <select>; filtra sus opciones por palabras
+// (descripción, no. de parte). Si queda una sola, la deja elegida. Cuando el Panel
+// vuelve a llenar el <select>, se toma la lista nueva y se limpia la búsqueda.
+function selectBuscable_(id, placeholder){
+  const sel = document.getElementById(id);
+  if(!sel || sel._buscable) return;
+  sel._buscable = true;
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.className = 'select-buscar'; inp.id = id + '-buscar';
+  inp.placeholder = placeholder || 'Buscar por nombre o no. de parte...';
+  inp.style.cssText = 'width:100%;margin:0 0 4px;';
+  const fila = sel.parentNode;
+  fila.parentNode.insertBefore(inp, fila);
+  const tomar = function(){ sel._todas = Array.prototype.map.call(sel.options, function(o){ return { v: o.value, t: o.textContent }; }); };
+  tomar();
+  new MutationObserver(function(){ if(sel._filtrando) return; tomar(); inp.value = ''; }).observe(sel, { childList: true });
+  const norm = function(x){ return String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  inp.addEventListener('input', function(){
+    const palabras = norm(inp.value).split(/\s+/).filter(Boolean);
+    const previo = sel.value;
+    const todas = sel._todas || [];
+    const vacia = todas.filter(function(o){ return !o.v; });
+    const coinciden = todas.filter(function(o){ return o.v && palabras.every(function(w){ return norm(o.t).indexOf(w) !== -1; }); });
+    sel._filtrando = true;
+    sel.innerHTML = vacia.concat(coinciden).map(function(o){ return '<option value="' + escapeHtml(o.v) + '">' + escapeHtml(o.t) + '</option>'; }).join('') +
+      (palabras.length && !coinciden.length ? '<option value="" disabled>— sin coincidencias —</option>' : '');
+    if(coinciden.length === 1) sel.value = coinciden[0].v;
+    else if(coinciden.some(function(o){ return o.v === previo; })) sel.value = previo;
+    else sel.value = '';
+    setTimeout(function(){ sel._filtrando = false; }, 0);
+  });
+  inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); sel.focus(); } });
+}
+['mnt-ref-select', 'sa-mnt-ref-select', 'cot-ref-select'].forEach(function(id){ selectBuscable_(id, 'Buscar refacción por nombre o no. de parte...'); });
+['mnt-aceite-select', 'sa-mnt-aceite-select'].forEach(function(id){ selectBuscable_(id, 'Buscar aceite por nombre...'); });
+
 // ---- e333: Cargar presupuesto del proveedor ----
 const presOverlay = document.getElementById('pres-modal-overlay');
 let PRES_DATOS = null;

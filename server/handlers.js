@@ -10820,7 +10820,7 @@ async function registrarAvanceManual(code, nombreUsuario, data) {
 async function getAvancesManuales(code, nombreUsuario, huerta) {
   await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
   const [rows] = await pool.query(
-    `SELECT ah.id, ah.nombre, ah.trabajo, ah.fecha_inicio, ah.fecha_fin, ah.codigo_unidad, ah.capturado_por, m.unidad,
+    `SELECT ah.id, MAX(ah.nombre) AS nombre, MAX(ah.trabajo) AS trabajo, MAX(ah.fecha_inicio) AS fecha_inicio, MAX(ah.fecha_fin) AS fecha_fin, MAX(ah.codigo_unidad) AS codigo_unidad, MAX(ah.capturado_por) AS capturado_por, MAX(m.unidad) AS unidad,
             GROUP_CONCAT(CONCAT(c.nombre, ' ', ROUND(x.porcentaje), '%') ORDER BY c.nombre SEPARATOR ', ') AS cuadros
        FROM avance_huerta ah
        LEFT JOIN maquinaria m ON m.codigo_unidad = ah.codigo_unidad
@@ -10828,7 +10828,7 @@ async function getAvancesManuales(code, nombreUsuario, huerta) {
        LEFT JOIN huerta_actividades a ON a.id = x.actividad_id
        LEFT JOIN huerta_cuadros c ON c.id = a.cuadro_id
       WHERE ah.manual = 1 AND LOWER(TRIM(ah.huerta)) = LOWER(TRIM(?))
-      GROUP BY ah.id ORDER BY ah.fecha_inicio DESC LIMIT 100`, [(huerta || '').toString()]);
+      GROUP BY ah.id ORDER BY MAX(ah.fecha_inicio) DESC LIMIT 100`, [(huerta || '').toString()]);
   return rows.map((r) => ({ id: r.id, operador: r.nombre, trabajo: r.trabajo || '', equipo: r.unidad || r.codigo_unidad || '', inicio: isoOrNull(r.fecha_inicio), fin: isoOrNull(r.fecha_fin),
     capturadoPor: r.capturado_por || '', cuadros: r.cuadros || '' }));
 }

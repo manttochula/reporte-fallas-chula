@@ -4823,7 +4823,8 @@
           <div id="ah-cuadros-vacio" class="avance-aviso" style="display:none; padding:8px 0 0;">Todavía no has dibujado ningún cuadro de esta huerta.</div>
           <div class="avance-aviso" style="padding:8px 0 0;">Toca "· surcos ✏️" en un cuadro para decirle cuántos surcos tiene de verdad -- así el avance de sus actividades se ve en % conforme el operador los va recorriendo, en vez de solo Pendiente/Completado.</div>
           <div id="ah-cuadros-total" class="avance-aviso" style="padding:8px 0 0; display:none;"></div>
-          <div id="ah-cuadros-chips" style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0;"></div>
+          <button type="button" class="export-btn" id="ah-cuadros-toggle" style="display:none;margin-top:8px;padding:5px 10px;font-size:11px;">▸ Mostrar cuadros para modificar</button>
+          <div id="ah-cuadros-chips" style="display:none; flex-wrap:wrap; gap:8px; margin:10px 0;"></div>
           <div class="maq-modal-status" id="ah-cuadros-status"></div>
           <!-- Dic-2026: secciones que agrupan varios cuadros (para seleccionarlos de un jalón) -->
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
@@ -10397,6 +10398,50 @@ function ahActivarGrupos_(contId){
 function ahBotonesSecciones_(contId){
   var cont = document.getElementById(contId); if(cont) cont.innerHTML = '';
 }
+// e345 (Carlos): las listas de cuadros ocupaban mucho espacio. Ya con cuadros marcados se ven solo
+// los seleccionados; "Mostrar todos" los despliega para cambiar la selección. Se vuelve a ocultar al
+// dar "Ver solo seleccionados" o al salir de la lista después de marcar.
+function ahSoloSeleccionados_(contId, selChk){
+  var cont = document.getElementById(contId);
+  if(!cont || cont._soloSel) return;
+  cont._soloSel = true;
+  var bar = document.createElement('div');
+  bar.id = contId + '-solosel'; bar.className = 'ah-solosel-bar';
+  bar.style.cssText = 'display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;font-size:12.5px;';
+  cont.parentNode.insertBefore(bar, cont);
+  var cambio = false;
+  var filaDe = function(el){ while(el && el.parentElement !== cont) el = el.parentElement; return el; };
+  var aplicar = function(){
+    var chks = Array.prototype.slice.call(cont.querySelectorAll(selChk));
+    var marcados = chks.filter(function(cb){ return cb.checked; });
+    if(!chks.length){ bar.style.display = 'none'; return; }
+    var col = cont.dataset.soloSel === '1' && marcados.length > 0;
+    var filas = new Set(); chks.forEach(function(cb){ var f = filaDe(cb); if(f) filas.add(f); });
+    Array.prototype.forEach.call(cont.children, function(el){
+      if(filas.has(el)){ var cb = el.querySelector(selChk); el.style.display = col && !(cb && cb.checked) ? 'none' : ''; }
+      else el.style.display = col ? 'none' : '';   // encabezados ("Seleccionar todos", secciones)
+    });
+    bar.style.display = 'flex';
+    bar.innerHTML = col
+      ? '<span>Se ven solo los <b>' + marcados.length + '</b> cuadro' + (marcados.length === 1 ? '' : 's') + ' seleccionado' + (marcados.length === 1 ? '' : 's') + ' (de ' + chks.length + ').</span> <button type="button" class="export-btn ah-solosel-btn" data-v="0" style="padding:3px 10px;font-size:11px;">▾ Mostrar todos / modificar</button>'
+      : '<span class="mnt-subtext" style="display:inline;">' + marcados.length + ' de ' + chks.length + ' seleccionado' + (marcados.length === 1 ? '' : 's') + '</span>' + (marcados.length ? ' <button type="button" class="export-btn ah-solosel-btn" data-v="1" style="padding:3px 10px;font-size:11px;">▴ Ver solo seleccionados</button>' : '');
+  };
+  cont._soloSelAplicar = aplicar;
+  bar.addEventListener('click', function(e){ var b = e.target.closest('.ah-solosel-btn'); if(!b) return; cont.dataset.soloSel = b.dataset.v; cambio = false; aplicar(); });
+  cont.addEventListener('change', function(){ cambio = true; aplicar(); });
+  var cerrar = function(){ if(cambio && cont.dataset.soloSel !== '1' && cont.querySelector(selChk + ':checked')){ cont.dataset.soloSel = '1'; cambio = false; aplicar(); } };
+  cont.addEventListener('mouseleave', cerrar);
+  cont.addEventListener('focusout', function(e){ if(!e.relatedTarget || !cont.contains(e.relatedTarget)) setTimeout(function(){ if(!cont.matches(':hover')) cerrar(); }, 0); });
+  // Al volver a pintarse (otra actividad, secciones, selección en el mapa): si trae marcados, solo esos.
+  new MutationObserver(function(){ if(cont._pintando) return; cont._pintando = true; if(cont.querySelector(selChk + ':checked')) cont.dataset.soloSel = '1'; else cont.dataset.soloSel = '0'; cambio = false; aplicar(); setTimeout(function(){ cont._pintando = false; }, 0); }).observe(cont, { childList: true });
+  aplicar();
+}
+document.getElementById('ah-cuadros-toggle').addEventListener('click', function(){
+  var w = document.getElementById('ah-cuadros-chips');
+  var abrir = w.style.display === 'none';
+  w.style.display = abrir ? 'flex' : 'none';
+  this.textContent = abrir ? '▴ Ocultar cuadros' : '▸ Mostrar cuadros para modificar (' + (AH_CUADROS || []).length + ')';
+});
 function ahPintarSecciones_(){
   var puede = puedeCapturarPestana('avance_huerta');
   var chips = document.getElementById('ah-secciones-chips');
@@ -10552,6 +10597,8 @@ function ahmRenderCuadros_(){
   ahBotonesSecciones_('ahm-secciones');
   ahActivarGrupos_('ahm-cuadros');
   ahSyncGrupos_(cont);
+  ahSoloSeleccionados_('ahm-cuadros', '.ahm-chk');
+  if(cont._soloSelAplicar) cont._soloSelAplicar();
 }
 function ahmCargarLista_(){
   var cont = document.getElementById('ahm-lista');
@@ -10728,6 +10775,8 @@ function ahRenderCuadrosChips_(){
   var wrap = document.getElementById('ah-cuadros-chips');
   var vacio = document.getElementById('ah-cuadros-vacio');
   var totalEl = document.getElementById('ah-cuadros-total');
+  var tg = document.getElementById('ah-cuadros-toggle');
+  if(tg){ tg.style.display = AH_CUADROS && AH_CUADROS.length ? '' : 'none'; if(wrap.style.display === 'none') tg.textContent = '▸ Mostrar cuadros para modificar (' + ((AH_CUADROS || []).length) + ')'; }
   if(!AH_CUADROS || AH_CUADROS.length === 0){
     wrap.innerHTML = '';
     vacio.style.display = '';
@@ -11102,6 +11151,8 @@ function ahPintarAsignarCuadrosGrid_(){
   }).join('');
   ahActivarGrupos_('ah-asignar-cuadros-grid');
   ahSyncGrupos_(grid);
+  ahSoloSeleccionados_('ah-asignar-cuadros-grid', '.ah-cchk');
+  if(grid._soloSelAplicar) grid._soloSelAplicar();
 }
 
 function ahRenderAsignarSeccion_(){
@@ -13009,6 +13060,8 @@ document.getElementById('ah-mapa-seleccion-btn-listo').addEventListener('click',
     cb.checked = AH_SELECCION_CUADROS_MAPA.has(Number(cb.value));
   });
   ahSyncGrupos_('ah-asignar-cuadros-grid');
+  var gridM = document.getElementById('ah-asignar-cuadros-grid');
+  if(gridM._soloSelAplicar){ gridM.dataset.soloSel = '1'; gridM._soloSelAplicar(); }
   ahCerrarModalSeleccionMapa_();
 });
 
@@ -13261,6 +13314,8 @@ document.getElementById('ah-btn-asignar-cuadros').addEventListener('click', func
       statusEl.className = 'maq-modal-status show ok';
       document.querySelectorAll('#ah-asignar-cuadros-grid input.ah-cchk').forEach(function(cb){ cb.checked = false; });
       ahSyncGrupos_('ah-asignar-cuadros-grid');
+      var gridA = document.getElementById('ah-asignar-cuadros-grid');
+      if(gridA._soloSelAplicar){ gridA.dataset.soloSel = '0'; gridA._soloSelAplicar(); }
       document.getElementById('ah-f-asignar-equipo').value = '';
       document.getElementById('ah-f-asignar-implemento').value = '';
       document.getElementById('ah-f-asignar-operador').value = '';

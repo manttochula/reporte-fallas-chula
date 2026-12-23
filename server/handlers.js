@@ -13282,6 +13282,15 @@ async function generarOcProveedor(code, nombreUsuario, data) {
   } finally {
     con.release();
   }
+  // e341 (Carlos, OC mtto 53): si las piezas vienen de un presupuesto, la OC queda "por autorizar"
+  // aunque se genere desde la ventana normal de "Generar OC" (la autorización es al llegar la factura).
+  const solIds = Array.from(new Set(partidas.map((p) => Number(p.solicitudId)).filter(Boolean)));
+  let porAutorizar = false;
+  if (solIds.length) {
+    const [ep] = await pool.query('SELECT COUNT(*) AS n FROM solicitudes_cotizacion WHERE id IN (?) AND es_presupuesto = 1', [solIds]);
+    porAutorizar = Number(ep[0].n) > 0;
+    if (porAutorizar) await pool.query('UPDATE ordenes_compra SET por_autorizar = 1, firma_autoriza = NULL WHERE id = ?', [ocId]);
+  }
   const [provRows] = await pool.query('SELECT nombre FROM proveedores WHERE id = ?', [proveedorId]);
   await agregarObservacionOrden_(orden, (nombreUsuario || 'Alguien') + ' generó la OC ' + serie + ' ' + folio + ' para ' + (provRows[0] ? provRows[0].nombre : 'el proveedor') + ' ($' + tot.total.toFixed(2) + ').');
   await registrarAuditoria_('ordenes_compra', serie + '-' + folio, 'generar', nombreUsuario, emp.nombre + ' · ' + orden + ' · $' + tot.total.toFixed(2));
@@ -16930,7 +16939,7 @@ async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   if (paraAlmacen) orden = sol.orden;
   const solicitudId = sol.solicitudes[0].id;
   if (recibido) await pool.query("UPDATE presupuestos_recibidos SET estado = 'registrado', solicitud_id = ?, orden = ?, procesado_por = ?, procesado_en = NOW() WHERE id = ?", [solicitudId, orden, (nombreUsuario || '').slice(0, 150), recibido.id]);
-  await pool.query('UPDATE solicitudes_cotizacion SET presupuesto_folio = ? WHERE id = ?', [folio || null, solicitudId]);
+  await pool.query('UPDATE solicitudes_cotizacion SET presupuesto_folio = ?, es_presupuesto = 1 WHERE id = ?', [folio || null, solicitudId]);
   const [resp] = await pool.query(
     'INSERT INTO solicitud_cotizacion_respuestas (solicitud_id, nombre_responde, comentario, pdf_url, pdf_nombre) VALUES (?, ?, ?, ?, ?)',
     [solicitudId, provRows[0].nombre.slice(0, 200), textoPres + ' · cargado por ' + (nombreUsuario || '') + (conIva ? ' · precios con IVA' : ''),

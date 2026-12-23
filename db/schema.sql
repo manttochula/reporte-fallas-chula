@@ -4630,3 +4630,16 @@ CREATE TABLE IF NOT EXISTS presupuestos_recibidos (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'ordenes_compra' AND column_name = 'por_autorizar');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE ordenes_compra ADD COLUMN por_autorizar TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN autorizada_en DATETIME DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e341 (dic-2026): marca de "viene de un presupuesto" (la OC queda por autorizar aunque se genere
+-- desde la ventana normal). Se marcan las que ya se registraron y sus OC sin factura todavía.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'solicitudes_cotizacion' AND column_name = 'es_presupuesto');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE solicitudes_cotizacion ADD COLUMN es_presupuesto TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+UPDATE solicitudes_cotizacion SET es_presupuesto = 1
+ WHERE es_presupuesto = 0 AND (presupuesto_folio IS NOT NULL OR mensaje LIKE 'Presupuesto%(cargado en el Panel)' OR mensaje LIKE 'Presupuesto%(enviado por el proveedor en su portal)');
+UPDATE ordenes_compra o SET o.por_autorizar = 1, o.firma_autoriza = NULL
+ WHERE o.por_autorizar = 0 AND o.estado NOT IN ('cancelada', 'facturada') AND o.autorizada_en IS NULL
+   AND EXISTS (SELECT 1 FROM ordenes_compra_items i JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id
+                 JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id JOIN solicitudes_cotizacion s ON s.id = r.solicitud_id
+                WHERE i.oc_id = o.id AND s.es_presupuesto = 1);

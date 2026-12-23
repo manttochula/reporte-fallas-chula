@@ -47,7 +47,10 @@
   <div id="cargando" class="card">Cargando...</div>
   <div id="contenido" style="display:none;">
     <div class="card">
-      <h1 id="titulo">Portal de proveedor</h1>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <h1 id="titulo" style="margin:0;">Portal de proveedor</h1>
+        <span style="display:flex;align-items:center;gap:8px;"><span class="sub" id="actualizado"></span><button class="btn sec" id="btn-actualizar" type="button">🔄 Actualizar</button></span>
+      </div>
       <div class="sub">Chula Brand · Mantenimiento. Guarde este enlace: es siempre el mismo. Aquí nos manda sus cotizaciones, ve sus órdenes de compra y sube sus facturas.</div>
     </div>
 
@@ -118,13 +121,27 @@
         }).join('') + '</tbody></table>'
       : '<div class="vacio">Todavía no tiene órdenes de compra.</div>';
   }
+  // e348 (Carlos): "Actualizar" sin salir y volver a entrar. También se actualiza solo cada 2 min
+  // y al regresar a esta pestaña (p. ej. después de cotizar o subir una factura en otra pestaña).
+  var cargando = false;
   function cargar(){
+    if(cargando) return Promise.resolve();
+    cargando = true;
+    var btn = document.getElementById('btn-actualizar');
+    if(btn){ btn.disabled = true; btn.textContent = 'Actualizando...'; }
     return api('getPortalProveedor', [token]).then(function(j){
       var d = resultado(j);
       if(!d || !d.success) throw new Error((d && d.error) || 'Este enlace no es válido.');
       pintar(d);
-    }).catch(function(e){ document.getElementById('cargando').innerHTML = '<b>No se pudo abrir.</b> ' + esc(e.message); });
+      document.getElementById('actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    }).catch(function(e){
+      if(document.getElementById('contenido').style.display === 'none') document.getElementById('cargando').innerHTML = '<b>No se pudo abrir.</b> ' + esc(e.message);
+      else document.getElementById('actualizado').textContent = 'No se pudo actualizar (¿sin internet?)';
+    }).then(function(){ cargando = false; if(btn){ btn.disabled = false; btn.textContent = '🔄 Actualizar'; } });
   }
+  document.getElementById('btn-actualizar').addEventListener('click', cargar);
+  setInterval(function(){ if(!document.hidden) cargar(); }, 120000);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) cargar(); });
   function msg(t, c){ var el = document.getElementById('p-msg'); el.textContent = t; el.className = 'msg show ' + c; }
   document.getElementById('p-enviar').addEventListener('click', function(){
     var btn = this, f = document.getElementById('p-archivo').files[0];

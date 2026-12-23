@@ -10217,13 +10217,68 @@ function ahRenderRecorridoSesiones_(){
     var horaFin = s.fechaFin ? ahHoraTexto_(new Date(s.fechaFin).getTime()) : 'en curso';
     var checked = AH_RECORRIDO_SELECCIONADOS.has(s.avanceId) ? ' checked' : '';
     var equipoTexto = s.equipoUnidad ? (' · 🚜 ' + escapeHtml(s.equipoUnidad)) : '';
-    return '<label class="ah-recorrido-sesion-item">'
+    // e349 (Carlos): cambiar la actividad de un recorrido que el operador no cambió en la app.
+    var puede = puedeCapturarPestana('avance_huerta');
+    return '<div class="ah-recorrido-sesion-fila" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><label class="ah-recorrido-sesion-item">'
       + '<input type="checkbox" class="ah-recorrido-check" data-avance-id="' + s.avanceId + '"' + checked + '>'
       + '<span class="ah-recorrido-color-chip" style="background:' + color + ';"></span>'
-      + escapeHtml(s.nombre || '') + ' — ' + escapeHtml(s.trabajo || '—') + ' (' + horaIni + '–' + horaFin + ')' + equipoTexto
-      + '</label>';
+      + escapeHtml(s.nombre || '') + ' — <b class="ah-rec-act">' + escapeHtml(s.trabajo || '—') + '</b> (' + horaIni + '–' + horaFin + ')' + equipoTexto
+      + '</label>' + (puede ? ' <a href="#" class="ah-rec-cambiar" data-avance-id="' + s.avanceId + '" title="El operador registró otra actividad por error: cámbiala aquí">✏️ Cambiar actividad</a>' : '')
+      + '<div class="ah-rec-cambiar-form" id="ah-rec-cambiar-' + s.avanceId + '" style="display:none;flex-basis:100%;margin:4px 0 8px 26px;"></div></div>';
   }).join('');
 }
+function ahActividadesParaCambiar_(){
+  var vistos = {}, lista = [];
+  (AH_CATALOGO || []).map(function(a){ return a.trabajo; }).concat((AH_ACTIVIDADES || []).map(function(a){ return a.trabajo; })).forEach(function(t){
+    t = (t || '').trim(); if(t && !vistos[t.toUpperCase()]){ vistos[t.toUpperCase()] = true; lista.push(t); }
+  });
+  return lista.sort(function(a, b){ return a.localeCompare(b, 'es'); });
+}
+document.getElementById('ah-recorrido-sesiones-lista').addEventListener('click', function(ev){
+  var a = ev.target.closest('.ah-rec-cambiar');
+  if(a){
+    ev.preventDefault();
+    var id = Number(a.dataset.avanceId);
+    var s = (AH_RECORRIDO_SESIONES || []).find(function(x){ return x.avanceId === id; });
+    var f = document.getElementById('ah-rec-cambiar-' + id);
+    if(!s || !f) return;
+    if(f.style.display !== 'none'){ f.style.display = 'none'; return; }
+    var p = function(n){ return String(n).padStart(2, '0'); };
+    var loc = function(iso){ var d = new Date(iso); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+    f.innerHTML = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;">'
+      + 'Cambiar <b>' + escapeHtml(s.trabajo || '—') + '</b> a <select class="ah-rec-nueva" style="width:auto;"><option value="">Elige la actividad correcta</option>'
+      + ahActividadesParaCambiar_().filter(function(t){ return t.toUpperCase() !== String(s.trabajo || '').toUpperCase(); }).map(function(t){ return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>'; }).join('') + '</select>'
+      + ' <label style="display:inline-flex;align-items:center;gap:4px;margin:0;"><input type="checkbox" class="ah-rec-parcial" style="width:auto;"> solo desde</label>'
+      + ' <input type="datetime-local" class="ah-rec-desde" style="width:auto;" disabled value="' + (s.fechaInicio ? loc(s.fechaInicio) : '') + '"'
+      + (s.fechaInicio ? ' min="' + loc(s.fechaInicio) + '"' : '') + (s.fechaFin ? ' max="' + loc(s.fechaFin) + '"' : '') + '>'
+      + ' <button type="button" class="export-btn ah-rec-aplicar" data-avance-id="' + id + '" style="padding:4px 10px;font-size:11px;">Aplicar</button>'
+      + ' <span class="ah-rec-st mnt-subtext" style="display:inline;"></span></div>'
+      + '<div class="mnt-subtext">Todo el recorrido pasa a la actividad elegida. Con "solo desde", lo de antes de esa hora se queda como estaba (si cambió de actividad a medio recorrido). El avance de los cuadros se recalcula.</div>';
+    f.style.display = '';
+    f.querySelector('.ah-rec-parcial').addEventListener('change', function(){ f.querySelector('.ah-rec-desde').disabled = !this.checked; });
+    return;
+  }
+  var b = ev.target.closest('.ah-rec-aplicar');
+  if(b){
+    var idb = Number(b.dataset.avanceId);
+    var fb = document.getElementById('ah-rec-cambiar-' + idb);
+    var sb = (AH_RECORRIDO_SESIONES || []).find(function(x){ return x.avanceId === idb; });
+    var act = fb.querySelector('.ah-rec-nueva').value;
+    var st = fb.querySelector('.ah-rec-st');
+    if(!act){ st.textContent = 'Elige la actividad correcta.'; return; }
+    var parcial = fb.querySelector('.ah-rec-parcial').checked;
+    var desde = parcial ? fb.querySelector('.ah-rec-desde').value : '';
+    if(parcial && !desde){ st.textContent = 'Pon la hora desde la que cambia.'; return; }
+    if(!confirm('¿Cambiar el recorrido de ' + (sb ? sb.nombre : '') + ' de "' + (sb ? sb.trabajo : '') + '" a "' + act + '"' + (desde ? ' desde ' + desde.replace('T', ' ') : '') + '? Se recalcula el avance de los cuadros de esas dos actividades.')) return;
+    b.disabled = true; b.textContent = 'Aplicando...';
+    google.script.run.withSuccessHandler(function(x){
+      if(!x || !x.success){ b.disabled = false; b.textContent = 'Aplicar'; st.textContent = (x && x.error) || 'No se pudo.'; return; }
+      st.textContent = '✓ Cambiado. El avance se recalcula en unos segundos.';
+      setTimeout(function(){ ahBuscarRecorridoFecha_(); if(AH_HUERTA_ACTUAL) ahCargarCuadrosYActividades_(AH_HUERTA_ACTUAL); }, 1500);
+    }).withFailureHandler(function(e){ b.disabled = false; b.textContent = 'Aplicar'; st.textContent = (e && e.message) || 'No se pudo.'; })
+      .cambiarActividadRecorrido(ACCESS_CODE, PANEL_USUARIO, idb, act, desde ? new Date(desde).toISOString() : '');
+  }
+});
 
 // Busca los recorridos del RANGO elegido (uno o varios días, con el mismo
 // horario cada día) con getAvancePorRango -- además de los puntos para el

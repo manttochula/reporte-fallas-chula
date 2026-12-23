@@ -13920,6 +13920,44 @@ async function migrarDosFirmasOc_() {
   if (cambiadas) console.log('[oc] Dos firmas: ' + cambiadas + ' OC actualizadas, ' + reselladas + ' facturas selladas de nuevo' + (errores.length ? '; errores: ' + errores.join(' | ') : ''));
   return { success: true, cambiadas, reselladas, errores };
 }
+// Vuelve a sellar la factura de una OC desde el PDF original del proveedor (con la nota actual).
+async function resellarFacturaOc_(ocId) {
+  const [[o]] = await pool.query('SELECT id, token, factura_pdf_url, factura_uuid, factura_en FROM ordenes_compra WHERE id = ?', [ocId]);
+  if (!o || !o.factura_pdf_url) return null;
+  const oc = await datosOcCompletos_(o.token);
+  const pdf = await leerArchivoComoBuffer_(o.factura_pdf_url);
+  if (!pdf) throw new Error('No se pudo abrir el PDF de la factura.');
+  const fec = o.factura_en ? fechaSoloOrNull(o.factura_en) : null;
+  const sellada = await ocProv.estamparNotaFactura(pdf, {
+    cuentaNombre: oc.cuentaNombre, cuentaNumero: oc.cuentaNumero, huerta: oc.huerta, segmento: oc.segmento,
+    observacion: oc.observacion, empresaSiglas: oc.empresaSiglas, firma: oc.firma, firmaAutoriza: oc.firmaAutoriza, totalPiezas: Math.round(oc.piezas * 100) / 100,
+    ocTexto: 'OC ' + oc.serie + ' ' + oc.folio + (oc.orden ? ' · Orden ' + oc.orden : ''),
+    fechaTexto: 'Factura recibida ' + (fec ? ocProv.fechaOc_(fec) : '') + (o.factura_uuid ? ' · UUID ' + String(o.factura_uuid).slice(0, 8) + '…' : ''),
+  });
+  const url = await guardarArchivo_('data:application/pdf;base64,' + sellada.buffer.toString('base64'));
+  await pool.query('UPDATE ordenes_compra SET factura_sellada_url = ? WHERE id = ?', [url, o.id]);
+  return url;
+}
+// e339: autorizar un presupuesto ya facturado. Pone a quien autoriza en la OC y en sus piezas,
+// y vuelve a sellar la factura para que "Autoriza" salga en la nota.
+async function autorizarOcPresupuesto(code, nombreUsuario, ocId) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [[o]] = await pool.query('SELECT id, serie, folio, orden, estado, por_autorizar FROM ordenes_compra WHERE id = ?', [Number(ocId) || 0]);
+  if (!o) return { success: false, error: 'No se encontró la OC.' };
+  if (!Number(o.por_autorizar)) return { success: false, error: 'Esa OC ya está autorizada.' };
+  if (o.estado === 'cancelada') return { success: false, error: 'Esa OC está cancelada.' };
+  if (o.estado !== 'facturada') return { success: false, error: 'Todavía no llega la factura del proveedor: se autoriza cuando la suba.' };
+  const quien = (nombreUsuario || '').toString().trim().toUpperCase().slice(0, 150);
+  await pool.query('UPDATE ordenes_compra SET por_autorizar = 0, firma_autoriza = ?, autorizada_en = NOW() WHERE id = ?', [quien, o.id]);
+  await pool.query(
+    `UPDATE solicitud_cotizacion_respuesta_items ri JOIN ordenes_compra_items i ON i.respuesta_item_id = ri.id
+        SET ri.autorizado_por = ?, ri.autorizado_en = NOW() WHERE i.oc_id = ?`, [quien, o.id]);
+  let selladaUrl = null, aviso = null;
+  try { selladaUrl = await resellarFacturaOc_(o.id); } catch (e) { aviso = 'Quedó autorizada, pero no se pudo volver a sellar la factura: ' + (e.message || e); }
+  if (o.orden) await agregarObservacionOrden_(o.orden, quien + ' autorizó la OC ' + o.serie + ' ' + o.folio + ' (presupuesto ya facturado).');
+  await registrarAuditoria_('ordenes_compra', o.serie + '-' + o.folio, 'autorizar', nombreUsuario, 'presupuesto facturado');
+  return { success: true, facturaSelladaUrl: selladaUrl, aviso };
+}
 function masComun_(lista) {
   const l = (lista || []).map((x) => (x || '').toString().trim()).filter(Boolean);
   return l.length ? l.slice().sort((a, b) => l.filter((x) => x === b).length - l.filter((x) => x === a).length)[0] : '';
@@ -14508,7 +14546,17 @@ async function getSolicitudesCotizacion(code, nombreUsuario) {
   });
 
   const comercialPorSol = await estadoComercialSolicitudes_();
+  // e339: presupuestos con OC esperando factura / autorización.
+  const [porAut] = await pool.query(
+    `SELECT DISTINCT r.solicitud_id AS sid, o.id, o.serie, o.folio, o.estado, o.factura_sellada_url
+       FROM ordenes_compra o JOIN ordenes_compra_items i ON i.oc_id = o.id
+       JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id
+       JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+      WHERE o.por_autorizar = 1 AND o.estado <> 'cancelada'`);
+  const porAutPorSol = {};
+  porAut.forEach((x) => { porAutPorSol[x.sid] = { ocId: x.id, serie: x.serie, folio: x.folio, facturada: x.estado === 'facturada', facturaUrl: x.factura_sellada_url || '' }; });
   return solicitudes.map((s) => ({
+    PorAutorizar: porAutPorSol[s.Id] || null,
     Id: s.Id,
     Folio: s.Folio,
     Token: s.Token,
@@ -16901,9 +16949,13 @@ async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   const g = await generarOcProveedor(code, nombreUsuario, {
     orden, proveedorId, solicitudId, respuestaItemIds: prep.partidas.map((p) => p.respuestaItemId),
     empresaId: prep.empresaId, cuentaContableId: prep.cuentaContableId, huerta: prep.huerta, segmento: prep.segmento,
-    observacion: prep.observacion, firma: prep.firma, firmaAutoriza: prep.firmaAutoriza || nombreUsuario, serie, fecha: fechaHoyLocal_(),
+    observacion: prep.observacion, firma: prep.firma, firmaAutoriza: '', serie, fecha: fechaHoyLocal_(),
   });
   if (!g.success) return Object.assign(base, { oc: null, ocError: g.error });
+  // e339 (Carlos): la autorización de un presupuesto es DESPUÉS de que el proveedor sube la
+  // factura (botón "Autorizar" en Solicitudes); ahí se pone "Autoriza" en el sello.
+  await pool.query('UPDATE ordenes_compra SET por_autorizar = 1, firma_autoriza = NULL WHERE id = ?', [g.oc.id]);
+  g.oc.porAutorizar = true; g.oc.firmaAutoriza = '';
   return Object.assign(base, { oc: g.oc });
 }
 
@@ -16957,7 +17009,7 @@ async function getPortalProveedor(token) {
     proveedor: p.nombre,
     solicitudes: sols.map((s) => ({ folio: s.folio, token: s.token, fecha: isoOrNull(s.creado_en), piezas: Number(s.piezas) || 0, respondida: Number(s.respuestas) > 0, mensaje: s.mensaje || '' })),
     presupuestos: pres.map((x) => ({ folio: x.folio || '', referencia: x.referencia || '', fecha: isoOrNull(x.recibido_en),
-      estado: x.estado === 'registrado' ? 'Autorizado' + (x.solicitud_folio ? ' (' + x.solicitud_folio + ')' : '') : (x.estado === 'descartado' ? 'No aceptado' + (x.motivo ? ': ' + x.motivo : '') : 'En revisión') })),
+      estado: x.estado === 'registrado' ? 'Aceptado' + (x.solicitud_folio ? ' (' + x.solicitud_folio + ')' : '') + ' · su OC está en la sección 3' : (x.estado === 'descartado' ? 'No aceptado' + (x.motivo ? ': ' + x.motivo : '') : 'En revisión') })),
     ocs: ocs.map((o) => ({ token: o.token, serie: o.serie, folio: o.folio, fecha: fechaSoloOrNull(o.fecha), estado: o.estado, total: Number(o.total), empresa: o.empresa, facturaEn: isoOrNull(o.factura_en) })),
   };
 }
@@ -17739,7 +17791,7 @@ module.exports = {
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
   leerPresupuestoProveedor, registrarPresupuestoProveedor, buscarRefaccionesParaLigar,
-  getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
+  autorizarOcPresupuesto, getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,

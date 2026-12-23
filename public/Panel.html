@@ -1428,6 +1428,10 @@
     color-scheme: light;
   }
   .maq-modal.maq-modal-wide{ max-width:960px; }
+  /* e338: bandeja de presupuestos recibidos en claro (el texto del modal es oscuro). */
+  #presrec-lista .table-wrap, #presrec-lista table, #presrec-lista tbody td{ background:#fff; color:#1c1c1c; }
+  #presrec-lista thead th{ background:#f1f1f1; color:#444; }
+  #presrec-lista tbody td{ border-bottom:1px solid #e3e3e3; }
   .maq-modal h3{ font-family:'Oswald',sans-serif; margin:0 0 16px; font-size:18px; }
   .maq-modal-close{
     position:absolute; top:14px; right:16px; background:none; border:none;
@@ -4312,7 +4316,7 @@
       <div class="maq-modal" style="max-width:980px;width:96vw;">
         <button class="maq-modal-close" id="pres-modal-close">&times;</button>
         <h3>Cargar presupuesto del proveedor</h3>
-        <div class="mnt-subtext" style="margin-bottom:10px;">Sube el presupuesto (PDF o foto). La IA lo lee; revisa proveedor, piezas y precios, y al registrar se crea la cotización <b>autorizada</b>, se genera la <b>OC</b> y se abre el correo con el PDF de la OC y la liga para que el proveedor suba su factura.</div>
+        <div class="mnt-subtext" style="margin-bottom:10px;">Sube el presupuesto (PDF o foto). La IA lo lee; revisa proveedor, piezas y precios, y al registrar se crea la cotización, se genera la <b>OC</b> (le aparece al proveedor en su link) y, cuando el proveedor suba su factura, la <b>autorizas</b> en Solicitudes (✓ Autorizar) y tu nombre queda en el sello.</div>
         <div class="maq-field-row">
           <div class="maq-field" id="pres-archivo-wrap"><label>Presupuesto (PDF o foto)</label><input type="file" id="pres-archivo" accept="application/pdf,image/*"></div>
           <div class="maq-field" id="pres-recibido-info" style="display:none;font-size:12.5px;"></div>
@@ -4324,7 +4328,7 @@
         </div>
         <div id="pres-revision"></div>
         <div class="maq-modal-actions" id="pres-acciones" style="display:none;">
-          <button class="maq-save-btn" id="pres-btn-registrar">Registrar, autorizar y generar OC</button>
+          <button class="maq-save-btn" id="pres-btn-registrar">Registrar y generar OC</button>
         </div>
         <div class="maq-modal-status" id="pres-status"></div>
       </div>
@@ -28024,6 +28028,12 @@ function renderSolicitudesCotizacion(){
     const s0 = sols[0];
     const pill = function(s){
       const e = estadoMostradoCot(s);
+      // e339: presupuesto con OC: se autoriza cuando llega la factura.
+      if(s.PorAutorizar && s.Estado !== 'cancelada'){
+        return s.PorAutorizar.facturada
+          ? '<span class="status-pill info">Factura recibida · por autorizar</span>'
+          : '<span class="status-pill progress">OC ' + escapeHtml(s.PorAutorizar.serie + ' ' + s.PorAutorizar.folio) + ' · esperando factura</span>';
+      }
       const cls = e === 'cancelada' ? 'danger' : (e === 'autorizada' ? 'done' : (e === 'respondida' ? 'info' : 'progress'));
       const n = (s.Respuestas || []).length;
       const lbl = e === 'cancelada' ? 'Cancelada' : (e === 'autorizada' ? 'Autorizada' : (e === 'respondida' ? 'Respondida' + (n > 1 ? ' (' + n + ')' : '') : 'Pendiente'));
@@ -28056,7 +28066,11 @@ function renderSolicitudesCotizacion(){
       '<td>' + estadoGral + '</td>' +
       '<td style="max-width:320px;">' + comercialCotHtml_(comercial, [].concat.apply([], sols.map(function(s){ return (s.Comercial && s.Comercial.ocs) || []; }))) + '</td>' +
       '<td>' + escapeHtml(fecha ? new Date(fecha).toLocaleDateString('es-MX') : '') + '</td>' +
-      '<td><button type="button" class="export-btn cot-btn-ver" data-id="' + s0.Id + '" style="padding:6px 10px;font-size:11px;" title="' + (varios ? 'Comparativo de los ' + sols.length + ' proveedores' : 'Ver') + '">' + (varios ? 'Comparar' : 'Ver') + '</button>' +
+      '<td>' + (s0.PorAutorizar && s0.PorAutorizar.facturada && puedeCapturarPestana('refacciones')
+          ? '<button type="button" class="export-btn cot-btn-autorizar-oc" data-oc="' + s0.PorAutorizar.ocId + '" data-folio="' + escapeHtml(s0.PorAutorizar.serie + ' ' + s0.PorAutorizar.folio) + '" style="padding:6px 10px;font-size:11px;margin-right:6px;background:var(--ok,#2e7d32);color:#fff;border-color:var(--ok,#2e7d32);">✓ Autorizar</button>' +
+            (s0.PorAutorizar.facturaUrl ? '<a class="export-btn" href="' + escapeHtml(s0.PorAutorizar.facturaUrl) + '" target="_blank" rel="noopener" style="padding:6px 10px;font-size:11px;margin-right:6px;text-decoration:none;">🧾 Factura</a>' : '')
+          : '') +
+        '<button type="button" class="export-btn cot-btn-ver" data-id="' + s0.Id + '" style="padding:6px 10px;font-size:11px;" title="' + (varios ? 'Comparativo de los ' + sols.length + ' proveedores' : 'Ver') + '">' + (varios ? 'Comparar' : 'Ver') + '</button>' +
         (varios ? '' : (s0.Estado === 'cancelada'
           ? '<button type="button" class="export-btn cot-btn-reactivar" data-id="' + s0.Id + '" style="padding:6px 10px;font-size:11px;margin-left:6px;">Reactivar</button>'
           : '<button type="button" class="export-btn cot-btn-cancelar" data-id="' + s0.Id + '" style="padding:6px 10px;font-size:11px;margin-left:6px;">Cancelar</button>')) + '</td>' +
@@ -28066,6 +28080,18 @@ function renderSolicitudesCotizacion(){
     btn.addEventListener('click', function(){
       const sol = ALL_SOLICITUDES_COTIZACION.find(function(s){ return String(s.Id) === btn.dataset.id; });
       if(sol) abrirModalVerCotizacion(sol);
+    });
+  });
+  tbody.querySelectorAll('.cot-btn-autorizar-oc').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      if(!confirm('¿Autorizar la OC ' + btn.dataset.folio + '? Revisa antes la factura (🧾). Tu nombre quedará como "Autoriza" en el sello de la factura.')) return;
+      btn.disabled = true; btn.textContent = 'Autorizando...';
+      google.script.run.withSuccessHandler(function(r){
+        if(!r || !r.success){ btn.disabled = false; btn.textContent = '✓ Autorizar'; alert((r && r.error) || 'No se pudo autorizar.'); return; }
+        if(r.aviso) alert(r.aviso);
+        cargarSolicitudesCotizacion();
+      }).withFailureHandler(function(){ btn.disabled = false; btn.textContent = '✓ Autorizar'; alert('No se pudo autorizar (¿sin internet?).'); })
+        .autorizarOcPresupuesto(ACCESS_CODE, PANEL_USUARIO, Number(btn.dataset.oc));
     });
   });
   tbody.querySelectorAll('.cot-com-acc').forEach(function(b){
@@ -29576,7 +29602,7 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
     presStatus_('Registrando y generando la OC...', 'ok');
     google.script.run
       .withSuccessHandler(function(r){
-        btn.disabled = false; btn.textContent = 'Registrar, autorizar y generar OC';
+        btn.disabled = false; btn.textContent = 'Registrar y generar OC';
         if(r && !r.success && r.repetido){ if(confirm(r.error + '\n\n¿Registrarlo de todos modos?')) enviar(true); else presStatus_(r.error, 'err'); return; }
         if(!r || !r.success){ presStatus_((r && r.error) || 'No se pudo registrar.', 'err'); return; }
         presOverlay.classList.remove('open');
@@ -29586,13 +29612,13 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
           ocpOverlay.classList.add('open');
           mostrarOcGenerada_(r.oc);
           const st = document.getElementById('ocp-status');
-          st.textContent = '✓ ' + r.solicitudFolio + ' registrada y autorizada' + (r.nuevas && r.nuevas.length ? ' (refacción nueva: ' + r.nuevas.join(', ') + ')' : '') + '. ' + st.textContent;
+          st.textContent = '✓ ' + r.solicitudFolio + ' registrada y OC generada' + (r.nuevas && r.nuevas.length ? ' (refacción nueva: ' + r.nuevas.join(', ') + ')' : '') + '. Ya le aparece al proveedor en su link. Cuando suba su factura, autorízala en Solicitudes (✓ Autorizar): ahí queda tu nombre en el sello.';
         } else {
           abrirModalOcp_(r.orden, r.proveedorId, r.solicitudId);
           setTimeout(function(){ const st = document.getElementById('ocp-status'); if(st && !/err/.test(st.className)){ st.textContent = r.solicitudFolio + ' quedó autorizada, pero la OC no salió sola: ' + (r.ocError || '') + ' Corrige aquí y dale Generar OC.'; st.className = 'maq-modal-status show err'; } }, 1500);
         }
       })
-      .withFailureHandler(function(e){ btn.disabled = false; btn.textContent = 'Registrar, autorizar y generar OC'; presStatus_((e && e.message) || 'No se pudo registrar (¿sin internet?).', 'err'); })
+      .withFailureHandler(function(e){ btn.disabled = false; btn.textContent = 'Registrar y generar OC'; presStatus_((e && e.message) || 'No se pudo registrar (¿sin internet?).', 'err'); })
       .registrarPresupuestoProveedor(ACCESS_CODE, PANEL_USUARIO, datos);
   };
   enviar(false);
@@ -29652,7 +29678,7 @@ function cargarPresRecibidos_(){
           '<td>' + escapeHtml(p.proveedor) + '</td><td>' + escapeHtml(p.folio || '—') + '</td>' +
           '<td>' + escapeHtml(p.referencia || '—') + (p.comentario ? '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.comentario) + '</span>' : '') + '</td>' +
           '<td>' + est + '</td><td style="white-space:nowrap;"><a class="row-view" href="' + escapeHtml(p.archivoUrl) + '" target="_blank" rel="noopener">📄 Ver</a>' +
-          (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y autorizar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') + '</td></tr>';
+          (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y registrar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     cont.querySelectorAll('.presrec-procesar').forEach(function(b){ b.addEventListener('click', function(){ procesarPresRecibido_(PRESREC_DATOS[Number(b.dataset.i)]); }); });
     cont.querySelectorAll('.presrec-descartar').forEach(function(b){ b.addEventListener('click', function(){

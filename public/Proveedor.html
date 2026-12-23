@@ -104,7 +104,7 @@
       : '<div class="vacio">No tiene solicitudes pendientes.</div>';
     document.getElementById('presupuestos').innerHTML = d.presupuestos.length
       ? '<table><thead><tr><th>Enviado</th><th>Folio</th><th class="ocultar-movil">Referencia</th><th>Estado</th></tr></thead><tbody>' + d.presupuestos.map(function(p){
-          var cls = /^Autorizado/.test(p.estado) ? 'ok' : (/^No aceptado/.test(p.estado) ? 'no' : 'pend');
+          var cls = /^Aceptado/.test(p.estado) ? 'ok' : (/^No aceptado/.test(p.estado) ? 'no' : 'pend');
           return '<tr><td>' + esc(fecha(p.fecha)) + '</td><td>' + esc(p.folio || '—') + '</td><td class="ocultar-movil">' + esc(p.referencia || '—') + '</td><td><span class="estado ' + cls + '">' + esc(p.estado) + '</span></td></tr>';
         }).join('') + '</tbody></table>'
       : '';

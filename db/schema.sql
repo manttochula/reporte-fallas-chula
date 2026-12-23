@@ -4625,3 +4625,8 @@ CREATE TABLE IF NOT EXISTS presupuestos_recibidos (
   INDEX idx_pres_rec_estado (estado),
   INDEX idx_pres_rec_proveedor (proveedor_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- e339 (dic-2026): presupuestos: la OC sale sin "Autoriza"; se autoriza al llegar la factura.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'ordenes_compra' AND column_name = 'por_autorizar');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE ordenes_compra ADD COLUMN por_autorizar TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN autorizada_en DATETIME DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

@@ -17083,7 +17083,9 @@ async function getPortalProveedor(token) {
     `SELECT pr.id, pr.folio, pr.referencia, pr.recibido_en, pr.estado, pr.motivo, s.folio AS solicitud_folio,
             (SELECT COUNT(*) FROM solicitud_cotizacion_respuesta_items ri JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id WHERE r.solicitud_id = pr.solicitud_id AND ri.autorizado = 1) AS autorizadas
        FROM presupuestos_recibidos pr LEFT JOIN solicitudes_cotizacion s ON s.id = pr.solicitud_id
-      WHERE pr.proveedor_id = ? AND pr.recibido_en >= DATE_SUB(NOW(), INTERVAL 180 DAY) ORDER BY pr.id DESC LIMIT 100`, [p.id]);
+      WHERE pr.proveedor_id = ? AND pr.recibido_en >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+        AND (pr.solicitud_id IS NULL OR s.estado <> 'cancelada')   -- e346: si se cancela la solicitud (p. ej. pruebas), ya no se le muestra
+      ORDER BY pr.id DESC LIMIT 100`, [p.id]);
   const [ocs] = await pool.query(
     `SELECT o.token, o.serie, o.folio, o.fecha, o.estado, o.total, o.factura_en, e.nombre AS empresa
        FROM ordenes_compra o JOIN empresas e ON e.id = o.empresa_id

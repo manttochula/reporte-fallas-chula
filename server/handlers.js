@@ -12361,7 +12361,23 @@ async function exportarOcInterno_(nombreUsuario, data, opciones) {
   // guarda también lo que va a Comercial (código de producto, concepto,
   // almacén, proveedor) para que el agente lo cargue tal cual.
   const por = (nombreUsuario || '').toString().trim() || null;
+  // e343: piezas que vienen de un presupuesto: la OC de Comercial lleva la fecha de su OC al
+  // proveedor (la del presupuesto) si es anterior, para que la factura no quede antes que la OC.
+  const fechaPres = {};
+  {
+    const idsTodos = plan.ocs.flatMap((o) => o.partidas.map((p) => p.respuestaItemId));
+    if (idsTodos.length) {
+      const [fp] = await pool.query(
+        `SELECT i.respuesta_item_id AS id, MIN(o.fecha) AS f FROM ordenes_compra_items i JOIN ordenes_compra o ON o.id = i.oc_id
+           JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+           JOIN solicitudes_cotizacion s ON s.id = r.solicitud_id
+          WHERE o.estado <> 'cancelada' AND s.es_presupuesto = 1 AND i.respuesta_item_id IN (?) GROUP BY i.respuesta_item_id`, [idsTodos]);
+      fp.forEach((x) => { const f = fechaSoloOrNull(x.f); if (f && f < fecha) fechaPres[x.id] = f; });
+    }
+  }
+  const fechaDeOc = (oc) => oc.partidas.map((p) => fechaPres[p.respuestaItemId]).filter(Boolean).sort()[0] || fecha;
   const marcar = async (p, tipo, s, f, oc) => {
+    const fechaFila = oc ? fechaDeOc(oc) : fecha;
     await pool.query(
       `INSERT INTO oc_exportaciones (respuesta_item_id, orden, refaccion_id, proveedor_id, tipo, serie, folio, fecha_oc, cantidad, precio, exportado_por, empresa_id, exportado_en,
          codigo_producto, concepto, almacen, codigo_proveedor, fecha_entrega, agente_estado, agente_mensaje, agente_en, agente_total)
@@ -12370,7 +12386,7 @@ async function exportarOcInterno_(nombreUsuario, data, opciones) {
          serie = VALUES(serie), folio = VALUES(folio), fecha_oc = VALUES(fecha_oc), cantidad = VALUES(cantidad), precio = VALUES(precio),
          exportado_por = VALUES(exportado_por), exportado_en = NOW(), codigo_producto = VALUES(codigo_producto), concepto = VALUES(concepto), almacen = VALUES(almacen),
          codigo_proveedor = VALUES(codigo_proveedor), fecha_entrega = VALUES(fecha_entrega), agente_estado = VALUES(agente_estado), agente_mensaje = NULL, agente_en = NULL, agente_total = NULL`,
-      [p.respuestaItemId, p.orden || null, p.refaccionId, p.proveedorId, tipo, s, f, fecha, p.cantidad, p.precio, por, p.empresaId || empresaId,
+      [p.respuestaItemId, p.orden || null, p.refaccionId, p.proveedorId, tipo, s, f, fechaFila, p.cantidad, p.precio, por, p.empresaId || empresaId,
         oc ? (p.folioComercial || null) : null, oc ? oc.concepto : null, oc ? almacen : null, oc ? oc.codigoProveedor : null, oc && fechaEntrega ? fechaEntrega : null,
         oc && opciones.agente ? 'pendiente' : null]
     );
@@ -13788,8 +13804,15 @@ async function gastosPorConvertir_(ag) {
       ocConcepto = esGasto ? (cfg.gasto && cfg.gasto.concepto) || '' : cfg.concepto || '';
       destino = destinoComercial_(esGasto);
     }
-    const fecha = fechaSoloOrNull(r.factura_fecha);
+    let fecha = fechaSoloOrNull(r.factura_fecha);
     if (!fecha) { await falla('La factura no trae fecha.'); continue; }
+    // e343 (Carlos, RETECMEX 600018543): Comercial no deja que el gasto tenga fecha anterior a su OC
+    // ("La fecha del documento no puede ser menor a la fecha del documento origen"). Si la factura es
+    // anterior a la OC de Comercial, el gasto va con la fecha de la OC.
+    const [[fo]] = await pool.query("SELECT MAX(fecha_oc) AS f FROM oc_exportaciones WHERE tipo = 'oc' AND empresa_id = ? AND serie = ? AND folio = ?", [r.empresa_id, serie, folio]);
+    const fechaOcCom = fo && fo.f ? fechaSoloOrNull(fo.f) : null;
+    const fechaAjustada = !!(fechaOcCom && fecha < fechaOcCom);
+    if (fechaAjustada) fecha = fechaOcCom;
     if (!r.factura_folio) { await falla('La factura no trae folio.'); continue; }
     // Nov-2026: con piezas que llevan LOTE, Comercial no guarda la conversión (OF-00025 / SB 10406
     // quedó como convertida y no existía). Esas se convierten a mano.
@@ -13814,7 +13837,8 @@ async function gastosPorConvertir_(ag) {
       ...(await segmentoComercialDeOc_(r.empresa_id, serie, folio, r.segmento)),
       id: r.id, oc: r.serie + ' ' + r.folio, empresa: (r.e_nombre || '').split(',')[0].trim().toUpperCase(),
       ocSerie: serie || '', ocFolio: folio, ocConcepto: ocConcepto || '', destino, facturaSerie: r.factura_serie || '', facturaFolio: r.factura_folio,
-      fechaFactura: fecha, fechaRecepcion: fechaSoloOrNull(r.entrega) || fecha,
+      fechaFactura: fecha, fechaRecepcion: (fechaSoloOrNull(r.entrega) && fechaSoloOrNull(r.entrega) > fecha) ? fechaSoloOrNull(r.entrega) : fecha,
+      fechaAjustada, fechaFacturaOriginal: fechaSoloOrNull(r.factura_fecha),
       total: r.factura_total !== null ? Number(r.factura_total) : Number(r.total),
     });
   }
@@ -16987,7 +17011,9 @@ async function registrarPresupuestoProveedor(code, nombreUsuario, data) {
   const g = await generarOcProveedor(code, nombreUsuario, {
     orden, proveedorId, solicitudId, respuestaItemIds: prep.partidas.map((p) => p.respuestaItemId),
     empresaId: prep.empresaId, cuentaContableId: prep.cuentaContableId, huerta: prep.huerta, segmento: prep.segmento,
-    observacion: prep.observacion, firma: prep.firma, firmaAutoriza: '', serie, fecha: fechaHoyLocal_(),
+    observacion: prep.observacion, firma: prep.firma, firmaAutoriza: '', serie,
+    // e343: la OC de un presupuesto lleva la fecha del presupuesto (la compra ya se hizo), para que la factura no quede antes que la OC.
+    fecha: fecha && fecha <= fechaHoyLocal_() ? fecha : fechaHoyLocal_(),
   });
   if (!g.success) return Object.assign(base, { oc: null, ocError: g.error });
   // e339 (Carlos): la autorización de un presupuesto es DESPUÉS de que el proveedor sube la

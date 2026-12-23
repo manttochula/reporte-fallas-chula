@@ -29,6 +29,7 @@
   label { display:block; font-size: 13px; font-weight:600; margin: 10px 0 4px; }
   input[type=text], input[type=file], textarea { width:100%; padding:9px; border:1px solid var(--linea); border-radius:6px; font-size: 14px; background:#fff; font-family: inherit; }
   .btn { display:inline-block; background: var(--azul); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size: 13px; font-weight:600; cursor:pointer; text-decoration:none; white-space:nowrap; }
+  .ico{ width:15px; height:15px; vertical-align:-3px; margin-right:6px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .btn.sec { background:#fff; color: var(--azul); border:1px solid var(--azul); }
   .btn:disabled { opacity:.6; cursor: default; }
   .msg { margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 14px; display:none; }
@@ -49,7 +50,7 @@
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <h1 id="titulo" style="margin:0;">Portal de proveedor</h1>
-        <span style="display:flex;align-items:center;gap:8px;"><span class="sub" id="actualizado"></span><button class="btn sec" id="btn-actualizar" type="button">🔄 Actualizar</button></span>
+        <span style="display:flex;align-items:center;gap:8px;"><span class="sub" id="actualizado"></span><button class="btn sec" id="btn-actualizar" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Actualizar</button></span>
       </div>
       <div class="sub">Chula Brand · Mantenimiento. Guarde este enlace: es siempre el mismo. Aquí nos manda sus cotizaciones, ve sus órdenes de compra y sube sus facturas.</div>
     </div>
@@ -128,6 +129,7 @@
     if(cargando) return Promise.resolve();
     cargando = true;
     var btn = document.getElementById('btn-actualizar');
+    if(!window.ICO_ACTUALIZAR) window.ICO_ACTUALIZAR = btn ? btn.querySelector('svg').outerHTML : '';
     if(btn){ btn.disabled = true; btn.textContent = 'Actualizando...'; }
     return api('getPortalProveedor', [token]).then(function(j){
       var d = resultado(j);
@@ -137,7 +139,7 @@
     }).catch(function(e){
       if(document.getElementById('contenido').style.display === 'none') document.getElementById('cargando').innerHTML = '<b>No se pudo abrir.</b> ' + esc(e.message);
       else document.getElementById('actualizado').textContent = 'No se pudo actualizar (¿sin internet?)';
-    }).then(function(){ cargando = false; if(btn){ btn.disabled = false; btn.textContent = '🔄 Actualizar'; } });
+    }).then(function(){ cargando = false; if(btn){ btn.disabled = false; btn.innerHTML = ICO_ACTUALIZAR + 'Actualizar'; } });
   }
   document.getElementById('btn-actualizar').addEventListener('click', cargar);
   setInterval(function(){ if(!document.hidden) cargar(); }, 120000);

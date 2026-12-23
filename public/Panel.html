@@ -1430,6 +1430,7 @@
   .maq-modal.maq-modal-wide{ max-width:960px; }
   /* e338: bandeja de presupuestos recibidos en claro (el texto del modal es oscuro). */
   #presrec-lista .table-wrap, #presrec-lista table, #presrec-lista tbody td{ background:#fff; color:#1c1c1c; }
+  #presrec-lista .ico-pr{ width:14px; height:14px; vertical-align:-2px; margin-right:5px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   #presrec-lista thead th{ background:#f1f1f1; color:#444; }
   #presrec-lista tbody td{ border-bottom:1px solid #e3e3e3; }
   .maq-modal h3{ font-family:'Oswald',sans-serif; margin:0 0 16px; font-size:18px; }
@@ -29816,13 +29817,13 @@ function cargarPresRecibidos_(){
     const puede = puedeCapturarPestana('refacciones');
     cont.innerHTML = '<div class="table-wrap"><table style="min-width:0;"><thead><tr><th>Recibido</th><th>Proveedor</th><th>Folio</th><th>Referencia / comentario</th><th>Estado</th><th></th></tr></thead><tbody>' +
       PRESREC_DATOS.map(function(p, i){
-        const est = p.estado === 'registrado' ? '✓ ' + escapeHtml(p.solicitudFolio || '') + (p.orden ? ' · ' + escapeHtml(p.orden) : '') : (p.estado === 'descartado' ? 'Descartado' + (p.motivo ? ': ' + escapeHtml(p.motivo) : '') + (p.ocultoProveedor ? '<br><span class="mnt-subtext" style="display:inline;">🙈 Oculto al proveedor</span>' : '') : 'Por revisar');
+        const est = p.estado === 'registrado' ? '✓ ' + escapeHtml(p.solicitudFolio || '') + (p.orden ? ' · ' + escapeHtml(p.orden) : '') : (p.estado === 'descartado' ? 'Descartado' + (p.motivo ? ': ' + escapeHtml(p.motivo) : '') + (p.ocultoProveedor ? '<br><span class="mnt-subtext" style="display:inline;"><svg class="ico-pr" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a10.6 10.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>Oculto al proveedor</span>' : '') : 'Por revisar');
         return '<tr><td>' + escapeHtml(new Date(p.recibidoEn).toLocaleString('es-MX')) + '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.nombreEnvia) + '</span></td>' +
           '<td>' + escapeHtml(p.proveedor) + '</td><td>' + escapeHtml(p.folio || '—') + '</td>' +
           '<td>' + escapeHtml(p.referencia || '—') + (p.comentario ? '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.comentario) + '</span>' : '') + '</td>' +
-          '<td>' + est + '</td><td style="white-space:nowrap;"><a class="row-view" href="' + escapeHtml(p.archivoUrl) + '" target="_blank" rel="noopener">📄 Ver</a>' +
+          '<td>' + est + '</td><td style="white-space:nowrap;"><a class="row-view" href="' + escapeHtml(p.archivoUrl) + '" target="_blank" rel="noopener"><svg class="ico-pr" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h6"/></svg>Ver</a>' +
           (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y registrar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') +
-          (p.estado === 'descartado' && puede ? ' <button type="button" class="row-view presrec-ocultar" data-i="' + i + '" title="' + (p.ocultoProveedor ? 'Que el proveedor lo vuelva a ver como No aceptado' : 'Que ya no aparezca en el link del proveedor (pruebas, duplicados)') + '">' + (p.ocultoProveedor ? '👁 Mostrar al proveedor' : '🙈 Ocultar al proveedor') + '</button>' : '') + '</td></tr>';
+          (p.estado === 'descartado' && puede ? ' <button type="button" class="row-view presrec-ocultar" data-i="' + i + '" title="' + (p.ocultoProveedor ? 'Que el proveedor lo vuelva a ver como No aceptado' : 'Que ya no aparezca en el link del proveedor (pruebas, duplicados)') + '">' + (p.ocultoProveedor ? '<svg class="ico-pr" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Mostrar al proveedor' : '<svg class="ico-pr" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a10.6 10.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>Ocultar al proveedor') + '</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     cont.querySelectorAll('.presrec-procesar').forEach(function(b){ b.addEventListener('click', function(){ procesarPresRecibido_(PRESREC_DATOS[Number(b.dataset.i)]); }); });
     cont.querySelectorAll('.presrec-descartar').forEach(function(b){ b.addEventListener('click', function(){

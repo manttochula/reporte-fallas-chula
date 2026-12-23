@@ -89,6 +89,7 @@
   .oc-estado{ display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; font-weight:600; margin-left:6px; background: rgba(232,135,30,0.15); color: var(--amber); }
   .oc-estado.facturada{ background: rgba(95,163,106,0.18); color: var(--ok); }
   .oc-botones{ display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .ico{ width:15px; height:15px; vertical-align:-3px; margin-right:6px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .btn-sec{ background:transparent; color: var(--text); border:1px solid var(--line); border-radius:6px; padding:9px 14px; font-size:13px; text-decoration:none; display:inline-block; }
   .oc-totales{ display:flex; gap:16px; justify-content:flex-end; flex-wrap:wrap; font-size:13.5px; margin-top:8px; }
   .oc-facturacion{ white-space:pre-line; font-size:13px; color: var(--text-dim); background: var(--panel-2); border-radius:8px; padding:10px 14px; margin:10px 0; }
@@ -286,7 +287,7 @@ function htmlOrdenCompra_(){
         <div class="oc-titulo">Orden de compra ${escapeHtml(oc.Serie + ' ' + oc.Folio)}<span class="oc-estado${facturada ? ' facturada' : ''}">${facturada ? 'Factura recibida' : 'Pendiente de factura'}</span></div>
         <div class="subtitulo">Fecha ${escapeHtml(fechaCorta_(oc.Fecha))} · Total ${dinero_(oc.Total)} (IVA incluido)</div>
         <div class="oc-botones">
-          <a class="btn-sec" href="${pdf}" target="_blank" rel="noopener">📄 Ver orden de compra (PDF)</a>
+          <a class="btn-sec" href="${pdf}" target="_blank" rel="noopener"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h6"/></svg>Ver orden de compra (PDF)</a>
           <a class="btn-sec" href="${pdf}&descargar=1">⬇ Descargar PDF</a>
         </div>
         <table>

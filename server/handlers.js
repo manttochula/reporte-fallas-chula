@@ -14999,6 +14999,17 @@ async function autorizarPrecioItem(code, nombreUsuario, respuestaItemId) {
     const row = rows[0];
 
     if (row.Autorizado) {
+      // e340 (Carlos, COT-00156): no se quita el "Aut" de una pieza que ya va en una OC no
+      // cancelada (la OC seguiría viva). En presupuestos la autorización real es al llegar la factura.
+      const [enOc] = await pool.query(
+        "SELECT o.serie, o.folio, o.por_autorizar FROM ordenes_compra_items i JOIN ordenes_compra o ON o.id = i.oc_id WHERE i.respuesta_item_id = ? AND o.estado <> 'cancelada' LIMIT 1",
+        [respuestaItemId]);
+      if (enOc.length) {
+        const oc = enOc[0].serie + ' ' + enOc[0].folio;
+        return { success: false, error: Number(enOc[0].por_autorizar)
+          ? 'Esta pieza ya va en la OC ' + oc + ' (presupuesto). No se autoriza aquí: se autoriza con "✓ Autorizar" en Solicitudes cuando el proveedor suba su factura. Si no procede, cancela la OC ' + oc + '.'
+          : 'Esta pieza ya va en la OC ' + oc + '. Para quitarle la autorización, primero cancela la OC.' };
+      }
       // Ya estaba autorizada: solo se quita la marca (no revierte el precio
       // que ya se copió al catálogo — eso se corrige a mano si hace falta).
       await pool.query('UPDATE solicitud_cotizacion_respuesta_items SET autorizado = 0 WHERE id = ?', [respuestaItemId]);

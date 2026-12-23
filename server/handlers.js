@@ -14488,7 +14488,19 @@ async function cancelarSolicitudCotizacion(code, nombreUsuario, id) {
     const [rows] = await pool.query('SELECT id FROM solicitudes_cotizacion WHERE id = ?', [id]);
     if (rows.length === 0) return { success: false, error: 'No se encontró la solicitud.' };
     await pool.query("UPDATE solicitudes_cotizacion SET estado = 'cancelada' WHERE id = ?", [id]);
-    return { success: true };
+    // e347 (Carlos, pruebas RETECMEX): sus OC al proveedor sin factura se cancelan también (si no, le
+    // seguían saliendo al proveedor en su link). Las que ya tienen factura se avisan: se cancelan a mano.
+    const [ocs] = await pool.query(
+      `SELECT DISTINCT o.id, o.serie, o.folio, o.estado FROM ordenes_compra o JOIN ordenes_compra_items i ON i.oc_id = o.id
+         JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+        WHERE r.solicitud_id = ? AND o.estado <> 'cancelada'`, [id]);
+    const canceladas = [], conFactura = [];
+    for (const o of ocs) {
+      if (o.estado === 'facturada') { conFactura.push(o.serie + ' ' + o.folio); continue; }
+      await cancelarOcProveedor(code, nombreUsuario, o.id);
+      canceladas.push(o.serie + ' ' + o.folio);
+    }
+    return { success: true, ocsCanceladas: canceladas, ocsConFactura: conFactura };
   } catch (err) {
     return { success: false, error: err.toString() };
   }

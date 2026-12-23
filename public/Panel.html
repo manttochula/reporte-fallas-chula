@@ -28187,7 +28187,7 @@ function renderSolicitudesCotizacion(){
     btn.addEventListener('click', function(){
       const sol = ALL_SOLICITUDES_COTIZACION.find(function(s){ return String(s.Id) === btn.dataset.id; });
       if(!sol) return;
-      if(!confirm('¿Cancelar la solicitud ' + sol.Folio + '? El proveedor ya no podrá enviar cotizaciones por ese enlace. Las cotizaciones que ya haya mandado no se pierden.')) return;
+      if(!confirm('¿Cancelar la solicitud ' + sol.Folio + '? El proveedor ya no podrá enviar cotizaciones por ese enlace. Las cotizaciones que ya haya mandado no se pierden. Sus OC al proveedor que no tengan factura también se cancelan.')) return;
       btn.disabled = true;
       google.script.run
         .withSuccessHandler(function(result){
@@ -28196,6 +28196,7 @@ function renderSolicitudesCotizacion(){
             alert('No se pudo cancelar. ' + ((result && result.error) || ''));
             return;
           }
+          avisoOcsCanceladas_(result);
           cargarSolicitudesCotizacion();
         })
         .withFailureHandler(function(){
@@ -29300,7 +29301,7 @@ function accionesOcHtml_(oc){
   if(oc.facturaSelladaUrl) b.push('<a class="row-view" href="' + escapeHtml(oc.facturaSelladaUrl) + '" target="_blank" rel="noopener" style="font-weight:600;">🧾 Factura con nota</a>');
   if(oc.facturaPdfUrl) b.push('<a class="row-view" href="' + escapeHtml(oc.facturaPdfUrl) + '" target="_blank" rel="noopener">Factura original</a>');
   if(oc.facturaXmlUrl) b.push('<a class="row-view" href="' + escapeHtml(oc.facturaXmlUrl) + '" target="_blank" rel="noopener" download>XML</a>');
-  if(oc.estado !== 'cancelada' && oc.estado !== 'facturada') b.push('<button type="button" class="row-view ocp-btn-cancelar" data-id="' + oc.id + '" style="color:var(--danger);border-color:var(--danger);">Cancelar OC</button>');
+  if(oc.estado !== 'cancelada') b.push('<button type="button" class="row-view ocp-btn-cancelar" data-id="' + oc.id + '"' + (oc.estado === 'facturada' ? ' data-facturada="1"' : '') + ' style="color:var(--danger);border-color:var(--danger);">Cancelar OC</button>');
   return '<div class="ocp-acciones">' + b.join('') + '</div>' +
     (oc.facturaAvisos.length ? '<div class="ocp-aviso">⚠ ' + oc.facturaAvisos.map(escapeHtml).join('<br>⚠ ') + '</div>' : '') +
     estadoFacturaOcHtml_(oc);
@@ -29411,6 +29412,7 @@ function enlazarAccionesOc_(cont, lista, alCambiar){
   cont.querySelectorAll('.ocp-btn-cancelar').forEach(function(btn){
     btn.addEventListener('click', function(){
       const oc = porId[Number(btn.dataset.id)];
+      if(btn.dataset.facturada && !confirm('⚠ La OC ' + oc.serie + ' ' + oc.folio + ' YA TIENE FACTURA del proveedor. Cancélala solo si fue una prueba o un error (y revisa en Comercial su OC y su gasto). ¿Seguir?')) return;
       if(!confirm('¿Cancelar la OC ' + oc.serie + ' ' + oc.folio + '? El proveedor ya no podrá subir factura con ese enlace y sus piezas quedan libres para otra OC. Avísale al proveedor.')) return;
       btn.disabled = true;
       google.script.run
@@ -29689,6 +29691,14 @@ document.getElementById('pres-btn-registrar').addEventListener('click', function
   };
   enviar(false);
 });
+
+// e347: al cancelar una solicitud se cancelan sus OC sin factura; las que tienen factura se avisan.
+function avisoOcsCanceladas_(r){
+  const partes = [];
+  if(r.ocsCanceladas && r.ocsCanceladas.length) partes.push('También se cancelaron sus OC: ' + r.ocsCanceladas.join(', ') + '. Si ya estaban cargadas en Comercial, cancélalas allá.');
+  if(r.ocsConFactura && r.ocsConFactura.length) partes.push('Estas OC ya tienen factura y NO se cancelaron: ' + r.ocsConFactura.join(', ') + '. Si fue una prueba, cancélalas en 🧾 OC a proveedores.');
+  if(partes.length) alert(partes.join('\n\n'));
+}
 
 // ---- e334: link fijo del proveedor ----
 const portalOverlay = document.getElementById('portal-modal-overlay');
@@ -30299,6 +30309,7 @@ function abrirModalVerCotizacion(sol){
             alert('No se pudo cancelar. ' + ((result && result.error) || ''));
             return;
           }
+          avisoOcsCanceladas_(result);
           cargarSolicitudesCotizacion(function(){
             const actualizada = ALL_SOLICITUDES_COTIZACION.find(function(s){ return s.Id === sol.Id; });
             if(actualizada) abrirModalVerCotizacion(actualizada);

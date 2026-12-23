@@ -27824,8 +27824,10 @@ const COT_FILTRO_ESTATUS = new Set(['pendiente', 'respondida', 'autorizada']); /
 // Columna "Comercial": en qué va la solicitud con CONTPAQi (OC cargada, factura, gasto).
 function comercialCotHtml_(c, ocsTodas){
   if(!c) return '<span class="mnt-subtext">—</span>';
-  const cls = c.estado === 'convertido' ? 'done' : (c.estado === 'error' ? 'danger' : (c.estado === 'cargada' || c.estado === 'facturada' ? 'info' : 'progress'));
-  let h = '<span class="status-pill ' + cls + '"' + (c.detalle ? ' title="' + escapeHtml(c.detalle) + '"' : '') + '>' + (c.estado === 'error' ? '⚠ ' : (c.estado === 'convertido' ? '✓ ' : '')) + escapeHtml(c.texto) + '</span>';
+  const cls = c.estado === 'convertido' ? 'done' : (c.estado === 'error' || c.estado === 'revisar' ? 'danger' : (c.estado === 'cargada' || c.estado === 'facturada' ? 'info' : 'progress'));
+  let h = '<span class="status-pill ' + cls + '"' + (c.detalle ? ' title="' + escapeHtml(c.detalle) + '"' : '') + '>' + (c.estado === 'error' || c.estado === 'revisar' ? '⚠ ' : (c.estado === 'convertido' ? '✓ ' : '')) + escapeHtml(c.texto) + '</span>';
+  // e342: por qué todavía no está en Comercial (falta código del proveedor, etc.).
+  if((c.estado === 'revisar' || c.estado === 'sin_cargar') && c.detalle) h += '<div class="' + (c.estado === 'revisar' ? 'ocx-auto-aviso' : 'mnt-subtext') + '">' + escapeHtml(c.detalle) + '</div>';
   // Dic-2026 (Carlos): los avisos del agente aquí mismo, con su botón (antes solo en "Exportar OC").
   const btn = function(acc, o, txt, tit){
     return ' <button type="button" class="row-view cot-com-acc" data-acc="' + acc + '" data-emp="' + (o.empresaId || '') + '" data-serie="' + escapeHtml(o.serie || '') + '" data-folio="' + (o.folio || '') + '"' +
@@ -27859,8 +27861,9 @@ function cotPasaFiltrosCol_(sols, estadoGral, comercial, fecha){
   if(f.estatus && estadoGral !== f.estatus) return false;
   if(f.comercial){
     const e = comercial ? comercial.estado : '';
-    if(f.comercial === 'sin' && comercial) return false;
-    if(f.comercial === 'con' && !comercial) return false;
+    const enComercial = comercial && e !== 'revisar' && e !== 'sin_cargar';
+    if(f.comercial === 'sin' && enComercial) return false;
+    if(f.comercial === 'con' && !enComercial) return false;
     if(f.comercial === 'compra' && e !== 'convertido') return false;
     if(f.comercial === 'error' && e !== 'error') return false;
   }

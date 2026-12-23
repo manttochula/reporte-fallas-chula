@@ -14671,6 +14671,24 @@ async function estadoComercialSolicitudes_() {
     else if (x.agente_estado === 'error') poner(x.sid, { orden: 2, estado: 'error', texto: 'Error al cargar OC', detalle: x.mensaje || '' });
     else poner(x.sid, { orden: 1, estado: 'en_cola', texto: 'OC ' + oc + ' en cola', detalle: '' });
   }
+  // e342 (Carlos, COT-00158): lo autorizado que todavía no está en Comercial dice por qué
+  // (falta código del proveedor, unidad sin empresa, carga automática apagada, esperando al agente...).
+  try {
+    const cfgAg = await leerConfigAgente_();
+    const [sidRows] = await pool.query(
+      `SELECT ri.id, r.solicitud_id AS sid FROM solicitud_cotizacion_respuesta_items ri JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id
+        JOIN solicitudes_cotizacion s ON s.id = r.solicitud_id WHERE ri.autorizado = 1 AND s.estado <> 'cancelada'`);
+    const sidDe = {}; sidRows.forEach((x) => { sidDe[x.id] = x.sid; });
+    for (const p of await partidasOc_(null)) {
+      const sid = sidDe[p.respuestaItemId];
+      if (!sid || p.exportada) continue;
+      if (p.destino === 'revisar') poner(sid, { orden: 0.6, estado: 'revisar', texto: 'No se carga a Comercial', detalle: p.motivo });
+      else if (p.destino === 'gasto') poner(sid, { orden: 0.4, estado: 'sin_cargar', texto: 'Gasto directo (no va como OC)', detalle: p.motivo });
+      else if (p.exportadaOtra) poner(sid, { orden: 0.5, estado: 'revisar', texto: 'No se carga: ya salió en otra OC', detalle: 'La misma pieza de esta orden ya va en la OC ' + p.exportadaOtra.serie + ' ' + p.exportadaOtra.folio + '. Si es otra pieza, usa "Es otra pieza, cargarla" en Exportar OC.' });
+      else if (p.empresaId && cfgAg['oc_auto_e' + p.empresaId] !== '1') poner(sid, { orden: 0.5, estado: 'revisar', texto: 'Falta exportar a Comercial', detalle: 'La carga automática de ' + (p.empresa || 'la empresa') + ' está apagada: usa "Exportar OC para CONTPAQi".' });
+      else poner(sid, { orden: 0.3, estado: 'sin_cargar', texto: 'Esperando carga a Comercial', detalle: 'El agente la toma en su siguiente vuelta (PC de Comercial prendida).' });
+    }
+  } catch (e) { /* el estado de Comercial no debe tumbar la lista */ }
   for (const sid of Object.keys(res)) {
     const ocs = ocsPorSol[sid] || [];
     res[sid].ocs = ocs;

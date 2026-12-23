@@ -17124,7 +17124,7 @@ async function getPortalProveedor(token) {
             (SELECT COUNT(*) FROM solicitud_cotizacion_respuesta_items ri JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id WHERE r.solicitud_id = pr.solicitud_id AND ri.autorizado = 1) AS autorizadas
        FROM presupuestos_recibidos pr LEFT JOIN solicitudes_cotizacion s ON s.id = pr.solicitud_id
       WHERE pr.proveedor_id = ? AND pr.recibido_en >= DATE_SUB(NOW(), INTERVAL 180 DAY)
-        AND (pr.solicitud_id IS NULL OR s.estado <> 'cancelada')   -- e346: si se cancela la solicitud (p. ej. pruebas), ya no se le muestra
+        AND (pr.solicitud_id IS NULL OR s.estado <> 'cancelada') AND NOT pr.oculto_proveedor   -- e352: descartado y ocultado (pruebas, duplicados)   -- e346: si se cancela la solicitud (p. ej. pruebas), ya no se le muestra
       ORDER BY pr.id DESC LIMIT 100`, [p.id]);
   const [ocs] = await pool.query(
     `SELECT o.token, o.serie, o.folio, o.fecha, o.estado, o.total, o.factura_en, e.nombre AS empresa
@@ -17169,7 +17169,7 @@ async function getPresupuestosRecibidos(code, nombreUsuario, filtro) {
       ${estado === 'todos' ? '' : 'WHERE pr.estado = ?'} ORDER BY pr.id DESC LIMIT 300`, estado === 'todos' ? [] : [estado]);
   return rows.map((r) => ({ id: r.id, proveedorId: r.proveedor_id, proveedor: r.proveedor, folio: r.folio || '', referencia: r.referencia || '', comentario: r.comentario || '',
     nombreEnvia: r.nombre_envia || '', archivoUrl: r.archivo_url, archivoNombre: r.archivo_nombre || '', recibidoEn: isoOrNull(r.recibido_en), estado: r.estado,
-    motivo: r.motivo || '', orden: r.orden || '', solicitudFolio: r.solicitud_folio || '', procesadoPor: r.procesado_por || '' }));
+    motivo: r.motivo || '', orden: r.orden || '', solicitudFolio: r.solicitud_folio || '', procesadoPor: r.procesado_por || '', ocultoProveedor: !!r.oculto_proveedor }));
 }
 async function leerPresupuestoRecibido(code, nombreUsuario, id) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
@@ -17188,11 +17188,19 @@ async function leerPresupuestoRecibido(code, nombreUsuario, id) {
   }
   return res;
 }
-async function descartarPresupuestoRecibido(code, nombreUsuario, id, motivo) {
+async function descartarPresupuestoRecibido(code, nombreUsuario, id, motivo, ocultar) {
   await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
-  const [r] = await pool.query("UPDATE presupuestos_recibidos SET estado = 'descartado', motivo = ?, procesado_por = ?, procesado_en = NOW() WHERE id = ? AND estado = 'pendiente'",
-    [txtCorto_(motivo, 255) || null, (nombreUsuario || '').slice(0, 150), Number(id) || 0]);
+  const [r] = await pool.query("UPDATE presupuestos_recibidos SET estado = 'descartado', motivo = ?, oculto_proveedor = ?, procesado_por = ?, procesado_en = NOW() WHERE id = ? AND estado = 'pendiente'",
+    [txtCorto_(motivo, 255) || null, ocultar ? 1 : 0, (nombreUsuario || '').slice(0, 150), Number(id) || 0]);
   return r.affectedRows ? { success: true } : { success: false, error: 'Ese presupuesto ya no está pendiente.' };
+}
+// e352 (Carlos): ocultar / volver a mostrar en el link del proveedor un presupuesto ya descartado.
+async function ocultarPresupuestoRecibido(code, nombreUsuario, id, ocultar) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [r] = await pool.query("UPDATE presupuestos_recibidos SET oculto_proveedor = ? WHERE id = ? AND estado = 'descartado'", [ocultar ? 1 : 0, Number(id) || 0]);
+  if (!r.affectedRows) return { success: false, error: 'Solo se pueden ocultar los presupuestos descartados.' };
+  await registrarAuditoria_('presupuestos_recibidos', String(id), ocultar ? 'ocultar_al_proveedor' : 'mostrar_al_proveedor', nombreUsuario, '').catch(() => {});
+  return { success: true };
 }
 
 // Dic-2026 (Carlos): adjuntar la factura a un montaje ya registrado (por folio). Liga el archivo a todas
@@ -17918,7 +17926,7 @@ module.exports = {
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
   leerPresupuestoProveedor, registrarPresupuestoProveedor, buscarRefaccionesParaLigar,
-  autorizarOcPresupuesto, fechaOcComercialCambiada, getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
+  autorizarOcPresupuesto, fechaOcComercialCambiada, getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido, ocultarPresupuestoRecibido,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,

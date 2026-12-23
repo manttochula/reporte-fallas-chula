@@ -4643,3 +4643,8 @@ UPDATE ordenes_compra o SET o.por_autorizar = 1, o.firma_autoriza = NULL
    AND EXISTS (SELECT 1 FROM ordenes_compra_items i JOIN solicitud_cotizacion_respuesta_items ri ON ri.id = i.respuesta_item_id
                  JOIN solicitud_cotizacion_respuestas r ON r.id = ri.respuesta_id JOIN solicitudes_cotizacion s ON s.id = r.solicitud_id
                 WHERE i.oc_id = o.id AND s.es_presupuesto = 1);
+
+-- e352 (dic-2026): presupuesto descartado que no debe verlo el proveedor en su link (pruebas, duplicados).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'presupuestos_recibidos' AND column_name = 'oculto_proveedor');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE presupuestos_recibidos ADD COLUMN oculto_proveedor TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

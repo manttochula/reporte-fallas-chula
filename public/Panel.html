@@ -4965,7 +4965,7 @@
               <button class="export-btn" id="cam-asignar-btn">Asignar a los marcados</button>
               <button class="export-btn" id="cam-quitar-btn">Quitar de los marcados</button>
             </div>
-            <div class="table-wrap"><table class="cam-tabla"><thead><tr><th><input type="checkbox" id="cam-todos" style="width:auto;" title="Marcar todos"></th><th>Camino</th><th class="num">Largo</th><th class="num">Ancho</th><th>Actividades (avance · horas)</th><th>Activo</th><th></th></tr></thead><tbody id="cam-tbody"></tbody></table></div>
+            <div class="table-wrap" id="cam-tabla-wrap"><table class="cam-tabla"><thead><tr><th><input type="checkbox" id="cam-todos" style="width:auto;" title="Marcar todos"></th><th>Camino</th><th class="num">Largo</th><th class="num">Ancho</th><th>Actividades (avance · horas)</th><th>Activo</th><th></th></tr></thead><tbody id="cam-tbody"></tbody></table></div>
           </div>
           <!-- Dic-2026 (Carlos): gráficas de avance. Ver ahRenderGraficasAvance_. -->
           <div id="ahg-wrap" class="ahg-wrap" style="display:none;">
@@ -10456,39 +10456,48 @@ function ahBotonesSecciones_(contId){
 // e345 (Carlos): las listas de cuadros ocupaban mucho espacio. Ya con cuadros marcados se ven solo
 // los seleccionados; "Mostrar todos" los despliega para cambiar la selección. Se vuelve a ocultar al
 // dar "Ver solo seleccionados" o al salir de la lista después de marcar.
-function ahSoloSeleccionados_(contId, selChk){
+// e351 (Carlos): también se pueden ocultar aunque no haya ninguno marcado ("▴ Ocultar cuadros"), y
+// sirve igual para la tabla de caminos (opts.nombre = 'camino', opts.antesDe = elemento donde va la barra).
+function ahSoloSeleccionados_(contId, selChk, opts){
+  opts = opts || {};
   var cont = document.getElementById(contId);
   if(!cont || cont._soloSel) return;
   cont._soloSel = true;
+  var nom = opts.nombre || 'cuadro', noms = nom + 's';
   var bar = document.createElement('div');
   bar.id = contId + '-solosel'; bar.className = 'ah-solosel-bar';
   bar.style.cssText = 'display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;font-size:12.5px;';
-  cont.parentNode.insertBefore(bar, cont);
+  var antes = opts.antesDe || cont;
+  antes.parentNode.insertBefore(bar, antes);
   var cambio = false;
   var filaDe = function(el){ while(el && el.parentElement !== cont) el = el.parentElement; return el; };
   var aplicar = function(){
     var chks = Array.prototype.slice.call(cont.querySelectorAll(selChk));
     var marcados = chks.filter(function(cb){ return cb.checked; });
-    if(!chks.length){ bar.style.display = 'none'; return; }
-    var col = cont.dataset.soloSel === '1' && marcados.length > 0;
+    if(!chks.length){ bar.style.display = 'none'; if(opts.ocultar) opts.ocultar.forEach(function(el){ el.style.display = ''; }); return; }
+    var col = cont.dataset.soloSel === '1';
     var filas = new Set(); chks.forEach(function(cb){ var f = filaDe(cb); if(f) filas.add(f); });
     Array.prototype.forEach.call(cont.children, function(el){
       if(filas.has(el)){ var cb = el.querySelector(selChk); el.style.display = col && !(cb && cb.checked) ? 'none' : ''; }
       else el.style.display = col ? 'none' : '';   // encabezados ("Seleccionar todos", secciones)
     });
     bar.style.display = 'flex';
-    bar.innerHTML = col
-      ? '<span>Se ven solo los <b>' + marcados.length + '</b> cuadro' + (marcados.length === 1 ? '' : 's') + ' seleccionado' + (marcados.length === 1 ? '' : 's') + ' (de ' + chks.length + ').</span> <button type="button" class="export-btn ah-solosel-btn" data-v="0" style="padding:3px 10px;font-size:11px;">▾ Mostrar todos / modificar</button>'
-      : '<span class="mnt-subtext" style="display:inline;">' + marcados.length + ' de ' + chks.length + ' seleccionado' + (marcados.length === 1 ? '' : 's') + '</span>' + (marcados.length ? ' <button type="button" class="export-btn ah-solosel-btn" data-v="1" style="padding:3px 10px;font-size:11px;">▴ Ver solo seleccionados</button>' : '');
+    if(opts.ocultar) opts.ocultar.forEach(function(el){ el.style.display = col && !marcados.length ? 'none' : ''; });
+    var btn = function(v, txt){ return ' <button type="button" class="export-btn ah-solosel-btn" data-v="' + v + '" style="padding:3px 10px;font-size:11px;">' + txt + '</button>'; };
+    bar.innerHTML = col && marcados.length
+      ? '<span>Se ven solo los <b>' + marcados.length + '</b> ' + (marcados.length === 1 ? nom : noms) + ' seleccionado' + (marcados.length === 1 ? '' : 's') + ' (de ' + chks.length + ').</span>' + btn(0, '▾ Mostrar todos / modificar')
+      : col
+        ? '<span class="mnt-subtext" style="display:inline;">' + chks.length + ' ' + noms + ' ocultos (ninguno seleccionado).</span>' + btn(0, '▾ Mostrar ' + noms)
+        : '<span class="mnt-subtext" style="display:inline;">' + marcados.length + ' de ' + chks.length + ' seleccionado' + (marcados.length === 1 ? '' : 's') + '</span>' + btn(1, marcados.length ? '▴ Ver solo seleccionados' : '▴ Ocultar ' + noms);
   };
   cont._soloSelAplicar = aplicar;
-  bar.addEventListener('click', function(e){ var b = e.target.closest('.ah-solosel-btn'); if(!b) return; cont.dataset.soloSel = b.dataset.v; cambio = false; aplicar(); });
+  bar.addEventListener('click', function(e){ var b = e.target.closest('.ah-solosel-btn'); if(!b) return; cont.dataset.soloSel = b.dataset.v; cont._ocultoManual = b.dataset.v === '1'; cambio = false; aplicar(); });
   cont.addEventListener('change', function(){ cambio = true; aplicar(); });
   var cerrar = function(){ if(cambio && cont.dataset.soloSel !== '1' && cont.querySelector(selChk + ':checked')){ cont.dataset.soloSel = '1'; cambio = false; aplicar(); } };
   cont.addEventListener('mouseleave', cerrar);
   cont.addEventListener('focusout', function(e){ if(!e.relatedTarget || !cont.contains(e.relatedTarget)) setTimeout(function(){ if(!cont.matches(':hover')) cerrar(); }, 0); });
   // Al volver a pintarse (otra actividad, secciones, selección en el mapa): si trae marcados, solo esos.
-  new MutationObserver(function(){ if(cont._pintando) return; cont._pintando = true; if(cont.querySelector(selChk + ':checked')) cont.dataset.soloSel = '1'; else cont.dataset.soloSel = '0'; cambio = false; aplicar(); setTimeout(function(){ cont._pintando = false; }, 0); }).observe(cont, { childList: true });
+  new MutationObserver(function(){ if(cont._pintando) return; cont._pintando = true; if(cont.querySelector(selChk + ':checked') || cont._ocultoManual) cont.dataset.soloSel = '1'; else cont.dataset.soloSel = '0'; cambio = false; aplicar(); setTimeout(function(){ cont._pintando = false; }, 0); }).observe(cont, { childList: true });
   aplicar();
 }
 document.getElementById('ah-cuadros-toggle').addEventListener('click', function(){
@@ -13543,14 +13552,17 @@ function camDibujarMapa_(){
     pl.addListener('click', function(ev){
       info.setContent('<div style="color:#111;font-size:12.5px;"><b>' + escapeHtml(c.nombre) + '</b><br>' + camFmtM_(c.largo) + ' × ' + c.ancho + ' m' + acts.map(function(a){ return '<br>' + escapeHtml(a.trabajo) + ': ' + Math.round(a.metros) + ' m (' + (c.largo ? (a.metros / c.largo * 100).toFixed(0) : 0) + '%) · ' + camHoras_(a).toFixed(1) + ' h'; }).join('') + '</div>');
       info.setPosition(ev.latLng); info.open(CAM_MAPA);
-      var chk = document.querySelector('#cam-tbody .cam-chk[value="' + c.id + '"]'); if(chk && !chk.disabled) chk.checked = !chk.checked;
+      var chk = document.querySelector('#cam-tbody .cam-chk[value="' + c.id + '"]'); if(chk && !chk.disabled){ chk.checked = !chk.checked; camRefrescarSoloSel_(); }
     });
     CAM_CAPAS.push(pl);
   });
   if(!b.isEmpty()) CAM_MAPA.fitBounds(b);
 }
+// e351 (Carlos): la tabla de caminos también se puede ocultar / ver solo los marcados.
+ahSoloSeleccionados_('cam-tbody', '.cam-chk', { nombre: 'camino', antesDe: document.getElementById('cam-tabla-wrap'), ocultar: [document.getElementById('cam-tabla-wrap')] });
+function camRefrescarSoloSel_(){ var tb = document.getElementById('cam-tbody'); if(tb._soloSelAplicar) tb._soloSelAplicar(); }
 function camMarcados_(){ return Array.prototype.map.call(document.querySelectorAll('#cam-tbody .cam-chk:checked'), function(x){ return Number(x.value); }); }
-document.getElementById('cam-todos').addEventListener('change', function(){ var v = this.checked; document.querySelectorAll('#cam-tbody .cam-chk:not(:disabled)').forEach(function(x){ x.checked = v; }); });
+document.getElementById('cam-todos').addEventListener('change', function(){ var v = this.checked; document.querySelectorAll('#cam-tbody .cam-chk:not(:disabled)').forEach(function(x){ x.checked = v; }); camRefrescarSoloSel_(); });
 document.getElementById('cam-generar').addEventListener('click', function(){
   var b = this; b.disabled = true; camStatus_('Sacando los caminos de los cuadros...');
   google.script.run.withSuccessHandler(function(r){ b.disabled = false; if(!r || !r.success){ camStatus_((r && r.error) || 'No se pudo.', true); return; }
@@ -29804,20 +29816,29 @@ function cargarPresRecibidos_(){
     const puede = puedeCapturarPestana('refacciones');
     cont.innerHTML = '<div class="table-wrap"><table style="min-width:0;"><thead><tr><th>Recibido</th><th>Proveedor</th><th>Folio</th><th>Referencia / comentario</th><th>Estado</th><th></th></tr></thead><tbody>' +
       PRESREC_DATOS.map(function(p, i){
-        const est = p.estado === 'registrado' ? '✓ ' + escapeHtml(p.solicitudFolio || '') + (p.orden ? ' · ' + escapeHtml(p.orden) : '') : (p.estado === 'descartado' ? 'Descartado' + (p.motivo ? ': ' + escapeHtml(p.motivo) : '') : 'Por revisar');
+        const est = p.estado === 'registrado' ? '✓ ' + escapeHtml(p.solicitudFolio || '') + (p.orden ? ' · ' + escapeHtml(p.orden) : '') : (p.estado === 'descartado' ? 'Descartado' + (p.motivo ? ': ' + escapeHtml(p.motivo) : '') + (p.ocultoProveedor ? '<br><span class="mnt-subtext" style="display:inline;">🙈 Oculto al proveedor</span>' : '') : 'Por revisar');
         return '<tr><td>' + escapeHtml(new Date(p.recibidoEn).toLocaleString('es-MX')) + '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.nombreEnvia) + '</span></td>' +
           '<td>' + escapeHtml(p.proveedor) + '</td><td>' + escapeHtml(p.folio || '—') + '</td>' +
           '<td>' + escapeHtml(p.referencia || '—') + (p.comentario ? '<br><span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.comentario) + '</span>' : '') + '</td>' +
           '<td>' + est + '</td><td style="white-space:nowrap;"><a class="row-view" href="' + escapeHtml(p.archivoUrl) + '" target="_blank" rel="noopener">📄 Ver</a>' +
-          (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y registrar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') + '</td></tr>';
+          (p.estado === 'pendiente' && puede ? ' <button type="button" class="row-view presrec-procesar" data-i="' + i + '">Revisar y registrar</button> <button type="button" class="row-view presrec-descartar" data-i="' + i + '" style="color:var(--danger);border-color:var(--danger);">Descartar</button>' : '') +
+          (p.estado === 'descartado' && puede ? ' <button type="button" class="row-view presrec-ocultar" data-i="' + i + '" title="' + (p.ocultoProveedor ? 'Que el proveedor lo vuelva a ver como No aceptado' : 'Que ya no aparezca en el link del proveedor (pruebas, duplicados)') + '">' + (p.ocultoProveedor ? '👁 Mostrar al proveedor' : '🙈 Ocultar al proveedor') + '</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     cont.querySelectorAll('.presrec-procesar').forEach(function(b){ b.addEventListener('click', function(){ procesarPresRecibido_(PRESREC_DATOS[Number(b.dataset.i)]); }); });
     cont.querySelectorAll('.presrec-descartar').forEach(function(b){ b.addEventListener('click', function(){
       const p = PRESREC_DATOS[Number(b.dataset.i)];
       const motivo = prompt('¿Por qué no se acepta? (lo verá el proveedor en su link)', '');
       if(motivo === null) return;
+      // e352 (Carlos): las pruebas o duplicados se pueden ocultar del link del proveedor.
+      const ocultar = confirm('¿Ocultarlo del link del proveedor?\n\nAceptar = no lo verá (pruebas o duplicados).\nCancelar = lo verá como "No aceptado"' + (motivo ? ' con el motivo.' : '.'));
       google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ alert((r && r.error) || 'No se pudo.'); } cargarPresRecibidos_(); })
-        .withFailureHandler(function(){ alert('No se pudo (¿sin internet?).'); }).descartarPresupuestoRecibido(ACCESS_CODE, PANEL_USUARIO, p.id, motivo);
+        .withFailureHandler(function(){ alert('No se pudo (¿sin internet?).'); }).descartarPresupuestoRecibido(ACCESS_CODE, PANEL_USUARIO, p.id, motivo, ocultar);
+    }); });
+    cont.querySelectorAll('.presrec-ocultar').forEach(function(b){ b.addEventListener('click', function(){
+      const p = PRESREC_DATOS[Number(b.dataset.i)];
+      b.disabled = true;
+      google.script.run.withSuccessHandler(function(r){ if(!r || !r.success){ alert((r && r.error) || 'No se pudo.'); } cargarPresRecibidos_(); })
+        .withFailureHandler(function(){ b.disabled = false; alert('No se pudo (¿sin internet?).'); }).ocultarPresupuestoRecibido(ACCESS_CODE, PANEL_USUARIO, p.id, !p.ocultoProveedor);
     }); });
   }).withFailureHandler(function(){ cont.innerHTML = '<div class="mnt-subtext">No se pudo cargar.</div>'; })
     .getPresupuestosRecibidos(ACCESS_CODE, PANEL_USUARIO, { estado: estado });

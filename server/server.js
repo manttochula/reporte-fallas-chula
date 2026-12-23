@@ -359,6 +359,7 @@ app.listen(PORT, () => {
 
   // Una sola vez (nov-2026): OC ya generadas → nota con 2 firmas (Solicita / Autoriza).
   setTimeout(() => handlers.migrarDosFirmasOc_().catch((err) => console.error('[oc] Falló el cambio a 2 firmas:', err.message)), 20 * 1000);
+  setTimeout(() => handlers.recalcularAvanceInicioDia_().catch((err) => console.error('[avance] Falló el recálculo desde el inicio del día:', err.message)), 45 * 1000);
   setInterval(revisarSeguros, INTERVALO_REVISION_PREVENTIVOS_MS);
 
   // GPS de PosiTrace (nov-2026): lee los informes que llegan al Gmail

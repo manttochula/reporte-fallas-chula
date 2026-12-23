@@ -10414,6 +10414,9 @@ async function asignarActividadCatalogoACuadros(code, nombreUsuario, huerta, act
       errores.push(err.toString());
     }
   }
+  // e350: lo que ya se trabajó HOY con esta actividad (antes de asignarla) cuenta de una vez.
+  if (creadas) recalcularAvanceActividadesHuerta_(true, { huerta: nombreHuerta, trabajos: [trabajo] })
+    .catch((e) => console.error('[asignarActividad] recálculo:', e && e.message));
   return { success: true, creadas, omitidas, errores };
 }
 
@@ -10755,6 +10758,28 @@ async function guardarAportesActividad_(actividadId, aportes) {
 }
 
 // Día (YYYY-MM-DD) en hora de México de un instante (puntos de GPS).
+function inicioDiaMexico_(fecha) {
+  const d = fecha instanceof Date ? fecha : new Date(fecha);
+  if (isNaN(d.getTime())) return d;
+  const dia = diaMexico_(d);
+  // Medianoche de ese día en México (UTC-6, sin horario de verano desde 2022).
+  return new Date(dia + 'T00:00:00-06:00');
+}
+// e350: una sola vez al arrancar: recalcula las huertas con actividades pendientes recientes
+// para que cuente lo trabajado antes de la hora en que se asignó la actividad ese día.
+async function recalcularAvanceInicioDia_() {
+  const MARCA = 'ah_recalc_inicio_dia_2026_12';
+  const [m] = await pool.query('SELECT valor FROM configuracion WHERE clave = ?', [MARCA]);
+  if (m.length) return { yaHecho: true };
+  const [hs] = await pool.query("SELECT DISTINCT huerta FROM huerta_actividades WHERE estado = 'pendiente' AND creado_en >= DATE_SUB(NOW(), INTERVAL 60 DAY)");
+  let cambios = 0;
+  for (const h of hs) {
+    try { cambios += (await recalcularAvanceActividadesHuerta_(true, { huerta: h.huerta })).length; } catch (e) { console.error('[avance] recálculo ' + h.huerta + ':', e.message); }
+  }
+  await pool.query('INSERT INTO configuracion (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [MARCA, JSON.stringify({ huertas: hs.length, cambios, en: new Date().toISOString() })]);
+  if (cambios) console.log('[avance] Recalculado desde el inicio del día: ' + cambios + ' actividad(es) en ' + hs.length + ' huerta(s).');
+  return { huertas: hs.length, cambios };
+}
 function diaMexico_(fecha) {
   const d = fecha instanceof Date ? fecha : new Date(fecha);
   if (isNaN(d.getTime())) return fechaMexico_();
@@ -10983,7 +11008,10 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
   for (const a of acts) {
     const poligono = parsearPoligono_(a.poligono);
     const necesarias = pasadasNecesarias_(a.surcos, a.intervalo_surcos);
-    const desde = new Date(a.creado_en);
+    // e350 (Carlos, BRILLANTE 22-dic): la actividad se asignó a las 14:59 y Pablo trabajaba "06 Rastreado 02"
+    // desde las 07:24: todo lo de la mañana no contaba. Ahora cuentan los recorridos DE ESA ACTIVIDAD desde
+    // el inicio del día (hora de México) en que se asignó.
+    const desde = inicioDiaMexico_(a.creado_en);
     const sesiones = await sesionesDe_(a.huerta);
     let pasadas = 0;
     let metros = 0;
@@ -17968,7 +17996,7 @@ module.exports = {
   getSolicitudesCotizacion,
   getOrdenesPorCotizar,
   getAgentesComercial, guardarAgenteComercial, nuevaClaveAgenteComercial, activarAgenteComercial, eliminarAgenteComercial,
-  migrarDosFirmasOc_,
+  migrarDosFirmasOc_, recalcularAvanceInicioDia_,
   getSolicitudCotizacionPublica,
   responderCotizacion,
   aplicarPreciosCotizacion,

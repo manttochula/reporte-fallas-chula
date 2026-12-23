@@ -27835,7 +27835,9 @@ function comercialCotHtml_(c, ocsTodas){
   };
   const av = [];
   if(c.estado === 'error' && c.gasto){
-    av.push('<div class="ocx-auto-aviso">' + escapeHtml(c.detalle || 'Error al convertir') + btn('gasto', { ocId: c.gasto.ocId, serie: c.gasto.ocSerie, folio: c.gasto.ocFolio }, 'Reintentar', 'El agente vuelve a convertir la OC en Comercial') + '</div>');
+    av.push('<div class="ocx-auto-aviso">' + escapeHtml(c.detalle || 'Error al convertir') + (/^Paso "Fecha"/.test(c.detalle || '')
+      ? btn('fecha', { ocId: c.gasto.ocId }, 'Ya cambié la fecha', 'Ya cambié en Comercial la fecha de la OC: el agente vuelve a convertirla con la fecha de la factura')
+      : btn('gasto', { ocId: c.gasto.ocId, serie: c.gasto.ocSerie, folio: c.gasto.ocFolio }, 'Reintentar', 'El agente vuelve a convertir la OC en Comercial')) + '</div>');
   }
   (ocsTodas || c.ocs || []).forEach(function(o){
     const nom = 'OC ' + o.serie + ' ' + o.folio + ': ';
@@ -28102,6 +28104,12 @@ function renderSolicitudesCotizacion(){
       const d = b.dataset;
       const fin = function(x){ if(!x || !x.success){ b.disabled = false; alert((x && x.error) || 'No se pudo.'); return; } b.textContent = '✓ Pedido al agente'; cargarSolicitudesCotizacion(); };
       const err = function(e){ b.disabled = false; alert((e && e.message) || 'No se pudo.'); };
+      if(d.acc === 'fecha'){
+        if(!confirm('¿Ya cambiaste en Comercial la fecha de la OC a la de la factura (o antes)? El agente la vuelve a convertir con la fecha de la factura.')) return;
+        b.disabled = true;
+        google.script.run.withSuccessHandler(fin).withFailureHandler(err).fechaOcComercialCambiada(ACCESS_CODE, PANEL_USUARIO, Number(d.oc));
+        return;
+      }
       if(d.acc === 'gasto'){
         let serie = d.serie, folio = d.folio;
         if(!folio){

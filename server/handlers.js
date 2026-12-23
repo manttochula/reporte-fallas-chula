@@ -13804,15 +13804,18 @@ async function gastosPorConvertir_(ag) {
       ocConcepto = esGasto ? (cfg.gasto && cfg.gasto.concepto) || '' : cfg.concepto || '';
       destino = destinoComercial_(esGasto);
     }
-    let fecha = fechaSoloOrNull(r.factura_fecha);
+    const fecha = fechaSoloOrNull(r.factura_fecha);
     if (!fecha) { await falla('La factura no trae fecha.'); continue; }
-    // e343 (Carlos, RETECMEX 600018543): Comercial no deja que el gasto tenga fecha anterior a su OC
-    // ("La fecha del documento no puede ser menor a la fecha del documento origen"). Si la factura es
-    // anterior a la OC de Comercial, el gasto va con la fecha de la OC.
+    // e343/e344 (Carlos, RETECMEX 600018543): el gasto lleva SIEMPRE la fecha de la factura. Comercial no deja
+    // que quede antes que su OC ("La fecha del documento no puede ser menor a la fecha del documento origen"):
+    // si la factura es anterior a la OC de Comercial, no se intenta; se pide cambiar la fecha de la OC.
     const [[fo]] = await pool.query("SELECT MAX(fecha_oc) AS f FROM oc_exportaciones WHERE tipo = 'oc' AND empresa_id = ? AND serie = ? AND folio = ?", [r.empresa_id, serie, folio]);
     const fechaOcCom = fo && fo.f ? fechaSoloOrNull(fo.f) : null;
-    const fechaAjustada = !!(fechaOcCom && fecha < fechaOcCom);
-    if (fechaAjustada) fecha = fechaOcCom;
+    if (fechaOcCom && fecha < fechaOcCom) {
+      await pool.query("UPDATE ordenes_compra SET gasto_estado = 'error', gasto_paso = 'Fecha', gasto_mensaje = ? WHERE id = ?",
+        ['La factura es del ' + ocProv.fechaOc_(fecha) + ' y la OC ' + serie + ' ' + folio + ' en Comercial es del ' + ocProv.fechaOc_(fechaOcCom) + '. Comercial no deja que el gasto quede antes que su OC: cambia en Comercial la fecha de la OC al ' + ocProv.fechaOc_(fecha) + ' (o antes) y dale "Ya cambié la fecha".', r.id]);
+      continue;
+    }
     if (!r.factura_folio) { await falla('La factura no trae folio.'); continue; }
     // Nov-2026: con piezas que llevan LOTE, Comercial no guarda la conversión (OF-00025 / SB 10406
     // quedó como convertida y no existía). Esas se convierten a mano.
@@ -13838,11 +13841,29 @@ async function gastosPorConvertir_(ag) {
       id: r.id, oc: r.serie + ' ' + r.folio, empresa: (r.e_nombre || '').split(',')[0].trim().toUpperCase(),
       ocSerie: serie || '', ocFolio: folio, ocConcepto: ocConcepto || '', destino, facturaSerie: r.factura_serie || '', facturaFolio: r.factura_folio,
       fechaFactura: fecha, fechaRecepcion: (fechaSoloOrNull(r.entrega) && fechaSoloOrNull(r.entrega) > fecha) ? fechaSoloOrNull(r.entrega) : fecha,
-      fechaAjustada, fechaFacturaOriginal: fechaSoloOrNull(r.factura_fecha),
       total: r.factura_total !== null ? Number(r.factura_total) : Number(r.total),
     });
   }
   return out;
+}
+
+// e344: ya se cambió en Comercial la fecha de la OC (a la de la factura o antes): se anota y se
+// vuelve a pedir la conversión al agente.
+async function fechaOcComercialCambiada(code, nombreUsuario, ocId) {
+  await requierePermisoPanel_(code, nombreUsuario, 'refacciones', 'capturar');
+  const [[o]] = await pool.query('SELECT id, serie, folio, empresa_id, factura_fecha, gasto_oc_serie, gasto_oc_folio FROM ordenes_compra WHERE id = ?', [Number(ocId) || 0]);
+  if (!o || !o.factura_fecha) return { success: false, error: 'No encontré la factura de esa OC.' };
+  let serie = o.gasto_oc_serie, folio = o.gasto_oc_folio;
+  if (!folio) {
+    const lig = (await ocsComercialDeOcsProveedor_([o.id]))[o.id] || [];
+    if (lig.length !== 1) return { success: false, error: 'No sé cuál es la OC de Comercial de esta factura.' };
+    serie = lig[0].serie; folio = lig[0].folio;
+  }
+  const f = fechaSoloOrNull(o.factura_fecha);
+  await pool.query("UPDATE oc_exportaciones SET fecha_oc = ? WHERE tipo = 'oc' AND empresa_id = ? AND serie = ? AND folio = ? AND fecha_oc > ?", [f, o.empresa_id, serie, folio, f]);
+  await pool.query("UPDATE ordenes_compra SET gasto_estado = 'pendiente', gasto_paso = NULL, gasto_mensaje = NULL WHERE id = ?", [o.id]);
+  await registrarAuditoria_('ordenes_compra', o.serie + '-' + o.folio, 'fecha_oc_comercial', nombreUsuario, serie + ' ' + folio + ' → ' + f);
+  return { success: true };
 }
 
 // Refacciones de una OC al proveedor marcadas "Lleva lote en Comercial".
@@ -17855,7 +17876,7 @@ module.exports = {
   getPanelInicio, guardarParoOrden,
   recrearOrdenSinCopia, cancelarOrdenesDeServicios_, moverSolicitudAOrden,
   leerPresupuestoProveedor, registrarPresupuestoProveedor, buscarRefaccionesParaLigar,
-  autorizarOcPresupuesto, getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
+  autorizarOcPresupuesto, fechaOcComercialCambiada, getLinkPortalProveedor, getPortalProveedor, enviarPresupuestoPortal, getPresupuestosRecibidos, leerPresupuestoRecibido, descartarPresupuestoRecibido,
   getLlantas, getLlantasUnidad, leerFacturaLlantas, adjuntarFacturaMontajeLlantas, grupoLlantas_, guardarLlantasTipo, guardarLlantasUnidad, registrarLlantasEvento, eliminarLlantasEvento, estadoPosicionLlanta_,
   guardarLlantasModelo, generarOrdenLlantas, importarCatalogoLlantas, revisarLlantasAutomatico_, procesarOrdenesLlantasCerradas_,
   esperarRecalculoCambioActividad_, recalcularAvanceActividadesHuerta_,

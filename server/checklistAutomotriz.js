@@ -110,4 +110,25 @@ function porPedir(items) {
   return out;
 }
 
-module.exports = { SECCIONES, SERVICIOS, ESTADOS, ETIQUETAS, limpiarChecklist, porPedir };
+// e363 (Carlos): cada punto se liga a la refacción del catálogo del MODELO de la unidad cuyo nombre
+// empieza igual (p. ej. "Horquilla superior derecha" → "HORQUILLA SUPERIOR DERECHA TOYOTA HILUX CHASIS").
+// La cantidad sale de "(lleva N)"; "(1 juego)" = 1.
+const normTxt_ = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+function baseYCantidad(texto) {
+  const m = String(texto || '').match(/\((?:lleva\s+)?(\d+)(?:\s+juego)?\)\s*$/i);
+  return { base: normTxt_(String(texto || '').replace(/\s*\([^)]*\)\s*$/, '')), cantidad: m ? Number(m[1]) || 1 : 1 };
+}
+// refacciones: [{id, codigo, descripcion}] del modelo de la unidad. Regresa { clave: {id, codigo, descripcion, cantidad} }.
+function ligarRefacciones(refacciones) {
+  const lista = (refacciones || []).map((r) => Object.assign({}, r, { _n: normTxt_(r.descripcion) })).sort((a, b) => a.id - b.id);
+  const out = {};
+  SECCIONES.forEach((s) => s.items.forEach(([id, texto]) => {
+    const { base, cantidad } = baseYCantidad(texto);
+    if (base.length < 4) return;
+    const r = lista.find((x) => x._n === base || x._n.indexOf(base + ' ') === 0);
+    if (r) out[id] = { id: r.id, codigo: r.codigo || '', descripcion: r.descripcion || '', cantidad };
+  }));
+  return out;
+}
+
+module.exports = { SECCIONES, SERVICIOS, ESTADOS, ETIQUETAS, limpiarChecklist, porPedir, baseYCantidad, ligarRefacciones };

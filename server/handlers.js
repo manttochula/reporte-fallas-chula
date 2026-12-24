@@ -1121,6 +1121,15 @@ async function ordenChecklist_(orden) {
       WHERE r.orden = ?`, [orden]);
   return rows[0] || null;
 }
+// e363: refacciones del catálogo ligadas a los puntos del check list, según el modelo de la unidad.
+async function refaccionesChecklist_(codigoUnidad) {
+  if (!codigoUnidad) return {};
+  const [rows] = await pool.query(
+    `SELECT r.id, r.codigo, r.descripcion FROM maquinaria m JOIN refacciones_modelos rm ON rm.modelo_id = m.modelo_id
+       JOIN refacciones r ON r.id = rm.refaccion_id WHERE m.codigo_unidad = ?`, [codigoUnidad]);
+  return cklAuto_.ligarRefacciones(rows);
+}
+function conRefaccion_(pp, mapa) { return pp.map((p) => Object.assign({}, p, { refaccion: mapa[p.clave] || null })); }
 function jsonCkl_(v, def) { if (v == null) return def; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (e) { return def; } }
 async function salidaChecklist_(o) {
   const [cs] = await pool.query('SELECT * FROM checklists_automotriz WHERE orden = ?', [o.orden]);
@@ -1136,7 +1145,7 @@ async function salidaChecklist_(o) {
       items, observaciones: c.observaciones || '', creadoEn: isoOrNull(c.creado_en), actualizadoEn: isoOrNull(c.actualizado_en),
       revisadoPor: c.revisado_por || '', revisadoEn: isoOrNull(c.revisado_en), pasadas: jsonCkl_(c.pasadas, []),
     } : null,
-    porPedir: cklAuto_.porPedir(items),
+    porPedir: conRefaccion_(cklAuto_.porPedir(items), await refaccionesChecklist_(o.codigo_unidad)),
     definicion: cklAuto_.SECCIONES, servicios: cklAuto_.SERVICIOS,
   };
 }
@@ -1182,15 +1191,18 @@ async function getChecklistAutomotrizPanel(code, nombreUsuario, orden) {
 async function getChecklistsAutomotrizPorRevisar(code, nombreUsuario) {
   await requiereAccesoOrdenes_(code, nombreUsuario, 'visualizar', 'ordenes_automotriz');
   const [rows] = await pool.query(
-    `SELECT c.orden, c.mecanico, c.km, c.servicio, c.items, c.observaciones, c.actualizado_en, c.creado_en, r.unidad, r.huerta
+    `SELECT c.orden, c.mecanico, c.km, c.servicio, c.items, c.observaciones, c.actualizado_en, c.creado_en, r.unidad, r.huerta, r.codigo_unidad
        FROM checklists_automotriz c JOIN reportes r ON r.orden = c.orden
       WHERE c.revisado_en IS NULL ORDER BY COALESCE(c.actualizado_en, c.creado_en)`);
-  return { success: true, lista: rows.map((c) => {
+  const lista = [];
+  for (const c of rows) {
     const items = jsonCkl_(c.items, {});
     const sv = cklAuto_.SERVICIOS.find((s) => s.id === c.servicio);
-    return { orden: c.orden, unidad: c.unidad || '', huerta: c.huerta || '', mecanico: c.mecanico || '', km: c.km == null ? null : Number(c.km),
-      servicio: sv ? sv.nombre : '', observaciones: c.observaciones || '', fecha: isoOrNull(c.actualizado_en || c.creado_en), porPedir: cklAuto_.porPedir(items) };
-  }) };
+    lista.push({ orden: c.orden, unidad: c.unidad || '', huerta: c.huerta || '', mecanico: c.mecanico || '', km: c.km == null ? null : Number(c.km),
+      servicio: sv ? sv.nombre : '', observaciones: c.observaciones || '', fecha: isoOrNull(c.actualizado_en || c.creado_en),
+      porPedir: conRefaccion_(cklAuto_.porPedir(items), await refaccionesChecklist_(c.codigo_unidad)) });
+  }
+  return { success: true, lista };
 }
 // "Recibe y autoriza": opcionalmente pasa puntos a refacciones necesarias de la orden (texto libre,
 // origen 'checklist'; luego se ligan con "Ligar a refacción" y se cotizan como siempre).
@@ -1204,9 +1216,19 @@ async function revisarChecklistAutomotriz(code, nombreUsuario, orden, claves) {
   const nuevas = pp.filter((p) => elegir.indexOf(p.clave) !== -1 && pasadas.indexOf(p.clave) === -1);
   const quien = (nombreUsuario || '').toString().trim().slice(0, 150) || null;
   if (nuevas.length) {
+    // e363: si el modelo de la unidad tiene la refacción en el catálogo, entra ya ligada y con su cantidad;
+    // si no, como texto libre (se liga después con "Ligar a refacción").
+    const [[rep]] = await pool.query('SELECT codigo_unidad FROM reportes WHERE orden = ?', [orden]);
+    const mapa = await refaccionesChecklist_(rep && rep.codigo_unidad);
     await pool.query(
       'INSERT INTO reportes_refacciones_necesarias (orden, refaccion_id, texto_libre, cantidad, origen, capturado_por, entregado, entregado_por, entregado_en) VALUES ?',
-      [nuevas.map((p) => [orden, null, (p.texto + (p.nota ? ': ' + p.nota : '') + ' (check list)').slice(0, 255), 1, 'checklist', quien, 0, null, null])]);
+      [nuevas.map((p) => {
+        const ref = mapa[p.clave];
+        return ref ? [orden, ref.id, null, ref.cantidad, 'checklist', quien, 0, null, null]
+          : [orden, null, (p.texto.replace(/\s*\([^)]*\)\s*$/, '') + (p.nota ? ': ' + p.nota : '') + ' (check list)').slice(0, 255), cklAuto_.baseYCantidad(p.texto).cantidad, 'checklist', quien, 0, null, null];
+      })]);
+    const notas = nuevas.filter((p) => p.nota && mapa[p.clave]).map((p) => p.texto + ': ' + p.nota);
+    if (notas.length) await agregarObservacionOrden_(orden, 'Notas del check list: ' + notas.join(' · ')).catch(() => {});
   }
   await pool.query('UPDATE checklists_automotriz SET revisado_por = ?, revisado_en = NOW(), pasadas = ? WHERE orden = ?',
     [quien, JSON.stringify(pasadas.concat(nuevas.map((p) => p.clave))), orden]);

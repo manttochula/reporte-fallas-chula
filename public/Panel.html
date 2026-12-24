@@ -588,6 +588,12 @@
   .ah-avance-act-op b{ white-space:nowrap; }
   .ah-avance-act-eq{ color:var(--text-dim); font-size:11px; }
   .ah-avance-act-op .ah-avance-act-eq:last-child{ flex-basis:100%; }
+  /* e355 (Carlos): mapas de Avance Huerta con tamaño ajustable (jalar la esquina o la orilla de abajo). */
+  .mapa-ajustable{ position:relative; max-width:100%; }
+  .mapa-ajustable > .mapa-aj-alto{ position:absolute; left:50%; transform:translateX(-50%); bottom:-9px; width:64px; height:10px; border-radius:5px; background:var(--line); cursor:ns-resize; z-index:5; touch-action:none; }
+  .mapa-ajustable > .mapa-aj-esquina{ position:absolute; right:-6px; bottom:-6px; width:18px; height:18px; border-radius:4px; background:var(--line); cursor:nwse-resize; z-index:5; touch-action:none;
+    background-image:linear-gradient(135deg, transparent 45%, var(--text-dim) 45%, var(--text-dim) 52%, transparent 52%, transparent 65%, var(--text-dim) 65%, var(--text-dim) 72%, transparent 72%); }
+  .mapa-ajustable > .mapa-aj-alto:hover, .mapa-ajustable > .mapa-aj-esquina:hover{ background-color:var(--accent, #3b82f6); }
   #ah-actividad-mapa-google{ width:100%; height:380px; border-radius:6px; border:1.5px solid var(--line); overflow:hidden; margin-bottom:14px; }
   .ah-actividad-mapa-leyenda{ display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--text-dim); margin:4px 0 6px; align-items:center; }
   .ah-actividad-mapa-leyenda i{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-2px; }
@@ -9346,6 +9352,7 @@ function ahIconoTractor_(color){
 
 function ahInicializarMapaAvanceSiHaceFalta_(){
   if(AH_GOOGLE_MAP_AVANCE) return;
+  mapaAjustable_('ah-mapa-google-avance');
   AH_GOOGLE_MAP_AVANCE = new google.maps.Map(document.getElementById('ah-mapa-google-avance'), {
     center: ahCentroInicialMapaGoogle_(),
     zoom: ahZoomInicialMapaGoogle_(),
@@ -10459,6 +10466,41 @@ function ahBotonesSecciones_(contId){
 // dar "Ver solo seleccionados" o al salir de la lista después de marcar.
 // e351 (Carlos): también se pueden ocultar aunque no haya ninguno marcado ("▴ Ocultar cuadros"), y
 // sirve igual para la tabla de caminos (opts.nombre = 'camino', opts.antesDe = elemento donde va la barra).
+// e355 (Carlos): "que sea ajustable lo alto o ancho del mapa". Agrega una orilla (alto) y una esquina
+// (alto y ancho) para jalar; el tamaño se recuerda en este navegador. Doble clic en la esquina = tamaño original.
+function mapaAjustable_(id){
+  var el = document.getElementById(id);
+  if(!el || el._ajustable) return;
+  el._ajustable = true;
+  var envoltura = document.createElement('div');
+  envoltura.className = 'mapa-ajustable';
+  envoltura.style.marginBottom = getComputedStyle(el).marginBottom;
+  el.parentNode.insertBefore(envoltura, el);
+  envoltura.appendChild(el);
+  el.style.marginBottom = '0';
+  var alto = document.createElement('div'); alto.className = 'mapa-aj-alto'; alto.title = 'Jala para cambiar el alto del mapa';
+  var esq = document.createElement('div'); esq.className = 'mapa-aj-esquina'; esq.title = 'Jala para cambiar el alto y el ancho (doble clic: tamaño original)';
+  envoltura.appendChild(alto); envoltura.appendChild(esq);
+  var clave = 'mapa_tam_' + id;
+  var aplicar = function(w, h){
+    if(h){ el.style.height = Math.max(220, Math.round(h)) + 'px'; el.style.aspectRatio = 'auto'; el.style.maxHeight = 'none'; }
+    if(w){ var pa = envoltura.parentNode, cs = getComputedStyle(pa), maxW = (pa.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0)) || w; el.style.width = Math.max(320, Math.min(maxW, Math.round(w))) + 'px'; }
+  };
+  try { var g = JSON.parse(localStorage.getItem(clave) || 'null'); if(g) aplicar(g.w, g.h); } catch(e){}
+  var arrastrar = function(ev, conAncho){
+    ev.preventDefault();
+    var r = el.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY;
+    var mover = function(e){ aplicar(conAncho ? r.width + (e.clientX - x0) : null, r.height + (e.clientY - y0)); };
+    var soltar = function(){
+      window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', soltar);
+      try { localStorage.setItem(clave, JSON.stringify({ w: el.style.width ? el.getBoundingClientRect().width : null, h: el.getBoundingClientRect().height })); } catch(e){}
+    };
+    window.addEventListener('pointermove', mover); window.addEventListener('pointerup', soltar);
+  };
+  alto.addEventListener('pointerdown', function(e){ arrastrar(e, false); });
+  esq.addEventListener('pointerdown', function(e){ arrastrar(e, true); });
+  esq.addEventListener('dblclick', function(){ el.style.width = ''; el.style.height = ''; el.style.aspectRatio = ''; el.style.maxHeight = ''; try { localStorage.removeItem(clave); } catch(e){} });
+}
 function ahSoloSeleccionados_(contId, selChk, opts){
   opts = opts || {};
   var cont = document.getElementById(contId);
@@ -12631,6 +12673,7 @@ function ahRenderMapaActividad_(){
   if(!trabajo || typeof google === 'undefined' || !google.maps || !(AH_CUADROS || []).length){ wrap.style.display = 'none'; return; }
   wrap.style.display = '';
   if(!AH_GOOGLE_MAP_ACTIVIDAD){
+    mapaAjustable_('ah-actividad-mapa-google');
     AH_GOOGLE_MAP_ACTIVIDAD = new google.maps.Map(document.getElementById('ah-actividad-mapa-google'), {
       center: ahCentroInicialMapaGoogle_(), zoom: ahZoomInicialMapaGoogle_(), mapTypeId: 'satellite', streetViewControl: false, fullscreenControl: true,
     });

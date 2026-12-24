@@ -10463,6 +10463,23 @@ async function eliminarActividadHuerta(code, nombreUsuario, actividadId) {
   return { success: true };
 }
 
+// e357 (Carlos): borrar una actividad (p. ej. de prueba) de TODOS sus cuadros en la huerta de una vez.
+// Los recorridos no se borran: solo dejan de contar para esa actividad.
+async function eliminarTrabajoHuerta(code, nombreUsuario, huerta, trabajo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'capturar');
+  const h = String(huerta || '').trim(), t = String(trabajo || '').trim();
+  if (!h || !t) return { success: false, error: 'Falta la huerta o la actividad.' };
+  const [ids] = await pool.query(
+    'SELECT id FROM huerta_actividades WHERE huerta = ? AND trabajo = ?', [h, t]);
+  if (!ids.length) return { success: false, error: 'No encontré "' + t + '" en ' + h + '.' };
+  const lista = ids.map((x) => x.id);
+  await pool.query('DELETE FROM huerta_actividades_aportes WHERE actividad_id IN (?)', [lista]);
+  await pool.query('DELETE FROM huerta_actividades_aportes_dia WHERE actividad_id IN (?)', [lista]);
+  await pool.query('DELETE FROM huerta_actividades WHERE id IN (?)', [lista]);
+  await registrarAuditoria_('huerta_actividades', h, 'borrar_actividad', nombreUsuario, t + ' en ' + lista.length + ' cuadro(s)').catch(() => {});
+  return { success: true, borradas: lista.length };
+}
+
 // Abierta (sin permiso especial) -- la usan tanto el Panel como el celular
 // (de solo lectura, para que el operador vea qué se le pidió y cómo va).
 // porcentaje/avanceMetros/distanciaTotalEsperada se calculan al vuelo
@@ -17906,6 +17923,7 @@ module.exports = {
   getCuadrosHuerta,
   guardarActividadHuerta,
   eliminarActividadHuerta,
+  eliminarTrabajoHuerta,
   getActividadesHuerta,
   registrarAvanceManual,
   getPlanAvance,

@@ -4930,6 +4930,7 @@
             <div class="maq-field" style="margin-bottom:0; min-width:220px;">
               <label for="ah-f-actividades-filtro-trabajo">Filtrar por actividad</label>
               <select id="ah-f-actividades-filtro-trabajo"><option value="">Todas las actividades</option></select>
+              <button type="button" class="export-btn" id="ah-borrar-trabajo" style="display:none;margin-top:6px;color:var(--danger);border-color:var(--danger);" title="Quita esta actividad de todos sus cuadros (por ejemplo, si era de prueba)">Borrar esta actividad de la huerta</button>
             </div>
           </div>
           <!-- Avance total por actividad (oct-2026; e356: sobre las hectáreas de la actividad): hectáreas avanzadas / hectáreas asignadas, y abajo el mapa de esa actividad. -->
@@ -12780,6 +12781,8 @@ document.getElementById('ah-avance-actividades').addEventListener('click', funct
 });
 
 function ahRenderActividadesTabla_(){
+  var bt = document.getElementById('ah-borrar-trabajo');
+  if(bt) bt.style.display = AH_ACTIVIDADES_FILTRO_TRABAJO && puedeCapturarPestana('avance_huerta') ? '' : 'none';
   var tbody = document.getElementById('ah-actividades-table-body');
   var vacio = document.getElementById('ah-actividades-vacio');
   var filtroVacio = document.getElementById('ah-actividades-filtro-vacio');
@@ -13441,6 +13444,21 @@ document.getElementById('ah-btn-asignar-cuadros').addEventListener('click', func
     .asignarActividadCatalogoACuadros(ACCESS_CODE, PANEL_USUARIO, huerta, catalogoId, cuadroIds, equipoCodigo, implementoCodigo, operadorNombre);
 });
 
+// e357 (Carlos): borrar de una vez una actividad de prueba de todos sus cuadros.
+document.getElementById('ah-borrar-trabajo').addEventListener('click', function(){
+  var t = AH_ACTIVIDADES_FILTRO_TRABAJO, huerta = AH_HUERTA_ACTUAL, b = this;
+  if(!t) return;
+  var n = (AH_ACTIVIDADES || []).filter(function(a){ return a.trabajo === t; }).length;
+  if(!confirm('¿Borrar "' + t + '" de ' + n + ' cuadro(s) de ' + huerta + '?\n\nSe pierde su avance. Los recorridos de los tractores no se borran.')) return;
+  b.disabled = true;
+  google.script.run.withSuccessHandler(function(r){
+    b.disabled = false;
+    if(!r || !r.success){ alert((r && r.error) || 'No se pudo borrar.'); return; }
+    AH_ACTIVIDADES_FILTRO_TRABAJO = '';
+    ahCargarCuadrosYActividades_(huerta);
+  }).withFailureHandler(function(e){ b.disabled = false; alert((e && e.message) || 'No se pudo (¿sin internet?).'); })
+    .eliminarTrabajoHuerta(ACCESS_CODE, PANEL_USUARIO, huerta, t);
+});
 document.getElementById('ah-f-actividades-filtro-trabajo').addEventListener('change', function(){
   AH_ACTIVIDADES_FILTRO_TRABAJO = this.value;
   ahRenderActividadesTabla_();

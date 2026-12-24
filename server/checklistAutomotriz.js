@@ -22,10 +22,17 @@ const SECCIONES = [
     ['aceite', 'Condiciones del aceite'], ['transmision', 'Fluido de transmisión'], ['liquido_frenos', 'Líquido de frenos'],
     ['filtro_aire', 'Filtro de aire'], ['filtro_cabina', 'Filtro de cabina'], ['anticongelante', 'Anticongelante'],
   ] },
-  { id: 'suspension', titulo: 'Suspensión y líneas', items: [
-    ['lineas_freno', 'Líneas de freno / mangueras'], ['lineas_combustible', 'Líneas de combustible'],
-    ['diferencial', 'Líquido del diferencial trasero'], ['amortiguadores', 'Amortiguadores'],
-    ['bieletas', 'Bieletas / horquillas / rótulas'], ['bujes', 'Bujes'],
+  // e361 (Carlos): lista de suspensión y dirección con cuántas piezas lleva cada una.
+  { id: 'suspension', titulo: 'Suspensión y dirección', items: [
+    ['horq_sup_der', 'Horquilla superior derecha (lleva 1)'], ['horq_sup_izq', 'Horquilla superior izquierda (lleva 1)'],
+    ['horq_inf_der', 'Horquilla inferior derecha (lleva 1)'], ['horq_inf_izq', 'Horquilla inferior izquierda (lleva 1)'],
+    ['rotula_sup', 'Rótula superior (lleva 2)'], ['rotula_inf', 'Rótula inferior (lleva 2)'], ['bujes_horquilla', 'Bujes de horquilla (1 juego)'],
+    ['amort_del', 'Amortiguador delantero (lleva 2)'], ['resorte_del', 'Resorte delantero (lleva 2)'], ['base_amort', 'Base de amortiguador (lleva 2)'],
+    ['tornillo_estab', 'Tornillo estabilizador (lleva 2)'], ['goma_estab', 'Goma de barra estabilizadora (lleva 2)'],
+    ['maza_del', 'Balero o maza delantera (lleva 2)'], ['amort_tras', 'Amortiguador trasero (lleva 2)'], ['muelles', 'Paquete de muelles (lleva 2)'],
+    ['bujes_muelle', 'Bujes de muelle (1 juego)'], ['abrazadera_u', 'Abrazadera U de muelle (lleva 4)'], ['terminal_ext', 'Terminal exterior (lleva 2)'],
+    ['bieleta', 'Bieleta o terminal interior (lleva 2)'], ['cubrepolvo_dir', 'Cubrepolvo de dirección (lleva 2)'], ['caja_dir', 'Caja de dirección (lleva 1)'],
+    ['bomba_dir', 'Bomba de dirección (lleva 1)'], ['mangueras_dir', 'Mangueras de dirección (1 juego)'],
   ] },
 ];
 

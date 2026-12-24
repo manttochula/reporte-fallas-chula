@@ -1200,7 +1200,9 @@ function buildOrderCard(r){
 
   // Refacciones necesarias: que piezas hacen falta para esta orden (texto,
   // dictado o foto, interpretados por IA contra el catalogo de Refacciones).
-  body.appendChild(buildRefaccionesNecesariasNode(r));
+  // e360 (Carlos): el mecánico ya no captura refacciones en Taller (se piden desde el Panel; en
+  // automotriz salen del check list). buildRefaccionesNecesariasNode se conserva por si se regresa.
+  // body.appendChild(buildRefaccionesNecesariasNode(r));
 
   // Descripcion de lo realizado
   var trabajoField = document.createElement('div');

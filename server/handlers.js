@@ -374,17 +374,31 @@ const MOVIMIENTO_SELECT = `
     usuario_salida      AS UsuarioSalida,
     fecha_salida        AS FechaSalida,
     comentario_salida   AS ComentarioSalida,
-    odometro_salida     AS OdometroSalida,
+    -- e364: el odómetro ya no se captura en Movimientos; se toma de la
+    -- captura de diesel (diesel.lectura) de esa unidad. Salida = última
+    -- carga hasta la fecha de salida; llegada = primera carga desde la
+    -- fecha de llegada (si todavía no hay, queda vacío y aparece solo en
+    -- cuanto la capturen). Los valores que se capturaron a mano antes se
+    -- respetan (COALESCE).
+    COALESCE(m.odometro_salida, (
+      SELECT d.lectura FROM diesel d
+      WHERE d.codigo_unidad = m.codigo_unidad AND d.eliminado = 0 AND d.lectura > 0 AND d.fecha <= m.fecha_salida
+      ORDER BY d.fecha DESC, d.id DESC LIMIT 1
+    )) AS OdometroSalida,
     usuario_llegada     AS UsuarioLlegada,
     fecha_llegada       AS FechaLlegada,
     comentario_llegada  AS ComentarioLlegada,
-    odometro_llegada    AS OdometroLlegada,
+    COALESCE(m.odometro_llegada, CASE WHEN m.fecha_llegada IS NULL THEN NULL ELSE (
+      SELECT d.lectura FROM diesel d
+      WHERE d.codigo_unidad = m.codigo_unidad AND d.eliminado = 0 AND d.lectura > 0 AND d.fecha >= m.fecha_llegada
+      ORDER BY d.fecha ASC, d.id ASC LIMIT 1
+    ) END) AS OdometroLlegada,
     estado              AS Estado,
     foto_salida_url     AS FotoSalidaURL,
     foto_llegada_url    AS FotoLlegadaURL,
     modificado_por      AS ModificadoPor,
     modificado_en       AS ModificadoEn
-  FROM movimientos_maquinaria
+  FROM movimientos_maquinaria m
 `;
 
 function isoOrNull(v) {
@@ -4660,12 +4674,8 @@ async function editarMovimiento(code, nombreUsuario, id, data) {
     const huertaDestino = (data.huertaDestino || '').toString().trim();
     const usuarioSalida = (data.usuarioSalida || '').toString().trim();
     const fechaSalida = normalizarFechaLocal_(data.fechaSalida);
-    const comentarioSalida = (data.comentarioSalida || '').toString().trim() || null;
-    const odometroSalida = numeroOpcional_(data.odometroSalida);
     const usuarioLlegada = (data.usuarioLlegada || '').toString().trim() || null;
     const fechaLlegada = normalizarFechaLocal_(data.fechaLlegada);
-    const comentarioLlegada = (data.comentarioLlegada || '').toString().trim() || null;
-    const odometroLlegada = numeroOpcional_(data.odometroLlegada);
     const estado = (data.estado || '').toString().trim();
 
     if (!huertaOrigen || !huertaDestino) return { success: false, error: 'Selecciona la huerta de origen y destino.' };
@@ -4679,11 +4689,13 @@ async function editarMovimiento(code, nombreUsuario, id, data) {
     const modificadoPor = (nombreUsuario || '').toString().trim() || null;
 
     await pool.query(
+      // e364: comentarios y odómetro ya no se capturan en el Panel; no se
+      // tocan aquí para no borrar lo que ya traían los movimientos viejos.
       `UPDATE movimientos_maquinaria SET huerta_origen = ?, huerta_destino = ?, usuario_salida = ?, fecha_salida = ?,
-        comentario_salida = ?, odometro_salida = ?, usuario_llegada = ?, fecha_llegada = ?, comentario_llegada = ?, odometro_llegada = ?, estado = ?,
+        usuario_llegada = ?, fecha_llegada = ?, estado = ?,
         modificado_por = ?, modificado_en = NOW()
        WHERE id = ?`,
-      [huertaOrigen, huertaDestino, usuarioSalida, fechaSalida, comentarioSalida, odometroSalida, usuarioLlegada, fechaLlegada, comentarioLlegada, odometroLlegada, estado, modificadoPor, idNum]
+      [huertaOrigen, huertaDestino, usuarioSalida, fechaSalida, usuarioLlegada, fechaLlegada, estado, modificadoPor, idNum]
     );
 
     if (estado === 'confirmado') {

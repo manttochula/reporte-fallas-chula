@@ -905,10 +905,6 @@
         </select>
       </div>
       <div class="field">
-        <label>Odómetro (opcional)</label>
-        <input type="number" inputmode="decimal" step="0.1" id="f-odometro-mov" placeholder="Kilometraje actual, si el equipo tiene">
-      </div>
-      <div class="field">
         <label>Foto del equipo (opcional)</label>
         <div class="media-actions" id="media-actions-mov">
           <div class="media-btn" id="btn-take-photo-mov">
@@ -923,10 +919,6 @@
         <div class="photo-box" id="photo-box-mov" style="display:none;"></div>
         <input type="file" id="f-photo-camera-mov" accept="image/*" capture="environment" style="display:none;">
         <input type="file" id="f-gallery-mov" accept="image/*" style="display:none;">
-      </div>
-      <div class="field">
-        <label>Comentario (opcional)</label>
-        <textarea id="f-comentario-mov" placeholder="Motivo del traslado, observaciones..."></textarea>
       </div>
       <button class="submit-btn" id="btn-submit-salida-mov">Registrar salida</button>
       <div class="status" id="status-salida-mov"></div>
@@ -3037,13 +3029,8 @@ function renderPendientesMov(lista){
       (m.ComentarioSalida ? '<div class="mov-comentario">"' + escapeHtmlAttr(m.ComentarioSalida) + '"</div>' : '') +
       renderFotoMovThumb(m.FotoSalidaURL, 'Foto de salida') +
       (m.OdometroSalida !== null && m.OdometroSalida !== undefined && m.OdometroSalida !== ''
-        ? '<div class="mov-meta">Odómetro de salida: ' + escapeHtmlAttr(m.OdometroSalida) + ' km</div>'
+        ? '<div class="mov-meta">Odómetro de salida (diesel): ' + escapeHtmlAttr(m.OdometroSalida) + '</div>'
         : '') +
-      '<div class="field" style="margin:8px 0;">' +
-        '<label style="font-size:12px;">Odómetro al llegar (opcional)</label>' +
-        '<input type="number" inputmode="decimal" step="0.1" class="odometro-llegada-mov" placeholder="Ej. 125430">' +
-      '</div>' +
-      '<textarea class="mr-comment comentario-llegada-mov" placeholder="Comentario de llegada (opcional)"></textarea>' +
       '<div class="mov-foto-llegada-wrap" style="margin-bottom:8px;">' +
         '<div class="media-btn mov-foto-btn" style="display:inline-flex;width:auto;padding:8px 12px;">' +
           '<span class="icon" style="font-size:16px;">📷</span><span style="font-size:12px;">Agregar foto de llegada (opcional)</span>' +
@@ -3069,9 +3056,10 @@ function renderPendientesMov(lista){
 
     var btn = card.querySelector('.confirm-btn');
     btn.addEventListener('click', function(){
-      var comentario = card.querySelector('.comentario-llegada-mov').value.trim();
-      var odometroLlegadaTexto = card.querySelector('.odometro-llegada-mov').value.trim();
-      var odometroLlegada = odometroLlegadaTexto === '' ? null : odometroLlegadaTexto;
+      // e364: ya no se captura comentario ni odómetro al llegar (el
+      // odómetro sale de la captura de diesel).
+      var comentario = '';
+      var odometroLlegada = null;
       var nombre = localStorage.getItem('reporte_usuario') || document.getElementById('f-nombre').value.trim();
       var foto = fotosLlegadaMov[folio] || null;
       btn.disabled = true;
@@ -3131,8 +3119,8 @@ function renderSalidasMov(lista){
       '<div class="mov-top"><span class="mov-folio">' + escapeHtmlAttr(m.Folio) + '</span><span class="status-pill ' + (esConfirmado ? 'confirmado' : 'pendiente') + '">' + (esConfirmado ? 'Confirmado' : 'Pendiente') + '</span></div>' +
       '<div class="mov-unit">' + escapeHtmlAttr(m.Unidad) + '</div>' +
       '<div class="mov-meta">Hacia: ' + escapeHtmlAttr(m.HuertaDestino) + ' &middot; Salió: ' + escapeHtmlAttr(formatFecha(m.FechaSalida)) +
-      (m.OdometroSalida !== null && m.OdometroSalida !== undefined && m.OdometroSalida !== '' ? ' &middot; Odómetro: ' + escapeHtmlAttr(m.OdometroSalida) + ' km' : '') +
-      (esConfirmado ? ('<br>Llegó: ' + escapeHtmlAttr(formatFecha(m.FechaLlegada)) + (m.OdometroLlegada !== null && m.OdometroLlegada !== undefined && m.OdometroLlegada !== '' ? ' &middot; Odómetro: ' + escapeHtmlAttr(m.OdometroLlegada) + ' km' : '')) : '') + '</div>' +
+      (m.OdometroSalida !== null && m.OdometroSalida !== undefined && m.OdometroSalida !== '' ? ' &middot; Odómetro: ' + escapeHtmlAttr(m.OdometroSalida) : '') +
+      (esConfirmado ? ('<br>Llegó: ' + escapeHtmlAttr(formatFecha(m.FechaLlegada)) + (m.OdometroLlegada !== null && m.OdometroLlegada !== undefined && m.OdometroLlegada !== '' ? ' &middot; Odómetro: ' + escapeHtmlAttr(m.OdometroLlegada) : '')) : '') + '</div>' +
       (m.ComentarioSalida ? '<div class="mov-comentario">"' + escapeHtmlAttr(m.ComentarioSalida) + '"</div>' : '') +
       renderFotoMovThumb(m.FotoSalidaURL, 'Foto de salida') +
       renderFotoMovThumb(m.FotoLlegadaURL, 'Foto de llegada');
@@ -3191,8 +3179,6 @@ function limpiarFormularioMovimientoSalida_(){
   var selOrigenLimpiar = document.getElementById('f-huerta-origen-mov');
   if(selOrigenLimpiar) selOrigenLimpiar.selectedIndex = 0;
   document.getElementById('f-huerta-destino-mov').selectedIndex = 0;
-  document.getElementById('f-odometro-mov').value = '';
-  document.getElementById('f-comentario-mov').value = '';
   fotoSalidaMovDataUrl = null;
   photoBoxMov.classList.remove('has-photo');
   photoBoxMov.style.display = 'none';
@@ -3204,7 +3190,7 @@ function limpiarFormularioMovimientoSalida_(){
 
 document.getElementById('btn-submit-salida-mov').onclick = () => {
   const huertaDestino = document.getElementById('f-huerta-destino-mov').value;
-  const comentario = document.getElementById('f-comentario-mov').value.trim();
+  const comentario = ''; // e364: ya no se captura
   const nombre = localStorage.getItem('reporte_usuario') || document.getElementById('f-nombre').value.trim();
   const statusEl = document.getElementById('status-salida-mov');
   // Solo hay que elegir origen cuando tiene 2+ huertas asignadas; con una
@@ -3229,7 +3215,6 @@ document.getElementById('btn-submit-salida-mov').onclick = () => {
   btn.disabled = true;
   btn.textContent = 'Guardando...';
 
-  const odometroTexto = document.getElementById('f-odometro-mov').value.trim();
 
   const record = {
     nombre: nombre,
@@ -3237,7 +3222,6 @@ document.getElementById('btn-submit-salida-mov').onclick = () => {
     unidadLabel: unidadSeleccionadaMov.l,
     huertaOrigen: huertaOrigen,
     huertaDestino: huertaDestino,
-    odometroSalida: odometroTexto === '' ? null : odometroTexto,
     comentario: comentario,
     foto: fotoSalidaMovDataUrl
   };

@@ -858,6 +858,21 @@
   .ord-term-acciones button{ padding:7px 12px; border-radius:4px; cursor:pointer; font-size:12px; font-weight:600; }
   .ord-term-confirmar{ background: var(--ok); border:none; color:#10170f; }
   .ord-term-regresar{ background: transparent; border:1px solid var(--danger); color: var(--danger); }
+  /* e359: check list automotriz */
+  .ckl-pendientes{ border-color: rgba(76,141,174,0.45); background: rgba(76,141,174,0.08); }
+  .ckl-pendientes .ord-terminadas-titulo{ color: var(--steel, #4C8DAE); }
+  .ckl-p-solo{ border-color: var(--line) !important; color: var(--text) !important; }
+  .ckl-p-lista{ display:flex; flex-direction:column; gap:4px; margin-top:6px; }
+  .ckl-p-item{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; cursor:pointer; }
+  .ckl-p-item input{ width:auto; margin:0; }
+  .ckl-p-chip{ display:inline-flex; width:18px; height:18px; border-radius:4px; align-items:center; justify-content:center; font-size:11px; font-weight:700; background: var(--panel-2); color: var(--text-dim); flex:none; }
+  .ckl-p-chip.v{ background:#3fae4f; color:#0d1a0f; } .ckl-p-chip.a{ background:#e9c43a; color:#1d1700; } .ckl-p-chip.r{ background:#d9433a; color:#fff; }
+  #modal-checklist{ margin:12px 0; border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+  .ckl-p-tit{ font-family:'IBM Plex Mono',monospace; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; font-weight:600; margin-bottom:4px; }
+  .ckl-p-datos{ font-size:12.5px; margin-top:6px; line-height:1.5; }
+  .ckl-p-secs{ display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:8px 14px; margin-top:8px; }
+  .ckl-p-sec-t{ font-weight:600; font-size:12.5px; margin-bottom:2px; }
+  .ckl-p-fila{ font-size:12.5px; display:flex; align-items:center; gap:6px; padding:1px 0; flex-wrap:wrap; }
   .ord-term-status{ font-size:11.5px; }
   .ord-pend-atencion{
     margin-bottom:16px; border-radius:6px; padding:12px 14px;
@@ -2033,6 +2048,11 @@
       <div class="ord-terminadas" id="ord-terminadas" style="display:none;">
         <div class="ord-terminadas-titulo" id="ord-terminadas-titulo">✔ Trabajos terminados por confirmar</div>
         <div class="ord-terminadas-lista" id="ord-terminadas-lista"></div>
+      </div>
+      <!-- e359: check list automotriz que llenó el mecánico en Taller y falta revisar. -->
+      <div class="ord-terminadas ckl-pendientes" id="ord-checklists" style="display:none;">
+        <div class="ord-terminadas-titulo" id="ord-checklists-titulo">Check list automotriz por revisar</div>
+        <div class="ord-terminadas-lista" id="ord-checklists-lista"></div>
       </div>
       <div class="ord-pend-atencion" id="ord-pend-atencion" style="display:none;">
         <div class="ord-pend-atencion-titulo" id="ord-pend-atencion-titulo">📋 Reportadas en los últimos 5 días, sin fecha de atención</div>
@@ -6275,6 +6295,7 @@
     <div class="row"><span class="k">Visto bueno del reportante</span><span id="modal-vb">—</span></div>
     <div class="row"><span class="k">¿Reporte claro?</span><span id="modal-claro" data-ord-claro-celda="">—</span></div>
     <div class="row"><span class="k">Comentario del reportante</span><span id="modal-comentario">—</span></div>
+    <div id="modal-checklist" style="display:none;"></div>
     <div class="row"><span class="k">Evidencia de cierre</span><span id="modal-evidencia-link">—</span></div>
     <div class="media-actions" id="modal-media-actions">
       <div class="media-btn" id="modal-btn-foto"><span>📷</span><span>Foto</span></div>
@@ -7562,6 +7583,96 @@ function itemTerminadaHtml_(r){
     + '<span class="ord-term-status" id="term-status-' + o + '"></span>'
     + '</div></div>';
 }
+// ---------------------------------------------------------------
+// e359 (dic-2026, Carlos): check list automotriz. Lo llena el mecánico en Taller; aquí la
+// analista ve lo que salió en amarillo/rojo ("por pedir"), lo pasa a refacciones necesarias
+// de la orden (texto libre, luego "Ligar a refacción") y da "Recibe y autoriza".
+// ---------------------------------------------------------------
+var CKL_PANEL = { lista: [], pedido: 0 };
+function cklChip_(e){ return '<span class="ckl-p-chip ' + e + '">' + ({ v: '✓', a: '!', r: '✕' }[e] || '') + '</span>'; }
+function cargarChecklistsPorRevisar_(forzar){
+  if(!puedeVerPestana('ordenes_automotriz')) return;
+  if(!forzar && Date.now() - CKL_PANEL.pedido < 30000) return;
+  CKL_PANEL.pedido = Date.now();
+  google.script.run.withSuccessHandler(function(r){
+    CKL_PANEL.lista = (r && r.success && r.lista) || [];
+    renderChecklistsPorRevisar_();
+  }).withFailureHandler(function(){}).getChecklistsAutomotrizPorRevisar(ACCESS_CODE, PANEL_USUARIO);
+}
+function renderChecklistsPorRevisar_(){
+  var box = document.getElementById('ord-checklists');
+  if(!box) return;
+  var lista = CKL_PANEL.lista;
+  box.style.display = lista.length ? '' : 'none';
+  document.getElementById('ord-checklists-titulo').textContent = 'Check list automotriz por revisar (' + lista.length + ')';
+  var puede = puedeCapturarPestana('ordenes_automotriz');
+  document.getElementById('ord-checklists-lista').innerHTML = lista.map(function(c){
+    var o = escapeHtml(c.orden);
+    var pp = c.porPedir || [];
+    return '<div class="ord-term-item" data-ckl-orden="' + o + '"><div class="ord-term-info">'
+      + '<div class="ord-term-cab"><span class="ord-term-orden">' + o + '</span><span>' + escapeHtml(c.unidad) + '</span>'
+      + '<span class="ord-term-dim">' + escapeHtml(c.mecanico) + (c.fecha ? ' · ' + new Date(c.fecha).toLocaleDateString('es-MX') : '') + (c.km != null ? ' · ' + Number(c.km).toLocaleString('es-MX') + ' km' : '') + '</span></div>'
+      + (c.servicio ? '<div class="ord-term-dim">Servicio que toca: ' + escapeHtml(c.servicio) + '</div>' : '')
+      + (pp.length ? '<div class="ckl-p-lista">' + pp.map(function(p){
+          return '<label class="ckl-p-item"><input type="checkbox" class="ckl-p-chk" value="' + escapeHtml(p.clave) + '" checked' + (puede ? '' : ' disabled') + '> ' + cklChip_(p.estado)
+            + ' <b>' + escapeHtml(p.texto) + '</b> <span class="ord-term-dim">(' + escapeHtml(p.seccion) + ')</span>' + (p.nota ? ' — ' + escapeHtml(p.nota) : '') + '</label>';
+        }).join('') + '</div>' : '<div class="ord-term-dim">Todo en verde: no hay nada por pedir.</div>')
+      + (c.observaciones ? '<div class="ord-term-trabajo"><b>Observaciones:</b> ' + escapeHtml(c.observaciones) + '</div>' : '')
+      + '</div><div class="ord-term-acciones">'
+      + (puede ? (pp.length ? '<button type="button" class="ord-term-confirmar" onclick="revisarChecklist_(\'' + o + '\', true)">Pasar marcados a refacciones y autorizar</button>' : '')
+        + '<button type="button" class="ord-term-regresar ckl-p-solo" onclick="revisarChecklist_(\'' + o + '\', false)">' + (pp.length ? 'Solo recibe y autoriza' : 'Recibe y autoriza') + '</button>' : '')
+      + '<button type="button" class="row-view" onclick="abrirModal(\'' + o + '\')">Ver orden</button>'
+      + '<span class="ord-term-status" id="ckl-status-' + o + '"></span></div></div>';
+  }).join('');
+}
+function revisarChecklist_(orden, pasar){
+  var item = document.querySelector('[data-ckl-orden="' + orden + '"]');
+  var claves = pasar && item ? Array.prototype.map.call(item.querySelectorAll('.ckl-p-chk:checked'), function(x){ return x.value; }) : [];
+  if(pasar && !claves.length){ alert('Marca al menos un punto para pasarlo a refacciones, o usa "Solo recibe y autoriza".'); return; }
+  var st = document.getElementById('ckl-status-' + orden);
+  if(st){ st.textContent = 'Guardando...'; st.style.color = ''; }
+  google.script.run.withSuccessHandler(function(r){
+    if(!r || !r.success){ if(st){ st.textContent = (r && r.error) || 'No se pudo.'; st.style.color = 'var(--danger)'; } return; }
+    var rec = ALL_RECORDS.find(function(x){ return x.Orden === orden; });
+    if(rec && r.pasadas) rec.RefaccionesNecesariasCount = (Number(rec.RefaccionesNecesariasCount) || 0) + r.pasadas;
+    cargarChecklistsPorRevisar_(true);
+    if(modalOrden === orden) cklPintarModal_(orden);
+  }).withFailureHandler(function(e){ if(st){ st.textContent = (e && e.message) || 'No se pudo.'; st.style.color = 'var(--danger)'; } })
+    .revisarChecklistAutomotriz(ACCESS_CODE, PANEL_USUARIO, orden, claves);
+}
+// En la ventana "Ver" de una orden automotriz: el check list completo, de solo lectura.
+function cklPintarModal_(orden){
+  var cont = document.getElementById('modal-checklist');
+  if(!cont) return;
+  var r = ALL_RECORDS.find(function(x){ return x.Orden === orden; });
+  if(!r || !r.EsAutomotriz){ cont.style.display = 'none'; cont.innerHTML = ''; return; }
+  cont.style.display = '';
+  cont.innerHTML = '<div class="ckl-p-tit">Check list automotriz</div><div class="ord-term-dim">Cargando...</div>';
+  google.script.run.withSuccessHandler(function(d){
+    if(modalOrden !== orden) return;
+    if(!d || !d.success){ cont.innerHTML = '<div class="ckl-p-tit">Check list automotriz</div><div class="ord-term-dim">' + escapeHtml((d && d.error) || 'No se pudo cargar.') + '</div>'; return; }
+    var c = d.checklist;
+    if(!c){ cont.innerHTML = '<div class="ckl-p-tit">Check list automotriz</div><div class="ord-term-dim">El mecánico todavía no lo llena (se llena en la app de Taller, dentro de la orden).</div>'; return; }
+    var sv = (d.servicios || []).find(function(s){ return s.id === c.servicio; });
+    var siNo = function(v){ return v === true ? 'Sí' : v === false ? 'No' : '—'; };
+    var h = '<div class="ckl-p-tit">Check list automotriz</div>'
+      + '<div class="ord-term-dim" style="font-size:12.5px;">Llenó ' + escapeHtml(c.mecanico) + (c.actualizadoEn ? ' el ' + new Date(c.actualizadoEn).toLocaleString('es-MX') : '')
+      + (c.revisadoEn ? ' · Recibe y autoriza: ' + escapeHtml(c.revisadoPor) + ' (' + new Date(c.revisadoEn).toLocaleDateString('es-MX') + ')' : ' · <b style="color:var(--amber);">Por revisar</b>') + '</div>'
+      + '<div class="ckl-p-datos">KM: ' + (c.km != null ? Number(c.km).toLocaleString('es-MX') : '—') + ' · Operador: ' + escapeHtml(c.operador || '—') + ' · Lugar: ' + escapeHtml(c.lugar || '—')
+      + ' · Tarjeta de circulación: ' + siNo(c.tarjeta) + ' · Póliza: ' + siNo(c.poliza) + '</div>'
+      + '<div class="ckl-p-secs">' + (d.definicion || []).map(function(s){
+          return '<div class="ckl-p-sec"><div class="ckl-p-sec-t">' + escapeHtml(s.titulo) + '</div>' + s.items.map(function(it){
+            var v = c.items[it[0]];
+            return '<div class="ckl-p-fila">' + (v ? cklChip_(v.e) : '<span class="ckl-p-chip">·</span>') + ' ' + escapeHtml(it[1]) + (v && v.nota ? ' <span class="ord-term-dim">— ' + escapeHtml(v.nota) + '</span>' : '')
+              + ((c.pasadas || []).indexOf(it[0]) !== -1 ? ' <span class="ord-term-dim">(pasado a refacciones)</span>' : '') + '</div>';
+          }).join('') + '</div>';
+        }).join('') + '</div>'
+      + (sv ? '<div class="ckl-p-datos"><b>Servicio que toca:</b> ' + escapeHtml(sv.nombre) + '<br><span class="ord-term-dim">' + sv.incluye.map(escapeHtml).join(' · ') + '</span></div>' : '')
+      + (c.observaciones ? '<div class="ckl-p-datos"><b>Observaciones:</b> ' + escapeHtml(c.observaciones) + '</div>' : '');
+    cont.innerHTML = h;
+  }).withFailureHandler(function(){ cont.innerHTML = '<div class="ckl-p-tit">Check list automotriz</div><div class="ord-term-dim">No se pudo cargar.</div>'; })
+    .getChecklistAutomotrizPanel(ACCESS_CODE, PANEL_USUARIO, orden);
+}
 function renderOrdenesTerminadasPorConfirmar_(){
   const box = document.getElementById('ord-terminadas');
   if(!box) return;
@@ -7743,6 +7854,7 @@ function renderTable(){
   renderAlertasDiasAtencion();
   renderOrdenesSinAtencionReciente_();
   renderOrdenesTerminadasPorConfirmar_();
+  cargarChecklistsPorRevisar_();
   let records = ordenarOrdenes_(getFiltered());
 
   const totalPrincipal = ALL_RECORDS.filter(r => seccionDeOrden_(r) === 'principal').length;
@@ -8541,6 +8653,7 @@ function abrirModal(orden){
   modalClaro.setAttribute('data-ord-claro-celda', orden);
   modalClaro.innerHTML = ordClaroHtml_(r);
   document.getElementById('modal-comentario').textContent = r.ComentarioReportante || '—';
+  cklPintarModal_(orden);
 
   const hasTrabajo = !!r.TrabajoRealizado;
   document.getElementById('modal-trabajo-row').style.display = hasTrabajo ? 'flex' : 'none';

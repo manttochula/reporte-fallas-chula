@@ -1106,6 +1106,110 @@ async function ordenParaReparacion_(code, nombreUsuario, orden) {
   return rows[0];
 }
 
+// ---------------------------------------------------------------
+// e359 (dic-2026, Carlos): check list automotriz (FR-MTT-01-AU-TALL). El mecánico lo llena en
+// Taller dentro de la orden automotriz; lo amarillo/rojo le sale a la analista en el Panel
+// ("por revisar"), que lo pasa a refacciones necesarias y da "Recibe y autoriza".
+// ---------------------------------------------------------------
+const cklAuto_ = require('./checklistAutomotriz.js');
+async function ordenChecklist_(orden) {
+  const [rows] = await pool.query(
+    `SELECT r.orden, r.codigo_unidad, r.unidad, r.huerta, r.es_automotriz, r.fecha_salida, m.color, m.placa, m.operador_asignado,
+            mca.nombre AS marca, mdo.nombre AS modelo
+       FROM reportes r LEFT JOIN maquinaria m ON m.codigo_unidad = r.codigo_unidad
+       LEFT JOIN marcas_refacciones mca ON mca.id = m.marca_id LEFT JOIN modelos_refacciones mdo ON mdo.id = m.modelo_id
+      WHERE r.orden = ?`, [orden]);
+  return rows[0] || null;
+}
+function jsonCkl_(v, def) { if (v == null) return def; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (e) { return def; } }
+async function salidaChecklist_(o) {
+  const [cs] = await pool.query('SELECT * FROM checklists_automotriz WHERE orden = ?', [o.orden]);
+  const c = cs[0];
+  const items = c ? jsonCkl_(c.items, {}) : {};
+  return {
+    success: true, orden: o.orden, unidad: o.unidad || '', codigoUnidad: o.codigo_unidad || '', huerta: o.huerta || '',
+    marca: o.marca || '', modelo: o.modelo || '', color: o.color || '', placa: o.placa || '', operadorAsignado: o.operador_asignado || '',
+    cerrada: !!o.fecha_salida,
+    checklist: c ? {
+      mecanico: c.mecanico || '', km: c.km == null ? null : Number(c.km), operador: c.operador || '', lugar: c.lugar || '',
+      tarjeta: c.tarjeta == null ? null : !!c.tarjeta, poliza: c.poliza == null ? null : !!c.poliza, servicio: c.servicio || '',
+      items, observaciones: c.observaciones || '', creadoEn: isoOrNull(c.creado_en), actualizadoEn: isoOrNull(c.actualizado_en),
+      revisadoPor: c.revisado_por || '', revisadoEn: isoOrNull(c.revisado_en), pasadas: jsonCkl_(c.pasadas, []),
+    } : null,
+    porPedir: cklAuto_.porPedir(items),
+    definicion: cklAuto_.SECCIONES, servicios: cklAuto_.SERVICIOS,
+  };
+}
+// Taller (mecánico): leer y guardar.
+async function getChecklistAutomotriz(code, nombreUsuario, orden) {
+  await ordenParaReparacion_(code, nombreUsuario, orden);
+  const o = await ordenChecklist_(orden);
+  if (!o || !Number(o.es_automotriz)) return { success: false, error: 'El check list es solo para órdenes automotrices.' };
+  return salidaChecklist_(o);
+}
+async function guardarChecklistAutomotriz(code, nombreUsuario, orden, data) {
+  const mecanico = (nombreUsuario || '').toString().trim();
+  if (!mecanico) return { success: false, error: 'Falta quién llena el check list.' };
+  await ordenParaReparacion_(code, mecanico, orden);
+  const o = await ordenChecklist_(orden);
+  if (!o || !Number(o.es_automotriz)) return { success: false, error: 'El check list es solo para órdenes automotrices.' };
+  if (o.fecha_salida) return { success: false, error: 'Esta orden ya está cerrada.' };
+  const d = cklAuto_.limpiarChecklist(data);
+  if (!Object.keys(d.items).length) return { success: false, error: 'Marca al menos un punto del check list.' };
+  // Si se vuelve a guardar, la analista lo vuelve a ver como "por revisar".
+  await pool.query(
+    `INSERT INTO checklists_automotriz (orden, codigo_unidad, mecanico, km, operador, lugar, tarjeta, poliza, servicio, items, observaciones, actualizado_en)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE codigo_unidad = VALUES(codigo_unidad), mecanico = VALUES(mecanico), km = VALUES(km), operador = VALUES(operador),
+       lugar = VALUES(lugar), tarjeta = VALUES(tarjeta), poliza = VALUES(poliza), servicio = VALUES(servicio), items = VALUES(items),
+       observaciones = VALUES(observaciones), actualizado_en = NOW(), revisado_por = NULL, revisado_en = NULL`,
+    [orden, o.codigo_unidad || null, mecanico.slice(0, 150), d.km, d.operador, d.lugar, d.tarjeta, d.poliza, d.servicio, JSON.stringify(d.items), d.observaciones]);
+  const pp = cklAuto_.porPedir(d.items);
+  await agregarObservacionOrden_(orden, mecanico + ' llenó el check list automotriz' + (pp.length ? ' (' + pp.length + ' punto(s) por pedir).' : ' (todo bien).')).catch(() => {});
+  return { success: true, porPedir: pp };
+}
+// Panel (analista / jefe de taller).
+async function getChecklistAutomotrizPanel(code, nombreUsuario, orden) {
+  await requiereAccesoOrdenes_(code, nombreUsuario, 'visualizar', 'ordenes_automotriz');
+  const o = await ordenChecklist_(orden);
+  if (!o) return { success: false, error: 'No se encontró la orden ' + orden + '.' };
+  return salidaChecklist_(o);
+}
+async function getChecklistsAutomotrizPorRevisar(code, nombreUsuario) {
+  await requiereAccesoOrdenes_(code, nombreUsuario, 'visualizar', 'ordenes_automotriz');
+  const [rows] = await pool.query(
+    `SELECT c.orden, c.mecanico, c.km, c.servicio, c.items, c.observaciones, c.actualizado_en, c.creado_en, r.unidad, r.huerta
+       FROM checklists_automotriz c JOIN reportes r ON r.orden = c.orden
+      WHERE c.revisado_en IS NULL ORDER BY COALESCE(c.actualizado_en, c.creado_en)`);
+  return { success: true, lista: rows.map((c) => {
+    const items = jsonCkl_(c.items, {});
+    const sv = cklAuto_.SERVICIOS.find((s) => s.id === c.servicio);
+    return { orden: c.orden, unidad: c.unidad || '', huerta: c.huerta || '', mecanico: c.mecanico || '', km: c.km == null ? null : Number(c.km),
+      servicio: sv ? sv.nombre : '', observaciones: c.observaciones || '', fecha: isoOrNull(c.actualizado_en || c.creado_en), porPedir: cklAuto_.porPedir(items) };
+  }) };
+}
+// "Recibe y autoriza": opcionalmente pasa puntos a refacciones necesarias de la orden (texto libre,
+// origen 'checklist'; luego se ligan con "Ligar a refacción" y se cotizan como siempre).
+async function revisarChecklistAutomotriz(code, nombreUsuario, orden, claves) {
+  await requiereAccesoOrdenes_(code, nombreUsuario, 'capturar', 'ordenes_automotriz');
+  const [cs] = await pool.query('SELECT items, pasadas FROM checklists_automotriz WHERE orden = ?', [orden]);
+  if (!cs.length) return { success: false, error: 'Esa orden no tiene check list.' };
+  const pp = cklAuto_.porPedir(jsonCkl_(cs[0].items, {}));
+  const pasadas = jsonCkl_(cs[0].pasadas, []);
+  const elegir = Array.isArray(claves) ? claves.map(String) : [];
+  const nuevas = pp.filter((p) => elegir.indexOf(p.clave) !== -1 && pasadas.indexOf(p.clave) === -1);
+  const quien = (nombreUsuario || '').toString().trim().slice(0, 150) || null;
+  if (nuevas.length) {
+    await pool.query(
+      'INSERT INTO reportes_refacciones_necesarias (orden, refaccion_id, texto_libre, cantidad, origen, capturado_por, entregado, entregado_por, entregado_en) VALUES ?',
+      [nuevas.map((p) => [orden, null, (p.texto + (p.nota ? ': ' + p.nota : '') + ' (check list)').slice(0, 255), 1, 'checklist', quien, 0, null, null])]);
+  }
+  await pool.query('UPDATE checklists_automotriz SET revisado_por = ?, revisado_en = NOW(), pasadas = ? WHERE orden = ?',
+    [quien, JSON.stringify(pasadas.concat(nuevas.map((p) => p.clave))), orden]);
+  await agregarObservacionOrden_(orden, (quien || 'Alguien') + ' revisó el check list automotriz' + (nuevas.length ? ' y pasó ' + nuevas.length + ' punto(s) a refacciones necesarias.' : '.')).catch(() => {});
+  return { success: true, pasadas: nuevas.length };
+}
+
 async function iniciarReparacion(code, nombreUsuario, orden, momentoMs) {
   const mecanico = (nombreUsuario || '').toString().trim();
   if (!mecanico) return { success: false, error: 'Falta quién inicia la reparación.' };
@@ -17768,6 +17872,11 @@ module.exports = {
   getReportes,
   getReportesTaller,
   actualizarOrden,
+  getChecklistAutomotriz,
+  guardarChecklistAutomotriz,
+  getChecklistAutomotrizPanel,
+  getChecklistsAutomotrizPorRevisar,
+  revisarChecklistAutomotriz,
   iniciarReparacion,
   pausarReparacion,
   finalizarReparacion,

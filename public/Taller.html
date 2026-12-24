@@ -165,6 +165,36 @@
   .rep-aviso.regresada{ background: rgba(194,75,63,0.12); border:1px solid var(--danger); color: var(--danger); }
   .rep-aviso.terminada{ background: rgba(76,141,174,0.12); border:1px solid var(--steel); color: var(--steel); }
 
+  /* e359: check list automotriz */
+  .ckl-resumen{ font-size:13px; line-height:1.45; }
+  .ckl-ok{ color: var(--ok); } .ckl-dim{ color: var(--text-dim); font-size:12px; }
+  .ckl-overlay{ display:none; position:fixed; inset:0; background: rgba(0,0,0,0.6); z-index:1000; overflow-y:auto; }
+  .ckl-overlay.open{ display:block; }
+  .ckl-hoja{ background: var(--bg); max-width:640px; margin:0 auto; min-height:100%; padding:14px 14px 40px; }
+  .ckl-cab{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; position:sticky; top:0; background: var(--bg); padding:4px 0 8px; z-index:2; }
+  .ckl-h1{ font-family:'Oswald', sans-serif; font-size:20px; font-weight:600; }
+  .ckl-cerrar{ background:transparent; border:1px solid var(--line); color: var(--text); font-size:22px; width:40px; height:40px; border-radius:6px; cursor:pointer; }
+  .ckl-ley{ font-size:12px; color: var(--text-dim); display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .ckl-chip{ display:inline-flex; width:20px; height:20px; border-radius:4px; align-items:center; justify-content:center; font-weight:700; font-size:12px; color:#111; }
+  .ckl-chip.v{ background:#3fae4f; } .ckl-chip.a{ background:#e9c43a; } .ckl-chip.r{ background:#d9433a; color:#fff; }
+  .ckl-grid{ display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:8px; margin-bottom:8px; }
+  .ckl-grid label{ font-size:11px; color: var(--text-dim); text-transform:uppercase; letter-spacing:.04em; display:flex; flex-direction:column; gap:4px; }
+  .ckl-in{ width:100%; background: var(--panel-2); border:1px solid var(--line); color: var(--text); border-radius:4px; padding:10px; font-family:inherit; font-size:14px; }
+  .ckl-sino{ display:flex; align-items:center; gap:8px; margin:6px 0; font-size:14px; } .ckl-sino span{ flex:1; }
+  .ckl-sn{ min-width:56px; padding:9px 10px; border-radius:4px; border:1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight:600; cursor:pointer; }
+  .ckl-sn.sel{ background: var(--steel); border-color: var(--steel); color:#0f1a20; }
+  .ckl-sec{ border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-top:12px; background: var(--panel); }
+  .ckl-sec-cab{ display:flex; justify-content:space-between; align-items:center; font-family:'Oswald', sans-serif; font-size:15px; font-weight:600; margin-bottom:6px; }
+  .ckl-todo-bien{ font-family:inherit; font-size:12px; padding:6px 10px; border-radius:4px; border:1px solid #3fae4f; color:#3fae4f; background:transparent; cursor:pointer; }
+  .ckl-item{ padding:6px 0; border-top:1px dashed var(--line); } .ckl-item:first-of-type{ border-top:none; }
+  .ckl-fila{ display:flex; align-items:center; gap:8px; } .ckl-txt{ flex:1; font-size:14px; }
+  .ckl-btns{ display:flex; gap:6px; }
+  .ckl-b{ width:44px; height:40px; border-radius:6px; border:2px solid var(--line); background: var(--panel-2); color: var(--text-dim); font-weight:700; font-size:16px; cursor:pointer; }
+  .ckl-b.v.sel{ background:#3fae4f; border-color:#3fae4f; color:#0d1a0f; } .ckl-b.a.sel{ background:#e9c43a; border-color:#e9c43a; color:#1d1700; } .ckl-b.r.sel{ background:#d9433a; border-color:#d9433a; color:#fff; }
+  .ckl-nota{ width:100%; margin-top:6px; background: var(--panel-2); border:1px solid var(--line); color: var(--text); border-radius:4px; padding:8px; font-family:inherit; font-size:13px; }
+  .ckl-servicio-det{ margin-top:6px; line-height:1.45; }
+  .ckl-msg{ margin:12px 0 8px; font-size:13px; } .ckl-msg.err{ color: var(--danger); }
+
   .order-body{
     display:none; padding: 14px; border-top: 1px dashed var(--line);
   }
@@ -1165,6 +1195,9 @@ function buildOrderCard(r){
     body.appendChild(lecturaField);
   }
 
+  // e359: check list automotriz (solo órdenes automotrices).
+  if(r.EsAutomotriz) body.appendChild(buildChecklistAutoNode(r));
+
   // Refacciones necesarias: que piezas hacen falta para esta orden (texto,
   // dictado o foto, interpretados por IA contra el catalogo de Refacciones).
   body.appendChild(buildRefaccionesNecesariasNode(r));
@@ -1804,6 +1837,155 @@ function toggleOrder(orden){
 // se guarda en el celular con la hora en que se tocó y se envía después.
 // ---------------------------------------------------------------
 function tlNombre_(){ return localStorage.getItem('taller_nombre') || ''; }
+// ---------------------------------------------------------------
+// e359 (dic-2026, Carlos): check list automotriz (formato FR-MTT-01-AU-TALL). Solo en órdenes
+// automotrices. Cada punto en semáforo; lo amarillo/rojo (con "qué se ocupa") le llega a la
+// analista en el Panel para pedirlo.
+// ---------------------------------------------------------------
+var CKL_ESTADO = {};   // orden -> { datos del servidor, form: {...} }
+function buildChecklistAutoNode(r){
+  var box = document.createElement('div');
+  box.className = 'rep-box ckl-box';
+  box.id = 'ckl-' + r.Orden;
+  box.innerHTML = '<div class="rep-titulo">Check list automotriz</div><div class="ckl-resumen">Cargando...</div>'
+    + '<div class="rep-botones"><button type="button" class="rep-btn ckl-abrir">Llenar check list</button></div>';
+  box.querySelector('.ckl-abrir').addEventListener('click', function(){ cklAbrir_(r.Orden); });
+  cklCargar_(r.Orden, function(){ cklPintarResumen_(r.Orden); });
+  return box;
+}
+function cklCargar_(orden, listo){
+  google.script.run.withSuccessHandler(function(res){
+    if(!res || !res.success){ var b = document.querySelector('#ckl-' + orden + ' .ckl-resumen'); if(b) b.textContent = (res && res.error) || 'No se pudo cargar.'; return; }
+    CKL_ESTADO[orden] = { datos: res };
+    if(listo) listo();
+  }).withFailureHandler(function(){
+    var b = document.querySelector('#ckl-' + orden + ' .ckl-resumen'); if(b) b.textContent = 'Sin señal: el check list se llena cuando haya internet.';
+  }).getChecklistAutomotriz(ACCESS_CODE, tlNombre_(), orden);
+}
+function cklPintarResumen_(orden){
+  var st = CKL_ESTADO[orden]; var box = document.getElementById('ckl-' + orden);
+  if(!st || !box) return;
+  var c = st.datos.checklist, res = box.querySelector('.ckl-resumen'), btn = box.querySelector('.ckl-abrir');
+  if(!c){ res.innerHTML = 'Todavía no se llena. Revisa la unidad y marca cada punto en verde, amarillo o rojo.'; btn.textContent = 'Llenar check list'; return; }
+  var pp = st.datos.porPedir || [];
+  var rojos = pp.filter(function(p){ return p.estado === 'r'; }).length;
+  res.innerHTML = 'Llenado por ' + escapeHtml(c.mecanico) + (c.actualizadoEn ? ' el ' + new Date(c.actualizadoEn).toLocaleDateString('es-MX') : '') + '. '
+    + (pp.length ? '<b>' + pp.length + ' punto(s) por pedir</b>' + (rojos ? ' (' + rojos + ' urgente' + (rojos === 1 ? '' : 's') + ')' : '') + '.' : 'Todo en verde.')
+    + (c.revisadoEn ? ' <span class="ckl-ok">Revisado por ' + escapeHtml(c.revisadoPor) + '.</span>' : ' <span class="ckl-dim">Falta que lo revise la analista.</span>');
+  btn.textContent = st.datos.cerrada ? 'Ver check list' : 'Ver o corregir';
+}
+function cklAbrir_(orden){
+  var st = CKL_ESTADO[orden];
+  if(!st){ cklCargar_(orden, function(){ cklAbrir_(orden); }); return; }
+  var d = st.datos, c = d.checklist || {};
+  var f = st.form = {
+    km: c.km == null ? '' : c.km, operador: c.operador || d.operadorAsignado || '', lugar: c.lugar || d.huerta || '',
+    tarjeta: c.tarjeta == null ? null : c.tarjeta, poliza: c.poliza == null ? null : c.poliza, servicio: c.servicio || '',
+    items: JSON.parse(JSON.stringify(c.items || {})), observaciones: c.observaciones || ''
+  };
+  var ov = document.getElementById('ckl-overlay');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'ckl-overlay'; ov.className = 'ckl-overlay'; document.body.appendChild(ov); }
+  var soloVer = !!d.cerrada;
+  var siNo = function(campo, txt){
+    return '<div class="ckl-sino"><span>' + txt + '</span>'
+      + '<button type="button" class="ckl-sn' + (f[campo] === true ? ' sel' : '') + '" data-campo="' + campo + '" data-v="1">Sí</button>'
+      + '<button type="button" class="ckl-sn' + (f[campo] === false ? ' sel' : '') + '" data-campo="' + campo + '" data-v="0">No</button></div>';
+  };
+  var h = '<div class="ckl-hoja"><div class="ckl-cab"><div><div class="ckl-h1">Check list automotriz</div>'
+    + '<div class="ckl-dim">' + escapeHtml(orden) + ' · ' + escapeHtml(d.unidad) + '</div></div><button type="button" class="ckl-cerrar" aria-label="Cerrar">&times;</button></div>'
+    + '<div class="ckl-dim" style="margin-bottom:10px;">' + [d.marca, d.modelo, d.color, d.placa ? 'Placa ' + d.placa : ''].filter(Boolean).map(escapeHtml).join(' · ') + '</div>'
+    + '<div class="ckl-ley"><span class="ckl-chip v">✓</span> Bien <span class="ckl-chip a">!</span> Puede requerir atención <span class="ckl-chip r">✕</span> Atención inmediata</div>'
+    + '<div class="ckl-grid">'
+    + '<label>Kilometraje<input type="number" inputmode="numeric" class="ckl-in" data-campo="km" value="' + escapeHtml(f.km) + '" placeholder="Ej. 45230"></label>'
+    + '<label>Operador de la unidad<input type="text" class="ckl-in" data-campo="operador" value="' + escapeHtml(f.operador) + '"></label>'
+    + '<label>Lugar de revisión<input type="text" class="ckl-in" data-campo="lugar" value="' + escapeHtml(f.lugar) + '"></label></div>'
+    + siNo('tarjeta', 'Tarjeta de circulación') + siNo('poliza', 'Póliza de seguros');
+  (d.definicion || []).forEach(function(s){
+    h += '<div class="ckl-sec"><div class="ckl-sec-cab"><span>' + escapeHtml(s.titulo) + '</span>'
+      + (soloVer ? '' : '<button type="button" class="ckl-todo-bien" data-sec="' + escapeHtml(s.id) + '">Todo bien</button>') + '</div>'
+      + (s.ayuda ? '<div class="ckl-dim" style="margin:-2px 0 6px;">' + escapeHtml(s.ayuda) + '</div>' : '');
+    s.items.forEach(function(it){
+      var clave = it[0], val = f.items[clave] || {};
+      h += '<div class="ckl-item" data-clave="' + clave + '"><div class="ckl-fila"><span class="ckl-txt">' + escapeHtml(it[1]) + '</span><span class="ckl-btns">'
+        + ['v', 'a', 'r'].map(function(e){ return '<button type="button" class="ckl-b ' + e + (val.e === e ? ' sel' : '') + '" data-e="' + e + '">' + { v: '✓', a: '!', r: '✕' }[e] + '</button>'; }).join('')
+        + '</span></div><input type="text" class="ckl-nota" placeholder="¿Qué se ocupa? (opcional)" value="' + escapeHtml(val.nota || '') + '" style="display:' + (val.e === 'a' || val.e === 'r' ? '' : 'none') + ';"></div>';
+    });
+    h += '</div>';
+  });
+  h += '<div class="ckl-sec"><div class="ckl-sec-cab"><span>Servicio que toca</span></div><select class="ckl-in" data-campo="servicio"><option value="">Ninguno / no aplica</option>'
+    + (d.servicios || []).map(function(s){ return '<option value="' + s.id + '"' + (f.servicio === s.id ? ' selected' : '') + '>' + escapeHtml(s.nombre) + '</option>'; }).join('')
+    + '</select><div class="ckl-servicio-det ckl-dim"></div></div>'
+    + '<div class="ckl-sec"><div class="ckl-sec-cab"><span>Observaciones</span></div><textarea class="ckl-in" data-campo="observaciones" rows="3">' + escapeHtml(f.observaciones) + '</textarea></div>'
+    + '<div class="ckl-msg"></div>'
+    + (soloVer ? '<div class="ckl-dim">La orden ya está cerrada: solo se puede ver.</div>' : '<button type="button" class="rep-btn iniciar ckl-guardar" style="width:100%;">Guardar check list</button>')
+    + '</div>';
+  ov.innerHTML = h;
+  ov.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  var pintarServicio = function(){
+    var s = (d.servicios || []).find(function(x){ return x.id === f.servicio; });
+    ov.querySelector('.ckl-servicio-det').innerHTML = s ? 'Incluye: ' + s.incluye.map(escapeHtml).join(' · ') : '';
+  };
+  pintarServicio();
+  var cerrar = function(){ ov.classList.remove('open'); document.body.style.overflow = ''; };
+  ov.querySelector('.ckl-cerrar').addEventListener('click', cerrar);
+  if(soloVer){ ov.querySelectorAll('button.ckl-b, button.ckl-sn, .ckl-in, .ckl-nota').forEach(function(el){ el.disabled = true; }); return; }
+  ov.addEventListener('click', function(ev){
+    var b = ev.target.closest('.ckl-b');
+    if(b){
+      var item = b.closest('.ckl-item'), clave = item.dataset.clave, e = b.dataset.e;
+      var cur = f.items[clave] || {};
+      if(cur.e === e){ delete f.items[clave]; } else { f.items[clave] = { e: e, nota: e === 'v' ? '' : (cur.nota || '') }; }
+      item.querySelectorAll('.ckl-b').forEach(function(x){ x.classList.toggle('sel', !!f.items[clave] && x.dataset.e === f.items[clave].e); });
+      var nota = item.querySelector('.ckl-nota'); var ver = f.items[clave] && f.items[clave].e !== 'v';
+      nota.style.display = ver ? '' : 'none'; if(ver && !nota.value) nota.focus();
+      return;
+    }
+    var tb = ev.target.closest('.ckl-todo-bien');
+    if(tb){
+      var sec = (d.definicion || []).find(function(s){ return s.id === tb.dataset.sec; });
+      (sec ? sec.items : []).forEach(function(it){
+        if(!f.items[it[0]]) f.items[it[0]] = { e: 'v' };
+        var el = ov.querySelector('.ckl-item[data-clave="' + it[0] + '"]');
+        if(el) el.querySelectorAll('.ckl-b').forEach(function(x){ x.classList.toggle('sel', x.dataset.e === f.items[it[0]].e); });
+      });
+      return;
+    }
+    var sn = ev.target.closest('.ckl-sn');
+    if(sn){
+      var v = sn.dataset.v === '1';
+      f[sn.dataset.campo] = f[sn.dataset.campo] === v ? null : v;
+      sn.parentNode.querySelectorAll('.ckl-sn').forEach(function(x){ x.classList.toggle('sel', f[sn.dataset.campo] === (x.dataset.v === '1')); });
+      return;
+    }
+    if(ev.target.closest('.ckl-guardar')) cklGuardar_(orden);
+  });
+  ov.addEventListener('input', function(ev){
+    var t = ev.target;
+    if(t.classList.contains('ckl-nota')){ var k = t.closest('.ckl-item').dataset.clave; if(f.items[k]) f.items[k].nota = t.value; }
+    else if(t.dataset && t.dataset.campo){ f[t.dataset.campo] = t.value; if(t.dataset.campo === 'servicio') pintarServicio(); }
+  });
+  ov.addEventListener('change', function(ev){ var t = ev.target; if(t.dataset && t.dataset.campo === 'servicio'){ f.servicio = t.value; pintarServicio(); } });
+}
+function cklGuardar_(orden){
+  var st = CKL_ESTADO[orden], f = st.form, ov = document.getElementById('ckl-overlay');
+  var msg = ov.querySelector('.ckl-msg'), btn = ov.querySelector('.ckl-guardar');
+  var total = 0; (st.datos.definicion || []).forEach(function(s){ total += s.items.length; });
+  var marcados = Object.keys(f.items).length;
+  if(!marcados){ msg.className = 'ckl-msg err'; msg.textContent = 'Marca al menos un punto.'; return; }
+  if(marcados < total && !confirm('Faltan ' + (total - marcados) + ' punto(s) sin marcar. ¿Guardar así?')) return;
+  btn.disabled = true; msg.className = 'ckl-msg'; msg.textContent = 'Guardando...';
+  google.script.run.withSuccessHandler(function(res){
+    btn.disabled = false;
+    if(!res || !res.success){ msg.className = 'ckl-msg err'; msg.textContent = (res && res.error) || 'No se pudo guardar.'; return; }
+    cklCargar_(orden, function(){
+      cklPintarResumen_(orden);
+      ov.classList.remove('open'); document.body.style.overflow = '';
+    });
+  }).withFailureHandler(function(e){ btn.disabled = false; msg.className = 'ckl-msg err'; msg.textContent = (e && e.message) || 'No se pudo guardar (¿sin señal?). Intenta de nuevo.'; })
+    .guardarChecklistAutomotriz(ACCESS_CODE, tlNombre_(), orden, f);
+}
+
 function tlMismoNombre_(a, b){ return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
 function tlMiRatoAbierto_(r){
   var yo = tlNombre_();

@@ -4651,3 +4651,27 @@ PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_
 
 -- e358 (dic-2026, Carlos): la referencia en Comercial CARIGE ahora se llama CARIGEN.
 UPDATE maquinaria SET referencia_comercial = 'CARIGEN' WHERE referencia_comercial = 'CARIGE';
+
+-- e359 (dic-2026, Carlos): check list automotriz del taller (FR-MTT-01-AU-TALL), uno por orden automotriz.
+-- items JSON: { clave: { e: 'v'|'a'|'r', nota? } }. Lo amarillo/rojo es "lo que hay que pedir".
+CREATE TABLE IF NOT EXISTS checklists_automotriz (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  orden          VARCHAR(20)  NOT NULL,
+  codigo_unidad  VARCHAR(50)  DEFAULT NULL,
+  mecanico       VARCHAR(150) DEFAULT NULL,
+  km             DECIMAL(12,1) DEFAULT NULL,
+  operador       VARCHAR(150) DEFAULT NULL,
+  lugar          VARCHAR(150) DEFAULT NULL,
+  tarjeta        TINYINT(1)   DEFAULT NULL,
+  poliza         TINYINT(1)   DEFAULT NULL,
+  servicio       VARCHAR(20)  DEFAULT NULL,
+  items          JSON         DEFAULT NULL,
+  observaciones  TEXT         DEFAULT NULL,
+  creado_en      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  actualizado_en DATETIME     DEFAULT NULL,
+  revisado_por   VARCHAR(150) DEFAULT NULL,
+  revisado_en    DATETIME     DEFAULT NULL,
+  pasadas        JSON         DEFAULT NULL,
+  UNIQUE KEY uq_checklist_orden (orden),
+  INDEX idx_checklist_revisado (revisado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

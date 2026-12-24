@@ -872,6 +872,7 @@
   .ckl-p-datos{ font-size:12.5px; margin-top:6px; line-height:1.5; }
   .ckl-p-secs{ display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:8px 14px; margin-top:8px; }
   .ckl-p-sec-t{ font-weight:600; font-size:12.5px; margin-bottom:2px; }
+  .ckl-p-foto{ width:56px; height:42px; object-fit:cover; border-radius:4px; border:1px solid var(--line); vertical-align:middle; }
   .ckl-p-fila{ font-size:12.5px; display:flex; align-items:center; gap:6px; padding:1px 0; flex-wrap:wrap; }
   .ord-term-status{ font-size:11.5px; }
   .ord-pend-atencion{
@@ -7615,7 +7616,8 @@ function renderChecklistsPorRevisar_(){
       + (c.servicio ? '<div class="ord-term-dim">Servicio que toca: ' + escapeHtml(c.servicio) + '</div>' : '')
       + (pp.length ? '<div class="ckl-p-lista">' + pp.map(function(p){
           return '<label class="ckl-p-item"><input type="checkbox" class="ckl-p-chk" value="' + escapeHtml(p.clave) + '" checked' + (puede ? '' : ' disabled') + '> ' + cklChip_(p.estado)
-            + ' <b>' + escapeHtml(p.texto) + '</b> <span class="ord-term-dim">(' + escapeHtml(p.seccion) + ')</span>' + (p.nota ? ' — ' + escapeHtml(p.nota) : '') + '</label>';
+            + ' <b>' + escapeHtml(p.texto) + '</b> <span class="ord-term-dim">(' + escapeHtml(p.seccion) + ')</span>' + (p.nota ? ' — ' + escapeHtml(p.nota) : '')
+            + (p.foto ? ' <a href="' + escapeHtml(p.foto) + '" target="_blank" rel="noopener">ver foto</a>' : '') + '</label>';
         }).join('') + '</div>' : '<div class="ord-term-dim">Todo en verde: no hay nada por pedir.</div>')
       + (c.observaciones ? '<div class="ord-term-trabajo"><b>Observaciones:</b> ' + escapeHtml(c.observaciones) + '</div>' : '')
       + '</div><div class="ord-term-acciones">'
@@ -7658,12 +7660,14 @@ function cklPintarModal_(orden){
     var h = '<div class="ckl-p-tit">Check list automotriz</div>'
       + '<div class="ord-term-dim" style="font-size:12.5px;">Llenó ' + escapeHtml(c.mecanico) + (c.actualizadoEn ? ' el ' + new Date(c.actualizadoEn).toLocaleString('es-MX') : '')
       + (c.revisadoEn ? ' · Recibe y autoriza: ' + escapeHtml(c.revisadoPor) + ' (' + new Date(c.revisadoEn).toLocaleDateString('es-MX') + ')' : ' · <b style="color:var(--amber);">Por revisar</b>') + '</div>'
+      + '<div class="ckl-p-datos ord-term-dim">' + cklChip_('v') + ' Bien ' + cklChip_('a') + ' Regular ' + cklChip_('r') + ' Dañado</div>'
       + '<div class="ckl-p-datos">KM: ' + (c.km != null ? Number(c.km).toLocaleString('es-MX') : '—') + ' · Operador: ' + escapeHtml(c.operador || '—') + ' · Lugar: ' + escapeHtml(c.lugar || '—')
       + ' · Tarjeta de circulación: ' + siNo(c.tarjeta) + ' · Póliza: ' + siNo(c.poliza) + '</div>'
       + '<div class="ckl-p-secs">' + (d.definicion || []).map(function(s){
           return '<div class="ckl-p-sec"><div class="ckl-p-sec-t">' + escapeHtml(s.titulo) + '</div>' + s.items.map(function(it){
             var v = c.items[it[0]];
             return '<div class="ckl-p-fila">' + (v ? cklChip_(v.e) : '<span class="ckl-p-chip">·</span>') + ' ' + escapeHtml(it[1]) + (v && v.nota ? ' <span class="ord-term-dim">— ' + escapeHtml(v.nota) + '</span>' : '')
+              + (v && v.foto ? ' <a href="' + escapeHtml(v.foto) + '" target="_blank" rel="noopener"><img class="ckl-p-foto" src="' + escapeHtml(v.foto) + '" alt="Foto"></a>' : '')
               + ((c.pasadas || []).indexOf(it[0]) !== -1 ? ' <span class="ord-term-dim">(pasado a refacciones)</span>' : '') + '</div>';
           }).join('') + '</div>';
         }).join('') + '</div>'

@@ -1156,6 +1156,10 @@ async function guardarChecklistAutomotriz(code, nombreUsuario, orden, data) {
   if (o.fecha_salida) return { success: false, error: 'Esta orden ya está cerrada.' };
   const d = cklAuto_.limpiarChecklist(data);
   if (!Object.keys(d.items).length) return { success: false, error: 'Marca al menos un punto del check list.' };
+  // e362: fotos nuevas de lo marcado "Dañado".
+  for (const k of Object.keys(d.fotosNuevas)) {
+    if (d.items[k]) d.items[k].foto = await guardarArchivo_(d.fotosNuevas[k]);
+  }
   // Si se vuelve a guardar, la analista lo vuelve a ver como "por revisar".
   await pool.query(
     `INSERT INTO checklists_automotriz (orden, codigo_unidad, mecanico, km, operador, lugar, tarjeta, poliza, servicio, items, observaciones, actualizado_en)

@@ -10,7 +10,7 @@ const SECCIONES = [
     ['luces_interior', 'Luces de interior'], ['luces_freno', 'Luces de freno'], ['luces_intermitentes', 'Luces intermitentes'],
     ['luces_direccionales', 'Luces direccionales'], ['carroceria', 'Carrocería (golpes, rayones)'],
   ] },
-  { id: 'frenos', titulo: 'Frenos (balatas)', ayuda: 'Verde: más de 5 mm · Amarillo: 3 a 5 mm · Rojo: 1 a 3 mm', items: [
+  { id: 'frenos', titulo: 'Frenos (balatas)', ayuda: 'Bien: más de 5 mm · Regular: 3 a 5 mm · Dañado: 1 a 3 mm', items: [
     ['freno_di', 'Delantera izquierda'], ['freno_dd', 'Delantera derecha'], ['freno_ti', 'Trasera izquierda'], ['freno_td', 'Trasera derecha'],
   ] },
   { id: 'llantas', titulo: 'Llantas', items: [
@@ -55,7 +55,8 @@ const SERVICIOS = [
     'Revisión de luces', 'Sincronización de motor o carburador', 'Revisión de componentes de suspensión', 'Rotación y calibración de llantas', 'Lavado y aspirado de chasis'] },
 ];
 
-const ESTADOS = { v: 'Bien', a: 'Puede requerir atención', r: 'Requiere atención inmediata' };
+// e362 (Carlos): Bien / Regular / Dañado (las claves v/a/r se conservan).
+const ESTADOS = { v: 'Bien', a: 'Regular', r: 'Dañado' };
 
 function etiquetas_() {
   const m = {};
@@ -71,6 +72,7 @@ const siNo_ = (v) => (v === true || v === 1 || v === '1' || v === 'si' ? 1 : (v 
 function limpiarChecklist(data) {
   const d = data || {};
   const items = {};
+  const fotosNuevas = {};
   Object.keys(d.items || {}).forEach((k) => {
     if (!ETIQUETAS[k]) return;
     const it = d.items[k] || {};
@@ -78,6 +80,11 @@ function limpiarChecklist(data) {
     if (!ESTADOS[e]) return;
     const nota = e === 'v' ? '' : txt_(it.nota, 200);
     items[k] = nota ? { e, nota } : { e };
+    // e362: en "Dañado" se puede adjuntar foto (la ya guardada viene como URL; una nueva, como data:image).
+    if (e === 'r') {
+      if (typeof it.foto === 'string' && /^(\/uploads\/|https?:\/\/)/.test(it.foto) && it.foto.length <= 500) items[k].foto = it.foto;
+      if (typeof it.fotoData === 'string' && /^data:image\//.test(it.fotoData)) fotosNuevas[k] = it.fotoData;
+    }
   });
   const km = d.km === '' || d.km == null ? null : Number(String(d.km).replace(/[, ]/g, ''));
   return {
@@ -89,6 +96,7 @@ function limpiarChecklist(data) {
     servicio: SERVICIOS.some((s) => s.id === d.servicio) ? d.servicio : null,
     items,
     observaciones: txt_(d.observaciones, 2000) || null,
+    fotosNuevas,
   };
 }
 
@@ -97,7 +105,7 @@ function porPedir(items) {
   const out = [];
   SECCIONES.forEach((s) => s.items.forEach(([id, texto]) => {
     const it = (items || {})[id];
-    if (it && (it.e === 'a' || it.e === 'r')) out.push({ clave: id, seccion: s.titulo, texto, estado: it.e, nota: it.nota || '' });
+    if (it && (it.e === 'a' || it.e === 'r')) out.push({ clave: id, seccion: s.titulo, texto, estado: it.e, nota: it.nota || '', foto: it.foto || '' });
   }));
   return out;
 }

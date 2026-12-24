@@ -189,8 +189,14 @@
   .ckl-item{ padding:6px 0; border-top:1px dashed var(--line); } .ckl-item:first-of-type{ border-top:none; }
   .ckl-fila{ display:flex; align-items:center; gap:8px; } .ckl-txt{ flex:1; font-size:14px; }
   .ckl-btns{ display:flex; gap:6px; }
-  .ckl-b{ width:44px; height:40px; border-radius:6px; border:2px solid var(--line); background: var(--panel-2); color: var(--text-dim); font-weight:700; font-size:16px; cursor:pointer; }
+  .ckl-b{ width:52px; height:40px; border-radius:6px; border:2px solid var(--line); background: var(--panel-2); color: var(--text-dim); font-weight:700; font-size:16px; cursor:pointer; }
   .ckl-b.v.sel{ background:#3fae4f; border-color:#3fae4f; color:#0d1a0f; } .ckl-b.a.sel{ background:#e9c43a; border-color:#e9c43a; color:#1d1700; } .ckl-b.r.sel{ background:#d9433a; border-color:#d9433a; color:#fff; }
+  .ckl-enc .ckl-btns span{ width:52px; text-align:center; font-size:10.5px; color: var(--text-dim); text-transform:uppercase; letter-spacing:.02em; }
+  .ckl-enc{ padding-bottom:2px; }
+  .ckl-foto{ margin-top:6px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .ckl-foto-btn, .ckl-foto-quitar{ font-family:inherit; font-size:12.5px; padding:8px 12px; border-radius:4px; border:1px solid #d9433a; color:#ff8a80; background:transparent; cursor:pointer; }
+  .ckl-foto-quitar{ border-color: var(--line); color: var(--text-dim); }
+  .ckl-foto-mini{ width:84px; height:64px; object-fit:cover; border-radius:6px; border:1px solid var(--line); }
   .ckl-nota{ width:100%; margin-top:6px; background: var(--panel-2); border:1px solid var(--line); color: var(--text); border-radius:4px; padding:8px; font-family:inherit; font-size:13px; }
   .ckl-servicio-det{ margin-top:6px; line-height:1.45; }
   .ckl-msg{ margin:12px 0 8px; font-size:13px; } .ckl-msg.err{ color: var(--danger); }
@@ -1896,7 +1902,7 @@ function cklAbrir_(orden){
   var h = '<div class="ckl-hoja"><div class="ckl-cab"><div><div class="ckl-h1">Check list automotriz</div>'
     + '<div class="ckl-dim">' + escapeHtml(orden) + ' · ' + escapeHtml(d.unidad) + '</div></div><button type="button" class="ckl-cerrar" aria-label="Cerrar">&times;</button></div>'
     + '<div class="ckl-dim" style="margin-bottom:10px;">' + [d.marca, d.modelo, d.color, d.placa ? 'Placa ' + d.placa : ''].filter(Boolean).map(escapeHtml).join(' · ') + '</div>'
-    + '<div class="ckl-ley"><span class="ckl-chip v">✓</span> Bien <span class="ckl-chip a">!</span> Puede requerir atención <span class="ckl-chip r">✕</span> Atención inmediata</div>'
+    + '<div class="ckl-ley"><span class="ckl-chip v">✓</span> Bien <span class="ckl-chip a">!</span> Regular <span class="ckl-chip r">✕</span> Dañado (permite foto)</div>'
     + '<div class="ckl-grid">'
     + '<label>Kilometraje<input type="number" inputmode="numeric" class="ckl-in" data-campo="km" value="' + escapeHtml(f.km) + '" placeholder="Ej. 45230"></label>'
     + '<label>Operador de la unidad<input type="text" class="ckl-in" data-campo="operador" value="' + escapeHtml(f.operador) + '"></label>'
@@ -1905,12 +1911,15 @@ function cklAbrir_(orden){
   (d.definicion || []).forEach(function(s){
     h += '<div class="ckl-sec"><div class="ckl-sec-cab"><span>' + escapeHtml(s.titulo) + '</span>'
       + (soloVer ? '' : '<button type="button" class="ckl-todo-bien" data-sec="' + escapeHtml(s.id) + '">Todo bien</button>') + '</div>'
-      + (s.ayuda ? '<div class="ckl-dim" style="margin:-2px 0 6px;">' + escapeHtml(s.ayuda) + '</div>' : '');
+      + (s.ayuda ? '<div class="ckl-dim" style="margin:-2px 0 6px;">' + escapeHtml(s.ayuda) + '</div>' : '')
+      // e362: los nombres de las opciones van arriba de los botones.
+      + '<div class="ckl-fila ckl-enc"><span class="ckl-txt"></span><span class="ckl-btns"><span>Bien</span><span>Regular</span><span>Dañado</span></span></div>';
     s.items.forEach(function(it){
       var clave = it[0], val = f.items[clave] || {};
       h += '<div class="ckl-item" data-clave="' + clave + '"><div class="ckl-fila"><span class="ckl-txt">' + escapeHtml(it[1]) + '</span><span class="ckl-btns">'
         + ['v', 'a', 'r'].map(function(e){ return '<button type="button" class="ckl-b ' + e + (val.e === e ? ' sel' : '') + '" data-e="' + e + '">' + { v: '✓', a: '!', r: '✕' }[e] + '</button>'; }).join('')
-        + '</span></div><input type="text" class="ckl-nota" placeholder="¿Qué se ocupa? (opcional)" value="' + escapeHtml(val.nota || '') + '" style="display:' + (val.e === 'a' || val.e === 'r' ? '' : 'none') + ';"></div>';
+        + '</span></div><input type="text" class="ckl-nota" placeholder="¿Qué se ocupa? (opcional)" value="' + escapeHtml(val.nota || '') + '" style="display:' + (val.e === 'a' || val.e === 'r' ? '' : 'none') + ';">'
+        + '<div class="ckl-foto" style="display:' + (val.e === 'r' ? '' : 'none') + ';">' + cklFotoHtml_(val) + '</div></div>';
     });
     h += '</div>';
   });
@@ -1931,16 +1940,31 @@ function cklAbrir_(orden){
   pintarServicio();
   var cerrar = function(){ ov.classList.remove('open'); document.body.style.overflow = ''; };
   ov.querySelector('.ckl-cerrar').addEventListener('click', cerrar);
-  if(soloVer){ ov.querySelectorAll('button.ckl-b, button.ckl-sn, .ckl-in, .ckl-nota').forEach(function(el){ el.disabled = true; }); return; }
+  if(soloVer){ ov.querySelectorAll('button.ckl-b, button.ckl-sn, .ckl-in, .ckl-nota, .ckl-foto-btn, .ckl-foto-quitar').forEach(function(el){ el.disabled = true; }); return; }
   ov.addEventListener('click', function(ev){
     var b = ev.target.closest('.ckl-b');
     if(b){
       var item = b.closest('.ckl-item'), clave = item.dataset.clave, e = b.dataset.e;
       var cur = f.items[clave] || {};
-      if(cur.e === e){ delete f.items[clave]; } else { f.items[clave] = { e: e, nota: e === 'v' ? '' : (cur.nota || '') }; }
+      if(cur.e === e){ delete f.items[clave]; } else {
+        f.items[clave] = { e: e, nota: e === 'v' ? '' : (cur.nota || '') };
+        if(e === 'r'){ if(cur.foto) f.items[clave].foto = cur.foto; if(cur.fotoData) f.items[clave].fotoData = cur.fotoData; }
+      }
+      var fotoBox = item.querySelector('.ckl-foto');
+      fotoBox.style.display = f.items[clave] && f.items[clave].e === 'r' ? '' : 'none';
+      fotoBox.innerHTML = cklFotoHtml_(f.items[clave] || {});
       item.querySelectorAll('.ckl-b').forEach(function(x){ x.classList.toggle('sel', !!f.items[clave] && x.dataset.e === f.items[clave].e); });
       var nota = item.querySelector('.ckl-nota'); var ver = f.items[clave] && f.items[clave].e !== 'v';
       nota.style.display = ver ? '' : 'none'; if(ver && !nota.value) nota.focus();
+      return;
+    }
+    var fb = ev.target.closest('.ckl-foto-btn');
+    if(fb){ fb.parentNode.querySelector('.ckl-foto-in').click(); return; }
+    var fq = ev.target.closest('.ckl-foto-quitar');
+    if(fq){
+      var itq = fq.closest('.ckl-item'), kq = itq.dataset.clave;
+      if(f.items[kq]){ delete f.items[kq].foto; delete f.items[kq].fotoData; }
+      itq.querySelector('.ckl-foto').innerHTML = cklFotoHtml_(f.items[kq] || {});
       return;
     }
     var tb = ev.target.closest('.ckl-todo-bien');
@@ -1967,7 +1991,24 @@ function cklAbrir_(orden){
     if(t.classList.contains('ckl-nota')){ var k = t.closest('.ckl-item').dataset.clave; if(f.items[k]) f.items[k].nota = t.value; }
     else if(t.dataset && t.dataset.campo){ f[t.dataset.campo] = t.value; if(t.dataset.campo === 'servicio') pintarServicio(); }
   });
-  ov.addEventListener('change', function(ev){ var t = ev.target; if(t.dataset && t.dataset.campo === 'servicio'){ f.servicio = t.value; pintarServicio(); } });
+  ov.addEventListener('change', function(ev){
+    var t = ev.target;
+    if(t.dataset && t.dataset.campo === 'servicio'){ f.servicio = t.value; pintarServicio(); return; }
+    if(t.classList.contains('ckl-foto-in') && t.files && t.files[0]){
+      var itf = t.closest('.ckl-item'), kf = itf.dataset.clave, box = itf.querySelector('.ckl-foto');
+      box.insertAdjacentHTML('beforeend', '<span class="ckl-dim"> Preparando foto...</span>');
+      comprimirFotoTaller_(t.files[0]).then(function(dataUrl){
+        if(f.items[kf] && f.items[kf].e === 'r'){ f.items[kf].fotoData = dataUrl; delete f.items[kf].foto; }
+        box.innerHTML = cklFotoHtml_(f.items[kf] || {});
+      }).catch(function(){ box.innerHTML = cklFotoHtml_(f.items[kf] || {}) + '<span class="ckl-msg err">No se pudo leer la foto.</span>'; });
+    }
+  });
+}
+function cklFotoHtml_(val){
+  var src = val.fotoData || (val.foto ? urlMedia_(val.foto) : '');
+  return (src ? '<img class="ckl-foto-mini" src="' + escapeHtml(src) + '" alt="Foto del daño"> <button type="button" class="ckl-foto-quitar">Quitar foto</button>'
+              : '<button type="button" class="ckl-foto-btn">Adjuntar foto del daño</button>')
+    + '<input type="file" class="ckl-foto-in" accept="image/*" style="display:none;">';
 }
 function cklGuardar_(orden){
   var st = CKL_ESTADO[orden], f = st.form, ov = document.getElementById('ckl-overlay');

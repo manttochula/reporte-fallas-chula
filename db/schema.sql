@@ -3517,7 +3517,7 @@ SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE ordenes_compra ADD COLUMN gast
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
 
 -- Datos que el agente pone en el GASTOS EN PESOS de Comercial (nov-2026, Carlos):
--- maquinaria.referencia_comercial: "Referencia" del gasto (lista fija: VRZ, PROV, MTY, LIMONES, CARIGE).
+-- maquinaria.referencia_comercial: "Referencia" del gasto (lista fija: VRZ, PROV, MTY, LIMONES, CARIGEN; e358: antes CARIGE).
 -- proveedores.forma_pago_comercial: "Forma de Pago" del gasto (vacío = BAJIO SPEI).
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'maquinaria' AND column_name = 'referencia_comercial');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE maquinaria ADD COLUMN referencia_comercial VARCHAR(20) DEFAULT NULL', 'SELECT 1');
@@ -4648,3 +4648,6 @@ UPDATE ordenes_compra o SET o.por_autorizar = 1, o.firma_autoriza = NULL
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'presupuestos_recibidos' AND column_name = 'oculto_proveedor');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE presupuestos_recibidos ADD COLUMN oculto_proveedor TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e358 (dic-2026, Carlos): la referencia en Comercial CARIGE ahora se llama CARIGEN.
+UPDATE maquinaria SET referencia_comercial = 'CARIGEN' WHERE referencia_comercial = 'CARIGE';

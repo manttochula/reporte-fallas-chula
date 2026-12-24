@@ -4591,7 +4591,8 @@ async function eliminarMovimiento(code, nombreUsuario, id) {
 // ---------------------------------------------------------------
 
 // Referencias de los gastos en Comercial (lista fija de Carlos, nov-2026).
-const REFERENCIAS_COMERCIAL_ = ['VRZ', 'PROV', 'MTY', 'LIMONES', 'CARIGE'];
+// e358 (Carlos): CARIGE pasa a CARIGEN (el schema cambia los equipos que tenían CARIGE).
+const REFERENCIAS_COMERCIAL_ = ['VRZ', 'PROV', 'MTY', 'LIMONES', 'CARIGEN'];
 const FORMA_PAGO_COMERCIAL_DEFAULT_ = 'BAJIO SPEI';
 const MAQUINARIA_SELECT = `
   SELECT
@@ -4819,7 +4820,8 @@ async function guardarMaquinaria(code, nombreUsuario, codigoUnidad, data) {
     }
     // "Referencia" del gasto en Comercial (nov-2026). Si no viene (Panel viejo), se conserva.
     if (Object.prototype.hasOwnProperty.call(data, 'referenciaComercial')) {
-      const ref = String(data.referenciaComercial || '').trim().toUpperCase();
+      let ref = String(data.referenciaComercial || '').trim().toUpperCase();
+      if (ref === 'CARIGE') ref = 'CARIGEN';   // e358: el nombre anterior
       if (ref && REFERENCIAS_COMERCIAL_.indexOf(ref) === -1) return { success: false, error: 'Referencia en Comercial no válida: ' + ref + '.' };
       await pool.query('UPDATE maquinaria SET referencia_comercial = ? WHERE codigo_unidad = ?', [ref || null, codigo]);
     }

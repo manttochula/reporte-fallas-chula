@@ -6915,6 +6915,7 @@ async function obtenerServiciosMantenimiento_(scope) {
       m.unidad             AS Unidad,
       m.departamento       AS Departamento,
       m.usa_gasolina       AS EsAutomotriz,
+      emp.nombre           AS Empresa,
       s.id                 AS ServicioId,
       s.intervalo_override AS IntervaloOverride,
       s.ultima_lectura     AS UltimaLectura,
@@ -6935,6 +6936,7 @@ async function obtenerServiciosMantenimiento_(scope) {
         FROM mantenimiento_unidad_reglas ur WHERE ur.accion = 'agregar'
     ) par ON par.regla_id = r.id
     INNER JOIN maquinaria m ON m.codigo_unidad = par.codigo_unidad
+    LEFT JOIN empresas emp ON emp.id = m.empresa_id
     INNER JOIN modelos_refacciones mo ON mo.id = m.modelo_id
     LEFT JOIN marcas_refacciones mc ON mc.id = mo.marca_id
     LEFT JOIN tipos_preventivo tp ON tp.id = r.tipo_preventivo_id
@@ -6969,6 +6971,7 @@ async function obtenerServiciosMantenimiento_(scope) {
       Unidad: r.Unidad || codigo,
       Huerta: ubicMap[codigo] || '',
       Departamento: r.Departamento || '',
+      Empresa: r.Empresa || '',  // e369
       ModeloNombre: r.ModeloNombre || '',
       MarcaNombre: r.MarcaNombre || '',
       EsAutomotriz: !!r.EsAutomotriz,
@@ -17878,6 +17881,20 @@ async function guardarParoOrden(code, nombreUsuario, orden, valor) {
   return { success: true, paro: v || '' };
 }
 const AREAS_INICIO_ = { CAMPO: 'Campo', COSECHA: 'Cosecha', PREPARACION: 'Preparación' };
+// e370 (dic-2026, Carlos): en el Panel general, "Automotriz" son los VEHÍCULOS. Antes se usaba
+// usa_gasolina, y ahí caían turbinas, motosierras e implementos que cargan gasolina (IA…).
+// Implementos (IA… o tipo Implemento/Turbina/Motosierra) siempre son agrícolas; camionetas,
+// camiones, torton, autobús, motos, autos → automotriz aunque carguen diesel; lo demás, por usa_gasolina.
+function esAutomotrizInicio_(m) {
+  const tipo = String(m.tipo_unidad || '').toUpperCase();
+  const nombre = String(m.unidad || m.codigo_unidad || '').toUpperCase();
+  if (esImplemento_(nombre) || /IMPLEMENTO|TURBINA|MOTOSIERRA|DESBROZADORA|PODADORA|BOMBA|PLANTA/.test(tipo)) return false;
+  if (/CAMIONETA|CAMI[OÓ]N|PICK ?UP|AUTO(B[UÚ]S)?\b|AUTOM[OÓ]VIL|VEH[IÍ]CULO|SED[AÁ]N|MOTO\b|MOTOCICLETA|CUATRI|TORT[OÓ]N|RAB[OÓ]N|VAN\b|URVAN|TRACTOCAMI|JEEP|SUBURBAN/.test(tipo)) return true;
+  if (/TRACTOR|RETRO/.test(tipo)) return false;
+  if (/\bMOTO\b/.test(nombre)) return true;
+  return !!Number(m.usa_gasolina);
+}
+
 async function getPanelInicio(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, PERMISOS_INICIO_, 'visualizar');
   const [maq] = await pool.query(
@@ -17932,7 +17949,7 @@ async function getPanelInicio(code, nombreUsuario) {
     const ords = todas.filter((o) => !tipoPrev[o.orden]);
     const prevs = todas.filter((o) => tipoPrev[o.orden]);
     const g = gpsMap[m.codigo_unidad] || '';
-    const area = Number(m.usa_gasolina) ? 'AUTOMOTRIZ' : (AREAS_INICIO_[String(m.departamento || '').toUpperCase()] ? String(m.departamento).toUpperCase() : 'OTROS');
+    const area = esAutomotrizInicio_(m) ? 'AUTOMOTRIZ' : (AREAS_INICIO_[String(m.departamento || '').toUpperCase()] ? String(m.departamento).toUpperCase() : 'OTROS');
     return {
       codigoUnidad: m.codigo_unidad, unidad: m.unidad || m.codigo_unidad, tipo: m.tipo_unidad || 'Sin tipo', empresa: m.empresa || '',
       area, huerta: ubic[m.codigo_unidad] || huertaRep[m.codigo_unidad] || 'Sin ubicación',

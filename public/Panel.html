@@ -3915,6 +3915,7 @@
           <thead>
             <tr>
               <th>Unidad</th>
+              <th>Empresa</th>
               <th>Modelo</th>
               <th>Tipo de preventivo</th>
               <th>Último registro</th>
@@ -3986,6 +3987,7 @@
           <thead>
             <tr>
               <th>Unidad</th>
+              <th>Empresa</th>
               <th>Modelo</th>
               <th>Tipo de servicio</th>
               <th>Último registro</th>
@@ -22215,14 +22217,14 @@ function cargarTiposPreventivo(seleccionarId, destino){
 function cargarServiciosMantenimiento(){
   cargarUmbralesPreventivo_();
   const tbody = document.getElementById('srv-table-body');
-  tbody.innerHTML = '<tr><td colspan="9"><div class="empty">Cargando...</div></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="10"><div class="empty">Cargando...</div></td></tr>';
   google.script.run
     .withSuccessHandler(function(records){
       ALL_SERVICIOS_MANTENIMIENTO = records || [];
       renderServiciosMantenimiento();
     })
     .withFailureHandler(function(){
-      tbody.innerHTML = '<tr><td colspan="9"><div class="empty">No se pudieron cargar los servicios.</div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10"><div class="empty">No se pudieron cargar los servicios.</div></td></tr>';
     })
     .getServiciosMantenimiento(ACCESS_CODE, PANEL_USUARIO);
 }
@@ -22832,7 +22834,7 @@ function getServiciosFiltrados(){
     if(estatus === 'sin_base' && !r.SinLineaBase) return false;
     if(estatus === 'por_vencer' && getEstadoServicio_(r).label !== 'Por vencer') return false;
     if(q){
-      const haystack = [r.Unidad, r.CodigoUnidad, r.MarcaNombre, r.ModeloNombre, r.TipoPreventivoNombre, r.NombreServicio, r.Huerta].join(' ').toUpperCase();
+      const haystack = [r.Unidad, r.CodigoUnidad, r.Empresa, r.MarcaNombre, r.ModeloNombre, r.TipoPreventivoNombre, r.NombreServicio, r.Huerta].join(' ').toUpperCase();
       if(haystack.indexOf(q) === -1) return false;
     }
     return true;
@@ -22848,7 +22850,7 @@ function renderServiciosMantenimiento(){
     ALL_SERVICIOS_MANTENIMIENTO.filter(function(r){ return r.Vencido; }).length + ' vencidos';
 
   if(records.length === 0){
-    tbody.innerHTML = '<tr><td colspan="9"><div class="empty">No hay servicios que coincidan.</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10"><div class="empty">No hay servicios que coincidan.</div></td></tr>';
     return;
   }
 
@@ -22857,6 +22859,7 @@ function renderServiciosMantenimiento(){
     return `
     <tr>
       <td>${escapeHtml(r.Unidad || r.CodigoUnidad)}<span class="mnt-subtext">${escapeHtml(r.Huerta || 'Sin ubicación')}</span></td>
+      <td>${escapeHtml(r.Empresa || '—')}</td>
       <td>${escapeHtml(r.MarcaNombre)}<span class="mnt-subtext">${escapeHtml(r.ModeloNombre)}</span></td>
       <td>${escapeHtml(r.TipoPreventivoNombre || r.NombreServicio)}${r.Agregado ? '<span class="mnt-subtext">agregado a esta unidad</span>' : ''}${srvEtiquetaAgencia_(r)}</td>
       <td>${escapeHtml(formatUltimoRegistro_(r))}</td>
@@ -22916,6 +22919,7 @@ document.getElementById('srv-export').addEventListener('click', function(){
   const columnas = [
     {header:'Unidad', key:'unidad', width:16},
     {header:'Huerta', key:'huerta', width:16},
+    {header:'Empresa', key:'empresa', width:22},
     {header:'Marca', key:'marca', width:14},
     {header:'Modelo', key:'modelo', width:16},
     {header:'Tipo de preventivo', key:'tipo', width:22, wrap:true},
@@ -22930,6 +22934,7 @@ document.getElementById('srv-export').addEventListener('click', function(){
     return {
       unidad: r.Unidad || r.CodigoUnidad || '',
       huerta: r.Huerta || '',
+      empresa: r.Empresa || '',
       marca: r.MarcaNombre || '',
       modelo: r.ModeloNombre || '',
       tipo: r.TipoPreventivoNombre || r.NombreServicio || '',
@@ -23166,14 +23171,14 @@ function cargarReglasAutomotrices(){
 function cargarServiciosAutomotricesDatos(){
   cargarUmbralesPreventivo_();
   const tbody = document.getElementById('sa-srv-table-body');
-  tbody.innerHTML = '<tr><td colspan="9"><div class="empty">Cargando...</div></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="10"><div class="empty">Cargando...</div></td></tr>';
   google.script.run
     .withSuccessHandler(function(records){
       ALL_SERVICIOS_AUTOMOTRICES = records || [];
       renderServiciosAutomotrices();
     })
     .withFailureHandler(function(){
-      tbody.innerHTML = '<tr><td colspan="9"><div class="empty">No se pudieron cargar los servicios.</div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10"><div class="empty">No se pudieron cargar los servicios.</div></td></tr>';
     })
     .getServiciosAutomotrices(ACCESS_CODE, PANEL_USUARIO);
 }
@@ -23608,7 +23613,7 @@ function getServiciosAutomotricesFiltrados(){
     if(estatus === 'sin_base' && !r.SinLineaBase) return false;
     if(estatus === 'por_vencer' && getEstadoServicio_(r).label !== 'Por vencer') return false;
     if(q){
-      const haystack = [r.Unidad, r.CodigoUnidad, r.MarcaNombre, r.ModeloNombre, r.TipoPreventivoNombre, r.NombreServicio, r.Huerta].join(' ').toUpperCase();
+      const haystack = [r.Unidad, r.CodigoUnidad, r.Empresa, r.MarcaNombre, r.ModeloNombre, r.TipoPreventivoNombre, r.NombreServicio, r.Huerta].join(' ').toUpperCase();
       if(haystack.indexOf(q) === -1) return false;
     }
     return true;
@@ -23624,7 +23629,7 @@ function renderServiciosAutomotrices(){
     ALL_SERVICIOS_AUTOMOTRICES.filter(function(r){ return r.Vencido; }).length + ' vencidos';
 
   if(records.length === 0){
-    tbody.innerHTML = '<tr><td colspan="9"><div class="empty">No hay servicios que coincidan.</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10"><div class="empty">No hay servicios que coincidan.</div></td></tr>';
     return;
   }
 
@@ -23633,6 +23638,7 @@ function renderServiciosAutomotrices(){
     return `
     <tr>
       <td>${escapeHtml(r.Unidad || r.CodigoUnidad)}<span class="mnt-subtext">${escapeHtml(r.Huerta || 'Sin ubicación')}</span></td>
+      <td>${escapeHtml(r.Empresa || '—')}</td>
       <td>${escapeHtml(r.MarcaNombre)}<span class="mnt-subtext">${escapeHtml(r.ModeloNombre)}</span></td>
       <td>${escapeHtml(r.TipoPreventivoNombre || r.NombreServicio)}${r.Agregado ? '<span class="mnt-subtext">agregado a esta unidad</span>' : ''}${srvEtiquetaAgencia_(r)}</td>
       <td>${escapeHtml(formatUltimoRegistro_(r))}</td>
@@ -23693,6 +23699,7 @@ document.getElementById('sa-srv-export').addEventListener('click', function(){
   const columnas = [
     {header:'Unidad', key:'unidad', width:16},
     {header:'Huerta', key:'huerta', width:16},
+    {header:'Empresa', key:'empresa', width:22},
     {header:'Marca', key:'marca', width:14},
     {header:'Modelo', key:'modelo', width:16},
     {header:'Tipo de servicio', key:'tipo', width:22, wrap:true},
@@ -23707,6 +23714,7 @@ document.getElementById('sa-srv-export').addEventListener('click', function(){
     return {
       unidad: r.Unidad || r.CodigoUnidad || '',
       huerta: r.Huerta || '',
+      empresa: r.Empresa || '',
       marca: r.MarcaNombre || '',
       modelo: r.ModeloNombre || '',
       tipo: r.TipoPreventivoNombre || r.NombreServicio || '',

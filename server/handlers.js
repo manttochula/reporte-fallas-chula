@@ -279,6 +279,8 @@ const REPORTE_SELECT = `
     reportes.regresada_en                               AS RegresadaEn,
     reportes.confirmada_por                             AS ConfirmadaPor,
     reportes.confirmada_en                              AS ConfirmadaEn,
+    reportes.huerta_reportada                           AS HuertaReportada,
+    reportes.odometro_orden                             AS OdometroOrden,
     (SELECT COUNT(*) FROM reportes_refacciones_necesarias rrn WHERE rrn.orden = reportes.orden) AS RefaccionesNecesariasCount,
     (SELECT GROUP_CONCAT(CONCAT(rf.id, '|', rf.url) ORDER BY rf.id SEPARATOR ',') FROM reportes_fotos rf WHERE rf.orden = reportes.orden) AS FotosExtraTexto,
     (SELECT COUNT(*) FROM reportes_refacciones_necesarias rrn WHERE rrn.orden = reportes.orden AND rrn.entregado = 1) AS RefaccionesEntregadasCount,
@@ -665,6 +667,60 @@ async function getUnidadesApp() {
 
 // Dic-2026: el equipo está en paro total por la falla ('total') o sigue en uso con ella ('uso').
 function normParo_(v) { return v === 'total' || v === 'uso' ? v : null; }
+
+// e365 (dic-2026, Carlos): la ubicación de una orden nueva la manda
+// Movimientos (último movimiento confirmado del equipo). Si quien reporta
+// puso otra huerta, la orden se queda con la de Movimientos, se guarda la
+// que puso (reportes.huerta_reportada) y se deja nota para que registren
+// el movimiento si de verdad el equipo ya está allá. Sin movimientos
+// confirmados, se usa la huerta que puso quien reporta (como siempre).
+async function ubicacionParaOrden_(codigoUnidad, huertaReportada) {
+  const reportada = (huertaReportada || '').toString().trim();
+  const cod = (codigoUnidad || '').toString().trim();
+  if (!cod) return { huerta: reportada, reportada: null };
+  const [rows] = await pool.query(
+    "SELECT huerta_destino FROM movimientos_maquinaria WHERE codigo_unidad = ? AND estado = 'confirmado' ORDER BY id DESC LIMIT 1", [cod]);
+  const segunMov = rows.length ? (rows[0].huerta_destino || '').toString().trim() : '';
+  if (!segunMov) return { huerta: reportada, reportada: null };
+  if (!reportada || reportada.toLowerCase() === segunMov.toLowerCase()) return { huerta: segunMov, reportada: null };
+  return { huerta: segunMov, reportada };
+}
+async function notaUbicacionReportada_(orden, ubic, quien) {
+  if (!ubic || !ubic.reportada) return;
+  await agregarObservacionOrden_(orden, (quien || 'Quien reportó') + ' indicó la huerta ' + ubic.reportada
+    + ', pero según Movimientos el equipo está en ' + ubic.huerta + '. Si ya está en ' + ubic.reportada + ', falta registrar el movimiento.');
+}
+
+// e365: odómetro/horómetro del equipo a una fecha, tomado de la captura de
+// diesel (o de combustible automotriz): la última carga con lectura hasta
+// esa fecha. null si no hay.
+async function odometroAFecha_(codigoUnidad, fecha) {
+  const cod = (codigoUnidad || '').toString().trim();
+  if (!cod) return null;
+  const f = fecha ? new Date(fecha) : new Date();
+  const [rows] = await pool.query(
+    `(SELECT lectura, fecha, id FROM diesel WHERE codigo_unidad = ? AND eliminado = 0 AND lectura > 0 AND fecha <= ? ORDER BY fecha DESC, id DESC LIMIT 1)
+     UNION ALL
+     (SELECT lectura, fecha, id FROM combustible_automotriz WHERE codigo_unidad = ? AND eliminado = 0 AND lectura > 0 AND fecha <= ? ORDER BY fecha DESC, id DESC LIMIT 1)
+     ORDER BY fecha DESC, id DESC LIMIT 1`, [cod, f, cod, f]);
+  return rows.length ? Number(rows[0].lectura) : null;
+}
+
+// e365: en un preventivo, el odómetro de la orden es la lectura en la que
+// VENCE el servicio (última lectura del servicio + intervalo). Si el
+// servicio es por tiempo o no tiene línea base, se usa el del diesel.
+async function odometroVencePreventivo_(reglaId, codigoUnidad) {
+  const [rows] = await pool.query(
+    `SELECT r.tipo_periodicidad AS tipo, r.intervalo, s.intervalo_override AS ov, s.ultima_lectura AS ult
+       FROM mantenimiento_reglas r
+       LEFT JOIN mantenimiento_servicios s ON s.regla_id = r.id AND s.codigo_unidad = ?
+      WHERE r.id = ?`, [codigoUnidad, reglaId]);
+  const r = rows[0];
+  if (!r || (r.tipo !== 'horas' && r.tipo !== 'kilometros') || r.ult === null || r.ult === undefined) return null;
+  const intervalo = r.ov !== null && r.ov !== undefined ? Number(r.ov) : (Number(r.intervalo) || 0);
+  return Number(r.ult) + intervalo;
+}
+
 async function submitReporte(data) {
   data = data || {};
   try {
@@ -676,12 +732,15 @@ async function submitReporte(data) {
 
     const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
     const clasificacion = await clasificarReporteAutomatico_(data.unidad, data.descripcion);
+    const ubic = await ubicacionParaOrden_(data.unidad, data.huerta);
+    const odometro = await odometroAFecha_(data.unidad, new Date());
     await pool.query(
       `INSERT INTO reportes
-        (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, foto_url, descripcion_audio_url, es_soldadura, es_automotriz, es_llantas, es_terceros, paro_equipo)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
-      [orden, data.unidad || '', data.unidadLabel || '', data.huerta || '', data.descripcion || '', data.nombre || '', fotoUrl || null, descripcionAudioUrl || null, clasificacion.esSoldadura, clasificacion.esAutomotriz, clasificacion.esLlantas, clasificacion.esTerceros, normParo_(data.paro)]
+        (orden, codigo_unidad, unidad, huerta, huerta_reportada, odometro_orden, descripcion, nombre, fecha, foto_url, descripcion_audio_url, es_soldadura, es_automotriz, es_llantas, es_terceros, paro_equipo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
+      [orden, data.unidad || '', data.unidadLabel || '', ubic.huerta || '', ubic.reportada, odometro, data.descripcion || '', data.nombre || '', fotoUrl || null, descripcionAudioUrl || null, clasificacion.esSoldadura, clasificacion.esAutomotriz, clasificacion.esLlantas, clasificacion.esTerceros, normParo_(data.paro)]
     );
+    await notaUbicacionReportada_(orden, ubic, data.nombre);
     // Más fotos de la falla (oct-2026): además de la foto/video principal.
     const fotosExtra = await guardarFotosExtraOrden_(orden, data.fotosExtra, 'reporte', data.nombre);
 
@@ -778,12 +837,15 @@ async function crearOrdenPanel(code, nombreUsuario, data) {
     if (data.foto) fotoUrl = await guardarArchivo_(data.foto);
 
     const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
+    const ubic = await ubicacionParaOrden_(codigoUnidad, huerta);
+    const odometro = await odometroAFecha_(codigoUnidad, fecha);
     await pool.query(
       `INSERT INTO reportes
-        (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, foto_url, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia, paro_equipo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orden, codigoUnidad, unidadLabel, huerta, descripcion, nombre, fecha, fotoUrl || null, esSoldadura, esAutomotriz, esLlantas, esTerceros, esAgencia, normParo_(data.paro)]
+        (orden, codigo_unidad, unidad, huerta, huerta_reportada, odometro_orden, descripcion, nombre, fecha, foto_url, es_soldadura, es_automotriz, es_llantas, es_terceros, es_agencia, paro_equipo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orden, codigoUnidad, unidadLabel, ubic.huerta, ubic.reportada, odometro, descripcion, nombre, fecha, fotoUrl || null, esSoldadura, esAutomotriz, esLlantas, esTerceros, esAgencia, normParo_(data.paro)]
     );
+    await notaUbicacionReportada_(orden, ubic, nombre);
     if (esAgencia) await agregarConceptosAgencia_(orden, nombre);
 
     await registrarAuditoria_('reportes', orden, 'crear', nombreUsuario, unidadLabel + ' — ' + descripcion);
@@ -858,6 +920,9 @@ async function getReportesTaller(code, nombreUsuario) {
   const [rows] = await pool.query(REPORTE_SELECT + where + ' ORDER BY reportes.id DESC', params);
   const filas = normalizaFilas(rows);
   await agregarTiemposAFilas_(filas);
+  // e365: odómetro/horómetro actual del equipo (última lectura vigente: diesel, combustible automotriz o manual).
+  const lecturas = await getLecturasActualesPorEquipo_();
+  filas.forEach((f) => { const l = lecturas[f.CodigoUnidad]; f.OdometroActual = l && l.lecturaActual !== null ? l.lecturaActual : null; });
   // Costo de refacciones (nov-2026): solo a quien tiene el permiso; nunca sale del servidor si no.
   if (veCosto) {
     const costos = await costoRefaccionesPorOrden_();
@@ -3188,8 +3253,8 @@ async function recrearOrdenSinCopia(code, nombreUsuario, orden) {
   const descripcion = aud[0].accion === 'auto-cancelar'
     ? 'SERVICIO PREVENTIVO (orden recreada: se había cancelado sola el ' + fTxt + ')'
     : ((i >= 0 ? det.slice(i + 3).replace(/ · Motivo: .*$/, '') : '') || 'Orden recreada') + ' (recreada)';
-  await pool.query('INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [orden, cod, mq.length ? mq[0].unidad : unidadTxt, (ult[0] && ult[0].huerta) || '', descripcion, (nombreUsuario || '').toString().trim() || 'Desconocido', fecha]);
+  await pool.query('INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, odometro_orden, descripcion, nombre, fecha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [orden, cod, mq.length ? mq[0].unidad : unidadTxt, (ult[0] && ult[0].huerta) || '', await odometroAFecha_(cod, fecha), descripcion, (nombreUsuario || '').toString().trim() || 'Desconocido', fecha]);
   await agregarObservacionOrden_(orden, (nombreUsuario || 'Alguien') + ' recreó esta orden (se había ' + (aud[0].accion === 'auto-cancelar' ? 'cancelado sola' : 'eliminado') + ' sin copia). Revisa huerta y descripción.');
   await registrarAuditoria_('reportes', orden, 'recrear', nombreUsuario, unidadTxt);
   return { success: true, orden, unidadEncontrada: !!cod };
@@ -4718,7 +4783,13 @@ async function eliminarMovimiento(code, nombreUsuario, id) {
     if (!idNum) return { success: false, error: 'Falta el identificador del movimiento.' };
     const [rows] = await pool.query('SELECT id, unidad, huerta_origen, huerta_destino FROM movimientos_maquinaria WHERE id = ?', [idNum]);
     if (rows.length === 0) return { success: false, error: 'No se encontró ese movimiento.' };
+    const [movBorrado] = await pool.query('SELECT codigo_unidad FROM movimientos_maquinaria WHERE id = ?', [idNum]);
     await pool.query('DELETE FROM movimientos_maquinaria WHERE id = ?', [idNum]);
+    // e365: al borrar un movimiento, las órdenes abiertas regresan a la ubicación del movimiento confirmado anterior.
+    if (movBorrado.length) {
+      const [prev] = await pool.query("SELECT huerta_destino FROM movimientos_maquinaria WHERE codigo_unidad = ? AND estado = 'confirmado' ORDER BY id DESC LIMIT 1", [movBorrado[0].codigo_unidad]);
+      if (prev.length) await sincronizarUbicacionOrdenesAbiertas_(movBorrado[0].codigo_unidad, prev[0].huerta_destino, 'que se borró un movimiento', nombreUsuario);
+    }
     await registrarAuditoria_('movimientos_maquinaria', idNum, 'eliminar', nombreUsuario, (rows[0].unidad || '') + ' — ' + rows[0].huerta_origen + ' → ' + rows[0].huerta_destino);
     return { success: true };
   } catch (err) {
@@ -15484,10 +15555,13 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     if (data.comentario) descripcion += '\nComentario: ' + data.comentario;
 
     const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
+    // e365: en preventivos el odómetro de la orden es en el que vence.
+    let odometro = await odometroVencePreventivo_(reglaId, codigoUnidad);
+    if (odometro === null) odometro = await odometroAFecha_(codigoUnidad, new Date());
     await pool.query(
-      `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, es_automotriz, es_agencia)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?)`,
-      [orden, codigoUnidad, unidadLabel, huerta, descripcion, data.nombre, esAutomotriz ? 1 : 0, esAgencia ? 1 : 0]
+      `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, odometro_orden, descripcion, nombre, fecha, es_automotriz, es_agencia)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?)`,
+      [orden, codigoUnidad, unidadLabel, huerta, odometro, descripcion, data.nombre, esAutomotriz ? 1 : 0, esAgencia ? 1 : 0]
     );
 
     const lecturaGeneracion = (data.lecturaActual === '' || data.lecturaActual === undefined || data.lecturaActual === null)
@@ -17650,8 +17724,8 @@ async function crearOrdenLlantas_(u, nombre) {
   }
   const orden = await siguienteFolio_(pool, 'orden', 'OF', 5);
   await pool.query(
-    `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, descripcion, nombre, fecha, es_llantas) VALUES (?, ?, ?, ?, ?, ?, NOW(), 1)`,
-    [orden, u.codigoUnidad, u.unidad, huerta, lineas.join('\n'), nombre]);
+    `INSERT INTO reportes (orden, codigo_unidad, unidad, huerta, odometro_orden, descripcion, nombre, fecha, es_llantas) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), 1)`,
+    [orden, u.codigoUnidad, u.unidad, huerta, await odometroAFecha_(u.codigoUnidad, new Date()), lineas.join('\n'), nombre]);
   await pool.query('INSERT INTO llantas_ordenes (orden, codigo_unidad, cambio, volteo, lectura) VALUES (?, ?, ?, ?, ?)',
     [orden, u.codigoUnidad, cambio.join(', ') || null, volteo.join(', ') || null, u.lecturaActual]);
   // Piezas: la llanta del modelo por cada posición a cambiar (para pedir cotización).

@@ -4675,3 +4675,27 @@ CREATE TABLE IF NOT EXISTS checklists_automotriz (
   UNIQUE KEY uq_checklist_orden (orden),
   INDEX idx_checklist_revisado (revisado_en)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- e365 (dic-2026, Carlos): huerta que puso quien reportó cuando no coincide con Movimientos,
+-- y odómetro/horómetro con el que se generó la orden (en preventivos, en el que vence).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'huerta_reportada');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN huerta_reportada VARCHAR(255) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'reportes' AND column_name = 'odometro_orden');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE reportes ADD COLUMN odometro_orden DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+-- Órdenes que ya existían: preventivos abiertos con la lectura en la que vence; las demás con la del diesel a su fecha.
+UPDATE reportes r
+  JOIN mantenimiento_ordenes mo ON mo.orden = r.orden
+  JOIN mantenimiento_reglas mr ON mr.id = mo.regla_id
+  JOIN mantenimiento_servicios s ON s.regla_id = mo.regla_id AND s.codigo_unidad = r.codigo_unidad
+   SET r.odometro_orden = s.ultima_lectura + COALESCE(s.intervalo_override, mr.intervalo)
+ WHERE r.odometro_orden IS NULL AND r.fecha_salida IS NULL AND mr.tipo_periodicidad IN ('horas', 'kilometros') AND s.ultima_lectura IS NOT NULL;
+UPDATE reportes r SET r.odometro_orden = (
+    SELECT d.lectura FROM diesel d WHERE d.codigo_unidad = r.codigo_unidad AND d.eliminado = 0 AND d.lectura > 0 AND d.fecha <= r.fecha
+     ORDER BY d.fecha DESC, d.id DESC LIMIT 1)
+ WHERE r.odometro_orden IS NULL AND r.es_almacen = 0;
+UPDATE reportes r SET r.odometro_orden = (
+    SELECT c.lectura FROM combustible_automotriz c WHERE c.codigo_unidad = r.codigo_unidad AND c.eliminado = 0 AND c.lectura > 0 AND c.fecha <= r.fecha
+     ORDER BY c.fecha DESC, c.id DESC LIMIT 1)
+ WHERE r.odometro_orden IS NULL AND r.es_almacen = 0;

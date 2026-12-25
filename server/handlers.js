@@ -17939,7 +17939,8 @@ async function getPanelInicio(code, nombreUsuario) {
       estado: ords.length ? 'falla' : prevs.length ? 'preventivo' : 'operando',
       preventivos: prevs.map((o) => ({ orden: o.orden, tipo: tipoPrev[o.orden], descripcion: String(o.descripcion || '').split('\n')[0].slice(0, 140), atendida: !!o.fecha_atencion })),
       // Dic-2026: paro total / en uso con la falla (lo que digan las órdenes abiertas; paro manda).
-      paro: ords.some((o) => o.paro_equipo === 'total') ? 'total' : ords.some((o) => o.paro_equipo === 'uso') ? 'uso' : '',
+      // e368 (Carlos): las que no dicen nada ya no cuentan como paro: "trabajando con orden abierta".
+      paro: ords.some((o) => o.paro_equipo === 'total') ? 'total' : ords.length ? 'uso' : '',
       ordenes: ords.map((o) => ({ orden: o.orden, descripcion: String(o.descripcion || '').split('\n')[0].slice(0, 140), atendida: !!o.fecha_atencion, paro: o.paro_equipo || '', fecha: o.fecha ? ahoraMexico_(new Date(o.fecha)).slice(0, 10) : '' })),
       pm: pm[m.codigo_unidad] || [], llantas: llantas[m.codigo_unidad] || '',
       gps: g ? (g.slice(0, 10) === hoy ? 'hoy' : g.slice(0, 10) === ayer ? 'ayer' : '') : '', gpsUltimo: g,

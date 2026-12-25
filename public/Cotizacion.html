@@ -34,6 +34,9 @@
   }
   h1{ font-family:'Oswald',sans-serif; font-weight:700; font-size:26px; margin:0 0 4px; text-transform:uppercase; }
   .subtitulo{ color: var(--text-dim); font-size:13.5px; }
+  /* e367: modelo y número de serie del equipo, para cotizar la pieza correcta */
+  .equipo-cot{ margin-top:10px; padding:10px 12px; border:1px solid var(--line, #ddd); border-radius:8px; font-size:14px; line-height:1.5; }
+  .equipo-cot b{ font-weight:600; }
   .card{ background: var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px; margin-bottom:20px; }
   .resumen-linea{ font-size:13.5px; margin-bottom:6px; }
   .resumen-linea b{ color: var(--text); }
@@ -113,6 +116,7 @@
     <div class="eyebrow">Solicitud de cotización</div>
     <h1 id="titulo-folio">Cargando...</h1>
     <div class="subtitulo" id="subtitulo"></div>
+    <div class="equipo-cot" id="equipo-cot" style="display:none;"></div>
   </header>
 
   <div id="contenido"><div class="loading">Cargando la solicitud...</div></div>
@@ -190,6 +194,12 @@ function cargarSolicitud(){
 function renderSolicitud(){
   document.getElementById('titulo-folio').textContent = 'Cotización ' + SOLICITUD.Folio;
   document.getElementById('subtitulo').textContent = 'Para: ' + SOLICITUD.ProveedorNombre + (SOLICITUD.ProveedorContacto ? ' (' + SOLICITUD.ProveedorContacto + ')' : '');
+  var eq = SOLICITUD.Equipo, eqEl = document.getElementById('equipo-cot');
+  if(eq && (eq.Modelo || eq.Serie)){
+    eqEl.innerHTML = 'Equipo: ' + (eq.Modelo ? '<b>Modelo ' + escapeHtml(eq.Modelo) + (eq.Anio ? ' (' + escapeHtml(eq.Anio) + ')' : '') + '</b>' : '')
+      + (eq.Modelo && eq.Serie ? ' · ' : '') + (eq.Serie ? '<b>No. de serie ' + escapeHtml(eq.Serie) + '</b>' : '');
+    eqEl.style.display = '';
+  } else { eqEl.style.display = 'none'; }
 
   // Orden de compra / piezas autorizadas (oct-2026): van ARRIBA de todo.
   const ocHtml = htmlOrdenCompra_();

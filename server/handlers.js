@@ -14609,7 +14609,7 @@ async function crearSolicitudCotizacion(code, nombreUsuario, data) {
       );
     }
 
-    return { success: true, id: solicitudId, folio, token };
+    return { success: true, id: solicitudId, folio, token, equipo: textoEquipoCotizacion_((await equiposDeOrdenes_([orden]))[orden]) };
   } catch (err) {
     return { success: false, error: err.toString() };
   }
@@ -14725,6 +14725,7 @@ async function crearSolicitudesCotizacion(code, nombreUsuario, data) {
         id: solicitudId,
         folio,
         token,
+        equipo: paraAlmacen ? '' : textoEquipoCotizacion_((await equiposDeOrdenes_([orden]))[orden]),
         proveedorId,
         proveedorNombre: proveedoresPorId.get(proveedorId) || '',
         cantidadPiezas: itemsGrupo.length,
@@ -15020,6 +15021,32 @@ async function estadoComercialSolicitudes_() {
 // le comparte (/cotizar?token=...). No trae precios de otras respuestas
 // (para no influir a quien está por cotizar) — solo cuántas respuestas ya
 // se recibieron, como referencia.
+// e367 (dic-2026, Carlos): en las cotizaciones que se mandan va el modelo y el
+// número de serie del equipo de la orden (para que el proveedor cotice la pieza
+// correcta). Modelo = marca + modelo del catálogo (o los textos de Maquinaria).
+async function equiposDeOrdenes_(ordenes) {
+  const lista = Array.from(new Set((ordenes || []).filter(Boolean)));
+  const map = {};
+  if (!lista.length) return map;
+  const [rows] = await pool.query(
+    `SELECT r.orden,
+            COALESCE(NULLIF(TRIM(CONCAT_WS(' ', mc.nombre, mo.nombre)), ''), NULLIF(TRIM(CONCAT_WS(' ', m.marca, m.modelo)), '')) AS modelo,
+            NULLIF(TRIM(m.serie), '') AS serie, m.anio
+       FROM reportes r JOIN maquinaria m ON m.codigo_unidad = r.codigo_unidad
+       LEFT JOIN modelos_refacciones mo ON mo.id = m.modelo_id
+       LEFT JOIN marcas_refacciones mc ON mc.id = mo.marca_id
+      WHERE r.orden IN (?) AND r.es_almacen = 0`, [lista]);
+  rows.forEach((x) => {
+    if (!x.modelo && !x.serie) return;
+    map[x.orden] = { modelo: x.modelo || '', serie: x.serie || '', anio: x.anio ? String(x.anio).trim() : '' };
+  });
+  return map;
+}
+function textoEquipoCotizacion_(e) {
+  if (!e) return '';
+  return [e.modelo ? 'Modelo: ' + e.modelo + (e.anio ? ' (' + e.anio + ')' : '') : '', e.serie ? 'No. de serie: ' + e.serie : ''].filter(Boolean).join(' · ');
+}
+
 async function getSolicitudCotizacionPublica(token) {
   const [solicitudes] = await pool.query(`
     SELECT s.id AS Id, s.folio AS Folio, s.estado AS Estado, s.mensaje AS Mensaje, s.orden AS Orden, s.proveedor_id AS ProveedorId,
@@ -15073,7 +15100,9 @@ async function getSolicitudCotizacionPublica(token) {
       Empresa: { RazonSocial: oc.empresa.razonSocial, Rfc: oc.empresa.rfc, Domicilio: oc.empresa.domicilio, UsoCfdi: oc.empresa.usoCfdi },
     });
   }
+  const equipo = s.Orden ? (await equiposDeOrdenes_([s.Orden]))[s.Orden] || null : null;
   return {
+    Equipo: equipo ? { Modelo: equipo.modelo, Serie: equipo.serie, Anio: equipo.anio } : null,
     Autorizadas: autRows.map((x) => ({
       Descripcion: x.descripcion, NoParte: x.no_parte || '', Cantidad: Number(x.cantidad),
       Precio: calcularPreciosCotizados(x.precio_cotizado === null ? null : Number(x.precio_cotizado), x.descuento_pct, null).PrecioConDescuento,
@@ -16925,14 +16954,16 @@ function llantasFecha_(f) { if (!f) return ''; if (f instanceof Date) return f.t
 
 // Estado de una posición a partir de sus eventos (ordenados por fecha, id).
 function estadoPosicionLlanta_(eventos, lecturaActual, topeVoltear, topeCambio) {
-  let montaje = null, baseVolteo = null, volteos = 0;
+  let montaje = null, baseVolteo = null, volteos = 0, talachas = 0, talachasCosto = 0;
   eventos.forEach((e) => {
-    if (e.tipo === 'montaje') { montaje = e; baseVolteo = e; volteos = 0; }
+    if (e.tipo === 'montaje') { montaje = e; baseVolteo = e; volteos = 0; talachas = 0; talachasCosto = 0; }
     else if (e.tipo === 'volteo' && montaje) { baseVolteo = e; volteos++; }
+    else if (e.tipo === 'talacha' && montaje) { talachas++; talachasCosto += Number(e.mano_obra) || 0; }
   });
   const r = { montaje: montaje ? { fecha: llantasFecha_(montaje.fecha), lectura: llantasNum_(montaje.lectura), marca: montaje.marca || '', medidaLlanta: montaje.medida_llanta || '', orden: montaje.orden || '' } : null,
     ultimoVolteo: baseVolteo && baseVolteo !== montaje ? { fecha: llantasFecha_(baseVolteo.fecha), lectura: llantasNum_(baseVolteo.lectura) } : null,
-    volteos, desdeMontaje: null, desdeVolteo: null, faltaVoltear: null, faltaCambio: null, estado: 'sin' };
+    volteos, talachas, talachasCosto: Math.round(talachasCosto * 100) / 100, manoObraMontaje: montaje && montaje.mano_obra !== null && montaje.mano_obra !== undefined ? Number(montaje.mano_obra) : null,
+    desdeMontaje: null, desdeVolteo: null, faltaVoltear: null, faltaCambio: null, estado: 'sin' };
   if (!montaje) return r;
   if (lecturaActual === null || montaje.lectura === null || montaje.lectura === undefined) { r.estado = 'sinlectura'; return r; }
   const redo = (n) => Math.round(n * 10) / 10;
@@ -17061,22 +17092,26 @@ async function calcularLlantas_(desde, hasta) {
     // Costo de cada llanta: el capturado en el montaje (o leído de su factura); si no se capturó y va ligado
     // a una orden con factura, la factura de la orden repartida entre las llantas montadas con esa orden.
     const grupo = grupoLlantas_(m);
-    let gastoMontajes = 0, montajes = 0, volteos = 0, sinCosto = 0;
+    // e366: + mano de obra del montaje (por llanta) y talachas (costo de cada reparación de la llanta).
+    let gastoMontajes = 0, montajes = 0, volteos = 0, sinCosto = 0, gastoManoObra = 0, talachas = 0, gastoTalachas = 0;
     evs.forEach((e) => {
       if (!enRango(e.fecha)) return;
+      if (e.tipo === 'talacha') { talachas++; gastoTalachas += Number(e.mano_obra) || 0; return; }
       if (e.tipo !== 'montaje') { volteos++; return; }
       montajes++;
+      gastoManoObra += Number(e.mano_obra) || 0;
       const c = costoMontaje_(e);
       if (c.costo === null) sinCosto++; else gastoMontajes += c.costo;
       const f = e.folio || ('ID' + e.id);
       let mt = montajesPorFolio.get(f);
       if (!mt) {
         mt = { folio: e.folio || '', fecha: llantasFecha_(e.fecha), codigoUnidad: m.codigo_unidad, unidad: m.unidad, tipoUnidad: m.tipo_unidad || '', empresa: m.empresa || '', grupo,
-          posiciones: [], marca: e.marca || '', medida: e.medida_llanta || '', cantidad: 0, total: 0, sinCosto: 0, orden: e.orden || '', facturaUrl: e.factura_url || '', notas: e.notas || '', origenCosto: c.origen };
+          posiciones: [], marca: e.marca || '', medida: e.medida_llanta || '', cantidad: 0, total: 0, sinCosto: 0, manoObra: 0, orden: e.orden || '', facturaUrl: e.factura_url || '', notas: e.notas || '', origenCosto: c.origen };
         montajesPorFolio.set(f, mt);
       }
       mt.posiciones.push(String(e.posicion).toUpperCase()); mt.cantidad++;
       if (c.costo === null) mt.sinCosto++; else mt.total = r2(mt.total + c.costo);
+      mt.manoObra = r2(mt.manoObra + (Number(e.mano_obra) || 0));
       if (!mt.facturaUrl && e.factura_url) mt.facturaUrl = e.factura_url;
     });
     const ab = abiertaPorUnidad[m.codigo_unidad] || null;
@@ -17089,7 +17124,8 @@ async function calcularLlantas_(desde, hasta) {
       llantas: refsTxt(mc ? refsPorModelo[m.modelo_id] : null),
       ordenAbierta: ab ? { orden: ab.orden, cambio: llantasPosiciones_(ab.cambio), volteo: llantasPosiciones_(ab.volteo) } : null,
       posiciones: estadoPos, estado,
-      grupo, gasto: { ordenes: ords.length, montajes, volteos, sinCosto, total: r2(gastoMontajes) },
+      grupo, gasto: { ordenes: ords.length, montajes, volteos, sinCosto, llantas: r2(gastoMontajes), manoObra: r2(gastoManoObra), talachas, talachasCosto: r2(gastoTalachas),
+        total: r2(gastoMontajes + gastoManoObra + gastoTalachas) },
     });
   });
   const avisos = [];
@@ -17099,7 +17135,8 @@ async function calcularLlantas_(desde, hasta) {
   avisos.sort((a, b) => (LLANTAS_PESO_ESTADO_[b.estado] - LLANTAS_PESO_ESTADO_[a.estado]) || a.codigoUnidad.localeCompare(b.codigoUnidad));
   // Tipos (versión anterior, de respaldo para unidades sin modelo).
   const tipos = tiposCfg.map((t) => ({ tipoUnidad: t.tipo_unidad, posiciones: llantasPosiciones_(t.posiciones), medida: t.medida || 'km', topeVoltear: llantasNum_(t.tope_voltear), topeCambio: llantasNum_(t.tope_cambio) }));
-  const montajesLista = Array.from(montajesPorFolio.values()).map((x) => Object.assign(x, { costoUnitario: x.cantidad - x.sinCosto > 0 ? r2(x.total / (x.cantidad - x.sinCosto)) : null }))
+  const montajesLista = Array.from(montajesPorFolio.values()).map((x) => Object.assign(x, { costoUnitario: x.cantidad - x.sinCosto > 0 ? r2(x.total / (x.cantidad - x.sinCosto)) : null,
+    manoObraUnitaria: x.cantidad ? r2(x.manoObra / x.cantidad) : 0, totalConManoObra: r2(x.total + x.manoObra) }))
     .sort((a, b) => (b.fecha.localeCompare(a.fecha)) || String(b.folio).localeCompare(String(a.folio)));
   return { modelos, tipos, unidades, avisos, montajes: montajesLista };
 }
@@ -17125,7 +17162,7 @@ async function getLlantasUnidad(code, nombreUsuario, codigoUnidad) {
     `SELECT r.orden, r.fecha, r.descripcion, r.fecha_salida FROM reportes r WHERE ${SQL_ORDEN_LLANTAS_} AND r.codigo_unidad = ? ORDER BY r.fecha DESC`, [codigoUnidad]);
   const costos = await costoRefaccionesPorOrden_();
   return { success: true,
-    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '', facturaUrl: e.factura_url || '', folio: e.folio || '' })),
+    eventos: eventos.map((e) => ({ id: e.id, posicion: e.posicion, tipo: e.tipo, fecha: llantasFecha_(e.fecha), lectura: llantasNum_(e.lectura), marca: e.marca || '', medidaLlanta: e.medida_llanta || '', costo: llantasNum_(e.costo), manoObra: llantasNum_(e.mano_obra), orden: e.orden || '', notas: e.notas || '', creadoPor: e.creado_por || '', facturaUrl: e.factura_url || '', folio: e.folio || '' })),
     ordenes: ordenes.map((o) => {
       const fact = (costos[o.orden] && costos[o.orden].total) || 0;
       // Sin factura todavía: el gasto de la orden es lo capturado en sus montajes.
@@ -17348,7 +17385,7 @@ async function getPortalProveedor(token) {
   const p = await proveedorPorPortal_(token);
   if (!p) return { success: false, error: 'Este enlace no es válido. Pide uno nuevo a Chula Brand.' };
   const [sols] = await pool.query(
-    `SELECT s.id, s.folio, s.token, s.estado, s.creado_en, s.mensaje,
+    `SELECT s.id, s.folio, s.token, s.estado, s.creado_en, s.mensaje, s.orden,
             (SELECT COUNT(*) FROM solicitud_cotizacion_items i WHERE i.solicitud_id = s.id) AS piezas,
             (SELECT COUNT(*) FROM solicitud_cotizacion_respuestas r WHERE r.solicitud_id = s.id) AS respuestas
        FROM solicitudes_cotizacion s
@@ -17366,10 +17403,12 @@ async function getPortalProveedor(token) {
        FROM ordenes_compra o JOIN empresas e ON e.id = o.empresa_id
       WHERE o.proveedor_id = ? AND o.estado <> 'cancelada' AND o.generado_en >= DATE_SUB(NOW(), INTERVAL 365 DAY)
       ORDER BY o.id DESC LIMIT 200`, [p.id]);
+  const equiposSol = await equiposDeOrdenes_(sols.map((s) => s.orden));
   return {
     success: true,
     proveedor: p.nombre,
-    solicitudes: sols.map((s) => ({ folio: s.folio, token: s.token, fecha: isoOrNull(s.creado_en), piezas: Number(s.piezas) || 0, respondida: Number(s.respuestas) > 0, mensaje: s.mensaje || '' })),
+    solicitudes: sols.map((s) => ({ folio: s.folio, token: s.token, fecha: isoOrNull(s.creado_en), piezas: Number(s.piezas) || 0, respondida: Number(s.respuestas) > 0, mensaje: s.mensaje || '',
+      equipo: textoEquipoCotizacion_(equiposSol[s.orden]) })),
     presupuestos: pres.map((x) => ({ folio: x.folio || '', referencia: x.referencia || '', fecha: isoOrNull(x.recibido_en),
       estado: x.estado === 'registrado' ? 'Aceptado' + (x.solicitud_folio ? ' (' + x.solicitud_folio + ')' : '') + ' · su OC está en la sección 3' : (x.estado === 'descartado' ? 'No aceptado' + (x.motivo ? ': ' + x.motivo : '') : 'En revisión') })),
     ocs: ocs.map((o) => ({ token: o.token, serie: o.serie, folio: o.folio, fecha: fechaSoloOrNull(o.fecha), estado: o.estado, total: Number(o.total), empresa: o.empresa, facturaEn: isoOrNull(o.factura_en) })),
@@ -17549,12 +17588,14 @@ async function insertarEventoLlanta_(cod, posicion, tipo, fecha, lectura, extra)
   const x = extra || {};
   const txt = (v, n) => { const s = String(v || '').trim(); return s ? s.slice(0, n) : null; };
   await pool.query(
-    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por, factura_url, folio, factura_uuid)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO llantas_eventos (codigo_unidad, posicion, tipo, fecha, lectura, marca, medida_llanta, costo, orden, notas, creado_por, factura_url, folio, factura_uuid, mano_obra)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cod, posicion, tipo, fecha, lectura, tipo === 'montaje' ? txt(x.marca, 100) : null, tipo === 'montaje' ? txt(x.medidaLlanta, 50) : null,
       tipo === 'montaje' ? llantasNum_(x.costo) : null, x.orden || null, txt(x.notas, 255), String(x.creadoPor || '').slice(0, 255),
       tipo === 'montaje' ? txt(x.facturaUrl, 500) : null, tipo === 'montaje' ? (x.folio || null) : null,
-      tipo === 'montaje' && /^[0-9A-F-]{36}$/i.test(String(x.facturaUuid || '')) ? String(x.facturaUuid).toUpperCase() : null]);
+      tipo === 'montaje' && /^[0-9A-F-]{36}$/i.test(String(x.facturaUuid || '')) ? String(x.facturaUuid).toUpperCase() : null,
+      // e366: mano de obra por llanta (montaje) o costo de la talacha.
+      tipo === 'montaje' || tipo === 'talacha' ? llantasNum_(x.manoObra) : null]);
 }
 
 async function registrarLlantasEvento(code, nombreUsuario, data) {
@@ -17563,7 +17604,7 @@ async function registrarLlantasEvento(code, nombreUsuario, data) {
   const cod = String(d.codigoUnidad || '').trim();
   const [m] = await pool.query('SELECT codigo_unidad FROM maquinaria WHERE codigo_unidad = ?', [cod]);
   if (!m.length) throw new Error('No existe la unidad ' + cod + '.');
-  const tipo = d.tipo === 'volteo' ? 'volteo' : 'montaje';
+  const tipo = d.tipo === 'volteo' || d.tipo === 'talacha' ? d.tipo : 'montaje';
   const posiciones = llantasPosiciones_(Array.isArray(d.posiciones) ? d.posiciones.join(',') : d.posiciones);
   if (!posiciones.length) throw new Error('Marca al menos una posición.');
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(d.fecha || '') ? d.fecha : fechaMexico_();
@@ -17575,7 +17616,11 @@ async function registrarLlantasEvento(code, nombreUsuario, data) {
     if (!o.length) throw new Error('No existe la orden ' + orden + '.');
     if (o[0].codigo_unidad !== cod) throw new Error('La orden ' + orden + ' es de otra unidad.');
   }
-  if (tipo === 'volteo') {
+  if (tipo === 'talacha') {
+    const mo = llantasNum_(d.manoObra);
+    if (mo === null || mo < 0) throw new Error('Captura el costo de la talacha.');
+  }
+  if (tipo === 'volteo' || tipo === 'talacha') {
     const [mon] = await pool.query("SELECT DISTINCT UPPER(posicion) AS p FROM llantas_eventos WHERE codigo_unidad = ? AND tipo = 'montaje'", [cod]);
     const conMontaje = mon.map((x) => x.p);
     const sin = posiciones.filter((p) => conMontaje.indexOf(p) === -1);
@@ -17584,9 +17629,23 @@ async function registrarLlantasEvento(code, nombreUsuario, data) {
   // Dic-2026: cada registro de montaje lleva su folio (todas las posiciones del registro comparten folio).
   const folio = tipo === 'montaje' ? await siguienteFolio_(pool, 'montaje_llantas', 'ML', 5) : null;
   for (const p of posiciones) {
-    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario, facturaUrl: d.facturaUrl, folio, facturaUuid: d.facturaUuid });
+    await insertarEventoLlanta_(cod, p, tipo, fecha, lectura, { marca: d.marca, medidaLlanta: d.medidaLlanta, costo: d.costo, orden, notas: d.notas, creadoPor: nombreUsuario, facturaUrl: d.facturaUrl, folio, facturaUuid: d.facturaUuid, manoObra: d.manoObra });
   }
   return { success: true, registrados: posiciones.length, folio };
+}
+
+// e366 (dic-2026, Carlos): agregar/cambiar la mano de obra del montaje (por llanta) a un montaje ya registrado.
+async function guardarManoObraMontajeLlantas(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, 'ordenes_llantas', 'capturar');
+  const d = data || {};
+  const folio = String(d.folio || '').trim();
+  const mo = llantasNum_(d.manoObra);
+  if (!folio) throw new Error('Falta el folio del montaje.');
+  if (d.manoObra !== '' && d.manoObra !== null && d.manoObra !== undefined && (mo === null || mo < 0)) throw new Error('La mano de obra no es válida.');
+  const [r] = await pool.query("UPDATE llantas_eventos SET mano_obra = ? WHERE folio = ? AND tipo = 'montaje'", [mo, folio]);
+  if (!r.affectedRows) throw new Error('No se encontró el montaje ' + folio + '.');
+  await registrarAuditoria_('llantas_eventos', folio, 'editar', nombreUsuario, 'mano de obra por llanta: ' + (mo === null ? 'sin' : '$' + mo));
+  return { success: true, llantas: r.affectedRows };
 }
 
 async function eliminarLlantasEvento(code, nombreUsuario, id) {
@@ -17982,6 +18041,7 @@ module.exports = {
   submitReporte,
   crearOrdenPanel,
   getReportes,
+  guardarManoObraMontajeLlantas,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

@@ -4699,3 +4699,8 @@ UPDATE reportes r SET r.odometro_orden = (
     SELECT c.lectura FROM combustible_automotriz c WHERE c.codigo_unidad = r.codigo_unidad AND c.eliminado = 0 AND c.lectura > 0 AND c.fecha <= r.fecha
      ORDER BY c.fecha DESC, c.id DESC LIMIT 1)
  WHERE r.odometro_orden IS NULL AND r.es_almacen = 0;
+
+-- e366 (dic-2026, Carlos): mano de obra del montaje (por llanta) y costo de las talachas (tipo 'talacha').
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'mano_obra');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN mano_obra DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

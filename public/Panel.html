@@ -5748,7 +5748,7 @@
         <div id="ll-m-form">
           <div class="avance-paso" style="margin:12px 0 6px;">Registrar en las posiciones marcadas</div>
           <div class="maq-field-row">
-            <div class="maq-field"><label>Qué se hizo *</label><select id="ll-f-tipo"><option value="montaje">Montaje (llanta nueva)</option><option value="volteo">Volteo / rotación</option></select></div>
+            <div class="maq-field"><label>Qué se hizo *</label><select id="ll-f-tipo"><option value="montaje">Montaje (llanta nueva)</option><option value="volteo">Volteo / rotación</option><option value="talacha">Talacha (reparación)</option></select></div>
             <div class="maq-field"><label>Fecha *</label><input type="date" id="ll-f-fecha"></div>
             <div class="maq-field"><label id="ll-f-lectura-lbl">Lectura (km/horas) *</label><input type="number" id="ll-f-lectura" min="0" step="0.1"></div>
           </div>
@@ -5760,6 +5760,9 @@
             <div class="maq-field"><label>Marca</label><input type="text" id="ll-f-marca" maxlength="100"></div>
             <div class="maq-field"><label>Medida</label><input type="text" id="ll-f-medida" maxlength="50" placeholder="Ej. 265/70 R17"></div>
             <div class="maq-field"><label>Costo por llanta</label><input type="number" id="ll-f-costo" min="0" step="0.01" placeholder="Solo si no va en una orden"></div>
+          </div>
+          <div class="maq-field-row ll-con-mo">
+            <div class="maq-field"><label id="ll-f-mo-lbl">Mano de obra del montaje (por llanta)</label><input type="number" id="ll-f-mo" min="0" step="0.01" placeholder="$"></div>
           </div>
           <div class="maq-field-row">
             <div class="maq-field"><label>Orden de llantas</label><select id="ll-f-orden"><option value="">— Sin orden —</option></select></div>
@@ -5779,7 +5782,7 @@
         <div class="avance-paso" style="margin:14px 0 6px;">Órdenes de llantas de la unidad</div>
         <div class="table-wrap" style="max-height:200px;overflow:auto;"><table><thead><tr><th>Orden</th><th>Fecha</th><th>Descripción</th><th class="ll-num">Gasto</th></tr></thead><tbody id="ll-m-ordenes"></tbody></table></div>
         <div class="avance-paso" style="margin:14px 0 6px;">Historial</div>
-        <div class="table-wrap" style="max-height:260px;overflow:auto;"><table><thead><tr><th>Folio</th><th>Fecha</th><th>Posición</th><th>Qué</th><th class="ll-num">Lectura</th><th>Llanta</th><th class="ll-num">Costo</th><th>Orden</th><th>Notas</th><th>Por</th><th></th></tr></thead><tbody id="ll-m-hist"></tbody></table></div>
+        <div class="table-wrap" style="max-height:260px;overflow:auto;"><table><thead><tr><th>Folio</th><th>Fecha</th><th>Posición</th><th>Qué</th><th class="ll-num">Lectura</th><th>Llanta</th><th class="ll-num">Costo</th><th class="ll-num">Mano de obra / talacha</th><th>Orden</th><th>Notas</th><th>Por</th><th></th></tr></thead><tbody id="ll-m-hist"></tbody></table></div>
       </div>
     </div>
 
@@ -28864,6 +28867,7 @@ function renderResultadoCot_(solicitudes){
       const cuerpo = (
         'Buen día,\n' +
         'Solicitamos su apoyo para cotizar las siguientes refacciones/materiales:\n' +
+        (s.equipo ? 'Equipo: ' + s.equipo + '\n' : '') +
         'Favor de incluir la información solicitada en el siguiente link:\n' +
         link + '\n' +
         'Quedamos atentos a su cotización.\n' +
@@ -33163,19 +33167,21 @@ function renderLlGasto_(){
     if(grupoSel && grupo !== grupoSel) return false;
     return !q || (cod + ' ' + (unidad || '') + ' ' + (empresa || '') + ' ' + (extra || '')).toLowerCase().indexOf(q) !== -1;
   };
-  var unidades = d.unidades.filter(function(u){ return (u.gasto.montajes || u.gasto.volteos) && pasa(u.codigoUnidad, u.unidad, u.tipoUnidad, u.empresa, u.grupo); });
+  var unidades = d.unidades.filter(function(u){ return (u.gasto.montajes || u.gasto.volteos || u.gasto.talachas) && pasa(u.codigoUnidad, u.unidad, u.tipoUnidad, u.empresa, u.grupo); });
   var montajes = (d.montajes || []).filter(function(m){ return pasa(m.codigoUnidad, m.unidad, m.tipoUnidad, m.empresa, m.grupo, m.folio + ' ' + m.medida + ' ' + m.marca + ' ' + m.orden); });
   var rango = (d.desde || d.hasta) ? ((d.desde || '…') + ' a ' + (d.hasta || 'hoy')) : 'todo el historial';
   var tarjeta = function(n, t){ return '<div class="seg-tarjeta"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
   var porGrupo = {};
-  LL_GRUPOS_.forEach(function(g){ porGrupo[g[0]] = { total: 0, llantas: 0, volteos: 0, unidades: [], montajes: [] }; });
-  unidades.forEach(function(u){ var g = porGrupo[u.grupo] || porGrupo.otros; g.unidades.push(u); g.total += u.gasto.total; g.llantas += u.gasto.montajes; g.volteos += u.gasto.volteos; });
+  LL_GRUPOS_.forEach(function(g){ porGrupo[g[0]] = { total: 0, llantas: 0, volteos: 0, manoObra: 0, talachas: 0, talachasCosto: 0, unidades: [], montajes: [] }; });
+  unidades.forEach(function(u){ var g = porGrupo[u.grupo] || porGrupo.otros; g.unidades.push(u); g.total += u.gasto.total; g.llantas += u.gasto.montajes; g.volteos += u.gasto.volteos;
+    g.manoObra += u.gasto.manoObra || 0; g.talachas += u.gasto.talachas || 0; g.talachasCosto += u.gasto.talachasCosto || 0; });
   montajes.forEach(function(m){ (porGrupo[m.grupo] || porGrupo.otros).montajes.push(m); });
-  var total = 0, llantas = 0, volteos = 0;
-  LL_GRUPOS_.forEach(function(g){ total += porGrupo[g[0]].total; llantas += porGrupo[g[0]].llantas; volteos += porGrupo[g[0]].volteos; });
+  var total = 0, llantas = 0, volteos = 0, manoObra = 0, talachasCosto = 0, talachas = 0;
+  LL_GRUPOS_.forEach(function(g){ var G = porGrupo[g[0]]; total += G.total; llantas += G.llantas; volteos += G.volteos; manoObra += G.manoObra; talachasCosto += G.talachasCosto; talachas += G.talachas; });
   document.getElementById('ll-gasto-tarjetas').innerHTML = tarjeta(segMoney_(total), 'Invertido en llantas · ' + rango)
     + LL_GRUPOS_.slice(0, 3).map(function(g){ return tarjeta(segMoney_(porGrupo[g[0]].total), g[1].replace(/^\S+\s/, '') + ' · ' + porGrupo[g[0]].llantas + ' llantas'); }).join('')
-    + tarjeta(llantas, 'Llantas montadas') + tarjeta(volteos, 'Volteos');
+    + tarjeta(llantas, 'Llantas montadas') + tarjeta(volteos, 'Volteos')
+    + tarjeta(segMoney_(manoObra), 'Mano de obra de montajes') + tarjeta(segMoney_(talachasCosto), 'Talachas · ' + talachas);
   var html = LL_GRUPOS_.map(function(g){
     var G = porGrupo[g[0]];
     if(!G.unidades.length && !G.montajes.length) return '';
@@ -33183,21 +33189,23 @@ function renderLlGasto_(){
     var filasU = G.unidades.map(function(u){
       var x = u.gasto;
       return '<tr data-cod="' + escapeHtml(u.codigoUnidad) + '"><td><b>' + escapeHtml(u.codigoUnidad) + '</b> ' + escapeHtml(u.unidad || '') + '</td><td>' + escapeHtml(u.tipoUnidad || '—') + '</td><td>' + escapeHtml(u.empresa || '') + '</td>'
-        + '<td class="ll-num">' + x.montajes + '</td><td class="ll-num">' + x.volteos + '</td><td class="ll-num">' + (x.sinCosto ? '<span style="color:#d97706;">' + x.sinCosto + '</span>' : '0') + '</td><td class="ll-num"><b>' + segMoney_(x.total) + '</b></td></tr>';
+        + '<td class="ll-num">' + x.montajes + '</td><td class="ll-num">' + x.volteos + '</td><td class="ll-num">' + (x.sinCosto ? '<span style="color:#d97706;">' + x.sinCosto + '</span>' : '0') + '</td>'
+        + '<td class="ll-num">' + segMoney_(x.llantas || 0) + '</td><td class="ll-num">' + segMoney_(x.manoObra || 0) + '</td><td class="ll-num">' + (x.talachas ? segMoney_(x.talachasCosto) + ' <span class="seg-sub">(' + x.talachas + ')</span>' : '—') + '</td>'
+        + '<td class="ll-num"><b>' + segMoney_(x.total) + '</b></td></tr>';
     }).join('');
     var filasM = G.montajes.map(function(m){
       var orig = m.origenCosto === 'orden' ? ' title="Factura de la orden ' + escapeHtml(m.orden) + ' repartida entre sus llantas"' : m.origenCosto === 'factura' ? ' title="Leído de la factura"' : '';
       return '<tr data-cod="' + escapeHtml(m.codigoUnidad) + '"><td class="ll-folio">' + escapeHtml(m.folio || '—') + '</td><td>' + escapeHtml(m.fecha) + '</td><td><b>' + escapeHtml(m.codigoUnidad) + '</b> ' + escapeHtml(m.unidad || '') + '</td>'
         + '<td>' + escapeHtml(m.posiciones.join(', ')) + '</td><td>' + escapeHtml([m.marca, m.medida].filter(Boolean).join(' · ') || '—') + '</td><td class="ll-num">' + m.cantidad + '</td>'
-        + '<td class="ll-num"' + orig + '>' + (m.costoUnitario === null ? '<span style="color:#d97706;">sin costo</span>' : segMoney_(m.costoUnitario)) + '</td><td class="ll-num"><b>' + segMoney_(m.total) + '</b>' + (m.sinCosto && m.costoUnitario !== null ? ' <span style="color:#d97706;" title="' + m.sinCosto + ' llanta(s) sin costo">*</span>' : '') + '</td>'
+        + '<td class="ll-num"' + orig + '>' + (m.costoUnitario === null ? '<span style="color:#d97706;">sin costo</span>' : segMoney_(m.costoUnitario)) + '</td><td class="ll-num">' + (m.manoObra ? segMoney_(m.manoObraUnitaria) : '—') + '</td><td class="ll-num"><b>' + segMoney_(m.totalConManoObra !== undefined ? m.totalConManoObra : m.total) + '</b>' + (m.sinCosto && m.costoUnitario !== null ? ' <span style="color:#d97706;" title="' + m.sinCosto + ' llanta(s) sin costo">*</span>' : '') + '</td>'
         + '<td>' + escapeHtml(m.orden || '') + '</td><td>' + (m.facturaUrl ? '<a href="' + escapeHtml(m.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '')
         + (m.folio && llPuede_() ? ' <button type="button" class="seg-btn-claro ll-adj" data-folio="' + escapeHtml(m.folio) + '" title="' + (m.facturaUrl ? 'Cambiar la factura' : 'Adjuntar la factura (PDF, XML o foto)') + '" style="padding:2px 8px;">' + (m.facturaUrl ? '↻' : '📎 Adjuntar') + '</button>' : '') + '</td></tr>';
     }).join('');
     return '<div class="ll-gg" data-grupo="' + g[0] + '"><div class="ll-gg-tit">' + g[1] + ' <span class="ll-gg-tot">' + segMoney_(G.total) + '</span><span class="seg-sub">' + G.llantas + ' llantas montadas · ' + G.volteos + ' volteos</span></div>'
-      + '<div class="ll-gg-sub">Por unidad</div><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Llantas montadas</th><th class="ll-num">Volteos</th><th class="ll-num">Sin costo</th><th class="ll-num">Gasto</th></tr></thead><tbody>'
-      + (filasU || '<tr><td colspan="7" class="seg-sub">—</td></tr>') + '</tbody><tfoot><tr><td colspan="3"><b>Total ' + g[1].replace(/^\S+\s/, '') + '</b></td><td class="ll-num"><b>' + G.llantas + '</b></td><td class="ll-num"><b>' + G.volteos + '</b></td><td></td><td class="ll-num"><b>' + segMoney_(G.total) + '</b></td></tr></tfoot></table></div>'
-      + '<div class="ll-gg-sub">Montajes (folios)</div><div class="table-wrap"><table><thead><tr><th>Folio</th><th>Fecha</th><th>Unidad</th><th>Posiciones</th><th>Llanta</th><th class="ll-num">Cant.</th><th class="ll-num">Costo c/u</th><th class="ll-num">Total</th><th>Orden</th><th>Factura</th></tr></thead><tbody>'
-      + (filasM || '<tr><td colspan="10" class="seg-sub">Sin montajes en el periodo.</td></tr>') + '</tbody></table></div></div>';
+      + '<div class="ll-gg-sub">Por unidad</div><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Tipo</th><th>Empresa</th><th class="ll-num">Llantas montadas</th><th class="ll-num">Volteos</th><th class="ll-num">Sin costo</th><th class="ll-num">Llantas $</th><th class="ll-num">Mano de obra</th><th class="ll-num">Talachas</th><th class="ll-num">Gasto</th></tr></thead><tbody>'
+      + (filasU || '<tr><td colspan="10" class="seg-sub">—</td></tr>') + '</tbody><tfoot><tr><td colspan="3"><b>Total ' + g[1].replace(/^\S+\s/, '') + '</b></td><td class="ll-num"><b>' + G.llantas + '</b></td><td class="ll-num"><b>' + G.volteos + '</b></td><td></td><td></td><td class="ll-num"><b>' + segMoney_(G.manoObra) + '</b></td><td class="ll-num"><b>' + segMoney_(G.talachasCosto) + '</b></td><td class="ll-num"><b>' + segMoney_(G.total) + '</b></td></tr></tfoot></table></div>'
+      + '<div class="ll-gg-sub">Montajes (folios)</div><div class="table-wrap"><table><thead><tr><th>Folio</th><th>Fecha</th><th>Unidad</th><th>Posiciones</th><th>Llanta</th><th class="ll-num">Cant.</th><th class="ll-num">Costo c/u</th><th class="ll-num">Mano de obra c/u</th><th class="ll-num">Total</th><th>Orden</th><th>Factura</th></tr></thead><tbody>'
+      + (filasM || '<tr><td colspan="11" class="seg-sub">Sin montajes en el periodo.</td></tr>') + '</tbody></table></div></div>';
   }).join('');
   document.getElementById('ll-gasto-grupos').innerHTML = html || '<div class="seg-sub" style="padding:14px;">Sin llantas montadas en el periodo.</div>';
 }
@@ -33428,7 +33436,7 @@ function renderLlModal_(ordenPre){
     var mon = p.montaje;
     return '<tr><td><input type="checkbox" class="ll-m-chk" value="' + escapeHtml(p.posicion) + '" style="width:auto;"></td><td><b>' + escapeHtml(p.posicion) + '</b></td>'
       + '<td>' + (mon ? escapeHtml([mon.marca, mon.medidaLlanta].filter(Boolean).join(' · ') || '—') : '—') + '</td>'
-      + '<td>' + (mon ? escapeHtml(mon.fecha) + ' · ' + llNum_(mon.lectura) + ' ' + m + (p.volteos ? '<div class="seg-sub">' + p.volteos + ' volteo(s), último ' + escapeHtml(p.ultimoVolteo.fecha) + '</div>' : '') : '<span class="seg-sub">Sin registro</span>') + '</td>'
+      + '<td>' + (mon ? escapeHtml(mon.fecha) + ' · ' + llNum_(mon.lectura) + ' ' + m + (p.volteos ? '<div class="seg-sub">' + p.volteos + ' volteo(s), último ' + escapeHtml(p.ultimoVolteo.fecha) + '</div>' : '') + (p.talachas ? '<div class="seg-sub">' + p.talachas + ' talacha(s) · ' + segMoney_(p.talachasCosto) + '</div>' : '') : '<span class="seg-sub">Sin registro</span>') + '</td>'
       + '<td class="ll-num">' + (p.desdeMontaje === null ? '—' : llNum_(p.desdeMontaje) + ' ' + m) + (p.faltaCambio !== null && p.faltaCambio > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaCambio) + '</div>' : '') + '</td>'
       + '<td class="ll-num">' + (p.desdeVolteo === null ? '—' : llNum_(p.desdeVolteo) + ' ' + m) + (p.faltaVoltear !== null && p.faltaVoltear > 0 ? '<div class="seg-sub">faltan ' + llNum_(p.faltaVoltear) + '</div>' : '') + '</td>'
       + '<td><span class="ll-chip ' + p.estado + '">' + LL_ESTADO_TXT[p.estado] + '</span></td></tr>';
@@ -33440,7 +33448,7 @@ function renderLlModal_(ordenPre){
   document.getElementById('ll-f-fecha').value = (typeof fechaHoyLocal_ === 'function') ? fechaHoyLocal_() : new Date().toLocaleDateString('en-CA');
   document.getElementById('ll-f-lectura').value = u.lecturaActual === null ? '' : u.lecturaActual;
   document.getElementById('ll-f-lectura-lbl').textContent = 'Lectura (' + (u.medida === 'horas' ? 'horas' : 'km') + ') *';
-  ['ll-f-marca', 'll-f-medida', 'll-f-costo', 'll-f-notas'].forEach(function(id){ document.getElementById(id).value = ''; });
+  ['ll-f-marca', 'll-f-medida', 'll-f-costo', 'll-f-notas', 'll-f-mo'].forEach(function(id){ document.getElementById(id).value = ''; });
   document.getElementById('ll-f-orden').innerHTML = '<option value="">— Sin orden —</option>' + (ordenPre ? '<option selected>' + escapeHtml(ordenPre) + '</option>' : '');
   llToggleTipo_();
   var a = u.ajuste || {};
@@ -33449,7 +33457,7 @@ function renderLlModal_(ordenPre){
   document.getElementById('ll-a-voltear').value = a.topeVoltear === null || a.topeVoltear === undefined ? '' : a.topeVoltear;
   document.getElementById('ll-a-cambio').value = a.topeCambio === null || a.topeCambio === undefined ? '' : a.topeCambio;
   llStatus_('ll-f-status', ''); llStatus_('ll-a-status', '');
-  document.getElementById('ll-m-hist').innerHTML = '<tr><td colspan="11" class="seg-sub">Cargando...</td></tr>';
+  document.getElementById('ll-m-hist').innerHTML = '<tr><td colspan="12" class="seg-sub">Cargando...</td></tr>';
   document.getElementById('ll-m-ordenes').innerHTML = '';
 }
 var LL_ULTIMO_FOLIO = '';
@@ -33464,15 +33472,21 @@ function renderLlModalDet_(ordenPre){
     return '<tr><td>' + escapeHtml(o.orden) + '</td><td>' + escapeHtml(o.fecha) + '</td><td>' + escapeHtml(o.descripcion) + '</td><td class="ll-num" title="' + escapeHtml(o.costoDetalle) + '">' + segMoney_(o.costo) + '</td></tr>';
   }).join('') : '<tr><td colspan="4" class="seg-sub">Sin órdenes de llantas.</td></tr>';
   document.getElementById('ll-m-hist').innerHTML = d.eventos.length ? d.eventos.map(function(e){
-    return '<tr><td class="ll-folio">' + escapeHtml(e.folio || '') + '</td><td>' + escapeHtml(e.fecha) + '</td><td>' + escapeHtml(e.posicion) + '</td><td>' + (e.tipo === 'montaje' ? 'Montaje' : 'Volteo') + '</td><td class="ll-num">' + llNum_(e.lectura) + ' ' + m + '</td>'
+    return '<tr><td class="ll-folio">' + escapeHtml(e.folio || '') + '</td><td>' + escapeHtml(e.fecha) + '</td><td>' + escapeHtml(e.posicion) + '</td><td>' + (e.tipo === 'montaje' ? 'Montaje' : e.tipo === 'talacha' ? 'Talacha' : 'Volteo') + '</td><td class="ll-num">' + llNum_(e.lectura) + ' ' + m + '</td>'
       + '<td>' + escapeHtml([e.marca, e.medidaLlanta].filter(Boolean).join(' · ')) + '</td><td class="ll-num">' + (e.costo === null ? '' : segMoney_(e.costo)) + (e.facturaUrl ? ' <a href="' + escapeHtml(e.facturaUrl) + '" target="_blank" rel="noopener" title="Ver factura">📄</a>' : '')
-      + (e.tipo === 'montaje' && e.folio && puede ? ' <button type="button" class="seg-btn-claro ll-adj" data-folio="' + escapeHtml(e.folio) + '" title="' + (e.facturaUrl ? 'Cambiar la factura del montaje ' : 'Adjuntar la factura al montaje ') + escapeHtml(e.folio) + '" style="padding:1px 6px;">' + (e.facturaUrl ? '↻' : '📎') + '</button>' : '') + '</td><td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
+      + (e.tipo === 'montaje' && e.folio && puede ? ' <button type="button" class="seg-btn-claro ll-adj" data-folio="' + escapeHtml(e.folio) + '" title="' + (e.facturaUrl ? 'Cambiar la factura del montaje ' : 'Adjuntar la factura al montaje ') + escapeHtml(e.folio) + '" style="padding:1px 6px;">' + (e.facturaUrl ? '↻' : '📎') + '</button>' : '') + '</td>'
+      + '<td class="ll-num">' + (e.manoObra === null || e.manoObra === undefined ? '' : segMoney_(e.manoObra))
+      + (e.tipo === 'montaje' && e.folio && puede ? ' <button type="button" class="seg-btn-claro ll-mo" data-folio="' + escapeHtml(e.folio) + '" data-mo="' + (e.manoObra === null || e.manoObra === undefined ? '' : e.manoObra) + '" title="' + (e.manoObra === null || e.manoObra === undefined ? 'Agregar' : 'Cambiar') + ' la mano de obra del montaje ' + escapeHtml(e.folio) + ' (por llanta)" style="padding:1px 6px;">' + (e.manoObra === null || e.manoObra === undefined ? '+ MO' : '✎') + '</button>' : '') + '</td>'
+      + '<td>' + escapeHtml(e.orden) + '</td><td>' + escapeHtml(e.notas) + '</td><td>' + escapeHtml(e.creadoPor) + '</td>'
       + '<td>' + (puede ? '<button type="button" class="seg-quitar ll-h-borrar" data-id="' + e.id + '" title="Borrar registro">✕</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="11" class="seg-sub">Sin registros.</td></tr>';
+  }).join('') : '<tr><td colspan="12" class="seg-sub">Sin registros.</td></tr>';
 }
 function llToggleTipo_(){
-  var mont = document.getElementById('ll-f-tipo').value === 'montaje';
+  var tipo = document.getElementById('ll-f-tipo').value, mont = tipo === 'montaje';
   document.querySelectorAll('#ll-m-form .ll-solo-montaje').forEach(function(x){ x.style.display = mont ? '' : 'none'; });
+  // e366: mano de obra en el montaje; costo en la talacha.
+  document.querySelectorAll('#ll-m-form .ll-con-mo').forEach(function(x){ x.style.display = (mont || tipo === 'talacha') ? '' : 'none'; });
+  document.getElementById('ll-f-mo-lbl').textContent = tipo === 'talacha' ? 'Costo de la talacha (por llanta) *' : 'Mano de obra del montaje (por llanta)';
 }
 document.getElementById('ll-f-tipo').addEventListener('change', llToggleTipo_);
 document.getElementById('ll-m-todas').addEventListener('change', function(){ var c = this.checked; document.querySelectorAll('#ll-m-pos .ll-m-chk').forEach(function(x){ x.checked = c; }); });
@@ -33487,6 +33501,7 @@ document.getElementById('ll-f-guardar').addEventListener('click', function(){
   var datos = { codigoUnidad: LL_UNIDAD.codigoUnidad, posiciones: pos, tipo: document.getElementById('ll-f-tipo').value, fecha: document.getElementById('ll-f-fecha').value,
     lectura: document.getElementById('ll-f-lectura').value, marca: document.getElementById('ll-f-marca').value, medidaLlanta: document.getElementById('ll-f-medida').value,
     costo: document.getElementById('ll-f-costo').value, orden: document.getElementById('ll-f-orden').value, notas: document.getElementById('ll-f-notas').value,
+    manoObra: document.getElementById('ll-f-mo').value,
     facturaUrl: LL_FACTURA ? LL_FACTURA.url : '', facturaUuid: LL_FACTURA && LL_FACTURA.factura ? (LL_FACTURA.factura.uuid || '') : '' };
   var b = this; b.disabled = true; llStatus_('ll-f-status', 'Guardando...');
   google.script.run
@@ -33504,6 +33519,17 @@ document.getElementById('ll-a-guardar').addEventListener('click', function(){
 });
 document.getElementById('ll-m-hist').addEventListener('click', function(e){
   var adj = e.target.closest('.ll-adj'); if(adj){ llAdjuntarFactura_(adj.dataset.folio); return; }
+  var mo = e.target.closest('.ll-mo');
+  if(mo){
+    var v = prompt('Mano de obra del montaje ' + mo.dataset.folio + ' (por llanta, en pesos). Déjalo vacío para quitarla:', mo.dataset.mo || '');
+    if(v === null) return;
+    v = String(v).replace(/[$,\s]/g, '');
+    if(v !== '' && (isNaN(Number(v)) || Number(v) < 0)){ llStatus_('ll-f-status', 'Escribe un número válido.', true); return; }
+    google.script.run.withSuccessHandler(function(){ LL_ADJ_MSG = '✔ Mano de obra guardada en el montaje ' + mo.dataset.folio + '.'; llRecargarModal_(); })
+      .withFailureHandler(function(err){ llStatus_('ll-f-status', (err && err.message) || 'No se pudo guardar.', true); })
+      .guardarManoObraMontajeLlantas(ACCESS_CODE, PANEL_USUARIO, { folio: mo.dataset.folio, manoObra: v });
+    return;
+  }
   var b = e.target.closest('.ll-h-borrar'); if(!b) return;
   if(!confirm('¿Borrar este registro de llanta?')) return;
   google.script.run.withSuccessHandler(function(){ llRecargarModal_(); })

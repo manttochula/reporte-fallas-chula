@@ -9083,6 +9083,13 @@ document.getElementById('btn-export-pdf-llantas').onclick = () => exportarOrdene
 document.getElementById('btn-export-pdf-terceros').onclick = () => exportarOrdenesPdf_('-terceros');
 document.getElementById('btn-export-pdf-agencia').onclick = () => exportarOrdenesPdf_('-agencia');
 
+// e371 (dic-2026, Carlos): números con coma de miles ("ayuda a identificar mejor el número").
+// fmtN_(v) → 40,857 / 40,857.5; fmtN_(v, 2) → siempre 2 decimales (dinero). Vacío/no número → '—'.
+function fmtN_(v, dec){
+  if(v === null || v === undefined || v === '' || isNaN(Number(v))) return '—';
+  var o = dec === undefined ? { maximumFractionDigits: 2 } : { minimumFractionDigits: dec, maximumFractionDigits: dec };
+  return Number(v).toLocaleString('en-US', o);
+}
 function escapeHtml(s){
   const d = document.createElement('div');
   d.textContent = s == null ? '' : s;
@@ -9765,7 +9772,7 @@ function ahHtmlResumenRango_(resp, titulo, colorDe, varios){
     var trabajos = (g.trabajos || []).length ? ('<div class="ah-rr-sub">' + escapeHtml(g.trabajos.join(', ')) + '</div>') : '';
     return '<tr>'
       + '<td><span class="ah-recorrido-color-chip" style="background:' + color + ';margin-right:6px;"></span>' + escapeHtml(ahEtiquetaGrupoRango_(g)) + trabajos + '</td>'
-      + '<td class="ah-rr-num">' + Number(g.km).toFixed(2) + '</td>'
+      + '<td class="ah-rr-num">' + fmtN_(g.km, 2) + '</td>'
       + '<td class="ah-rr-num">' + ahDuracionTexto_(g.minutosMovimiento) + '</td>'
       + '<td><span class="ah-rr-num ah-rr-ralenti">' + ahDuracionTexto_(g.minutosRalenti) + '</span>' + detalleParadas + '</td>'
       + '<td class="ah-rr-num">' + ahDuracionTexto_(g.minutosSinSenal) + '</td>'
@@ -10986,7 +10993,7 @@ function ahAreaHectareas_(poligono){
 
 function ahTextoHectareas_(ha){
   var n = Number(ha) || 0;
-  return (n >= 100 ? n.toFixed(1) : n.toFixed(2)) + ' ha';
+  return fmtN_(n, n >= 100 ? 1 : 2) + ' ha';
 }
 
 // "CUADRO 22" -> "22", "CUADRO 18+" -> "18+", "Lote norte" -> "Lote norte".
@@ -11608,7 +11615,7 @@ function ahRenderAvancePorOperador_(lista){
   var ops = ahResumenPorOperador_(lista, AH_ACTIVIDADES_FILTRO_TRABAJO);
   if(!ops.length){ wrap.style.display = 'none'; tbody.innerHTML = ''; return; }
   wrap.style.display = '';
-  var num = function(n, d){ return Number(n || 0).toFixed(d); };
+  var num = function(n, d){ return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
   tbody.innerHTML = ops.map(function(op){
     var filas = op.actividades.map(function(a, i){
       return '<tr>' + (i === 0 ? '<td class="ah-op-nombre" rowspan="' + (op.actividades.length + (op.actividades.length > 1 ? 1 : 0)) + '">👤 ' + escapeHtml(op.operador) + '</td>' : '')
@@ -11661,7 +11668,7 @@ function ahgEscala_(max){ // tope "redondo" y marcas del eje
   return { tope: tope, marcas: marcas };
 }
 function ahgAttr_(t){ return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function ahgNum_(n, d){ return Number(n || 0).toFixed(d === undefined ? 2 : d); }
+function ahgNum_(n, d){ d = d === undefined ? 2 : d; return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 // Tooltip compartido: los elementos con data-tip lo muestran al pasar el mouse.
 function ahgActivarTip_(cont){
   var card = cont.closest('.ahg-card'), tip = card.querySelector('.ahg-tip');
@@ -12250,7 +12257,7 @@ function inoRender_(){
   var titulo = INO.tipo === 'actividades' ? inoTituloActividades_() : INO_DEF[INO.tipo].titulo;
   var banda = '<div class="ino-banda">' + (inoNumSemana_() ? 'SEMANA ' + escapeHtml(inoNumSemana_()) + ' · ' : '') + escapeHtml(titulo) + '</div>'
     + '<div class="ino-sub">' + escapeHtml(huerta) + ' · del ' + inoFechaMx_(desde) + ' al ' + inoFechaMx_(hasta) + (inoEl_('ino-encabezado').value ? ' · ' + escapeHtml(inoEl_('ino-encabezado').value) : '') + '</div>';
-  var num = function(v, d){ return v === null || v === undefined || v === '' ? '—' : Number(v).toFixed(d === undefined ? 2 : d); };
+  var num = function(v, d){ return v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d }); };
   if(INO.tipo === 'actividades'){
     var puede = puedeCapturarPestana('inocuidad');
     var A = INO.filasAct.length ? '<div class="table-wrap"><table class="ino-tabla"><thead><tr><th>Día</th><th>Fecha</th><th>Cuadros</th><th>Actividad</th><th class="num">Ha cuadros</th><th class="num">Ha avanzadas</th><th>Tractor</th><th>Implemento</th><th>Operador</th><th class="num">Horas</th><th style="min-width:180px;">Observaciones</th></tr></thead><tbody>'
@@ -12427,7 +12434,7 @@ function ahRenderAvancePorDia_(lista){
   var acts = (lista || []).filter(function(r){ return (!AH_ACTIVIDADES_FILTRO_TRABAJO || r.trabajo === AH_ACTIVIDADES_FILTRO_TRABAJO) && r.porDia && r.porDia.length; });
   if(!acts.length){ wrap.style.display = 'none'; tbody.innerHTML = ''; if(prom) prom.innerHTML = ''; AH_GRAF = { acts: [], filas: [], nombresEq: {} }; ahRenderGraficasAvance_(); return; }
   wrap.style.display = '';
-  var num = function(n, d){ return Number(n || 0).toFixed(d); };
+  var num = function(n, d){ return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
   // Hectáreas de cada tractor por día, sumando TODAS las actividades (las horas y el diesel son del tractor).
   var haEquipoDia = {}, nombresEq = {}, minDia = '';
   (lista || []).forEach(function(r){
@@ -12724,7 +12731,7 @@ function ahRenderPrediccion_(res){
   var hoy = ahDiaHoy_();
   var r = res.lista.find(function(x){ return x.trabajo === AH_PRED_TRABAJO; });
   var pr = ahPrediccion_(r, AH_PLAN, hoy);
-  var num = function(n, d){ return Number(n || 0).toFixed(d); };
+  var num = function(n, d){ return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
   var puede = typeof puedeCapturarPestana !== 'function' || puedeCapturarPestana('avance_huerta');
   // Resumen
   var tarjeta = function(t, v, sub){ return '<div class="ah-dia-prom"><div class="ah-dia-prom-act">' + t + '</div><div class="ah-dia-prom-num">' + v + '</div><div class="ah-dia-prom-sub">' + sub + '</div></div>'; };
@@ -14130,13 +14137,13 @@ function mecPintar_(){
   var tarjeta = function(n, t){ return '<div class="seg-tarjeta"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>'; };
   document.getElementById('mec-tarjetas').innerHTML = tarjeta(activos.length, 'Mecánicos activos')
     + tarjeta(activos.filter(function(m){ return m.enProceso.length; }).length, 'Trabajando ahora')
-    + tarjeta(activos.reduce(function(a, m){ return a + m.horas30; }, 0).toFixed(1), 'Horas trabajadas · 30 días')
+    + tarjeta(fmtN_(activos.reduce(function(a, m){ return a + m.horas30; }, 0), 1), 'Horas trabajadas · 30 días')
     + tarjeta(activos.reduce(function(a, m){ return a + m.terminadas30; }, 0), 'Órdenes terminadas · 30 días');
   document.getElementById('mec-tbody').innerHTML = lista.length ? lista.map(function(m){
     var ahora = m.enProceso.length ? m.enProceso.map(function(o){ return '<div><b>' + escapeHtml(o.orden) + '</b> ' + escapeHtml(o.unidad) + ' <span class="mnt-subtext" style="display:inline;">· hace ' + mecHace2_(o.desde) + '</span></div>'; }).join('') : '<span class="mnt-subtext" style="display:inline;">—</span>';
     return '<tr data-id="' + m.id + '"><td><b>' + escapeHtml(m.nombre) + '</b>' + (m.nombreCompleto ? '<div class="mnt-subtext">' + escapeHtml(m.nombreCompleto) + '</div>' : '') + '</td>'
       + '<td>' + escapeHtml(mecHace_(m)) + '</td><td>' + (m.huertas.length ? escapeHtml(m.huertas.join(', ')) : '<span class="mnt-subtext" style="display:inline;">Todas</span>') + '</td>'
-      + '<td>' + ahora + '</td><td class="ll-num">' + m.ordenes30 + '</td><td class="ll-num">' + m.horas30.toFixed(1) + '</td><td class="ll-num">' + m.terminadas30 + '</td>'
+      + '<td>' + ahora + '</td><td class="ll-num">' + m.ordenes30 + '</td><td class="ll-num">' + fmtN_(m.horas30, 1) + '</td><td class="ll-num">' + m.terminadas30 + '</td>'
       + '<td>' + (m.activo ? '<span style="color:#16a34a;">Activo</span>' : '<span style="color:#dc2626;">Desactivado</span>') + (m.tieneClave ? '' : ' <span style="color:#d97706;" title="Sin contraseña">⚠</span>') + '</td>'
       + '<td>' + (puede ? '<button type="button" class="export-btn mec-editar" data-id="' + m.id + '" style="padding:3px 10px;">Editar</button>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="9" class="mnt-subtext" style="padding:14px;">' + (d.mecanicos.length ? 'Ningún mecánico con ese filtro.' : 'Todavía no hay mecánicos. Dale "+ Nuevo mecánico".') + '</td></tr>';
@@ -14694,10 +14701,10 @@ function renderNotificacionesDiesel(){
       <td>${escapeHtml(r.Huerta || '—')}</td>
       <td>${escapeHtml(r.Nombre || '—')}</td>
       <td>${new Date(r.Fecha).toLocaleString('es-MX')}</td>
-      <td>${r.LecturaAnterior !== null && r.LecturaAnterior !== undefined && r.LecturaAnterior !== '' ? escapeHtml(r.LecturaAnterior) : '—'}</td>
-      <td>${r.Lectura !== null && r.Lectura !== undefined && r.Lectura !== '' ? escapeHtml(r.Lectura) : '—'}</td>
-      <td>${r.HorasLabor !== null && r.HorasLabor !== undefined && r.HorasLabor !== '' ? escapeHtml(r.HorasLabor) : '—'}</td>
-      <td>${r.Rendimiento !== null && r.Rendimiento !== undefined ? escapeHtml(r.Rendimiento) : '—'}</td>
+      <td>${fmtN_(r.LecturaAnterior)}</td>
+      <td>${fmtN_(r.Lectura)}</td>
+      <td>${fmtN_(r.HorasLabor)}</td>
+      <td>${fmtN_(r.Rendimiento)}</td>
     </tr>
     `;
   }).join('');
@@ -14771,11 +14778,11 @@ function renderDiesel(){
       <td>${escapeHtml(r.Unidad || r.CodigoUnidad)}</td>
       <td>${escapeHtml(r.Huerta || '')}</td>
       <td>${escapeHtml(r.Departamento || '—')}</td>
-      <td>${escapeHtml(r.Litros != null ? r.Litros : '')}</td>
-      <td>${r.LecturaAnterior !== null && r.LecturaAnterior !== undefined && r.LecturaAnterior !== '' ? escapeHtml(r.LecturaAnterior) : '—'}</td>
-      <td>${r.HorasLabor !== null && r.HorasLabor !== undefined && r.HorasLabor !== '' ? escapeHtml(r.HorasLabor) : '—'}</td>
-      <td>${r.Rendimiento !== null && r.Rendimiento !== undefined ? escapeHtml(r.Rendimiento) : '—'}</td>
-      <td>${r.Lectura !== null && r.Lectura !== undefined && r.Lectura !== '' ? escapeHtml(r.Lectura) : '—'}</td>
+      <td>${fmtN_(r.Litros)}</td>
+      <td>${fmtN_(r.LecturaAnterior)}</td>
+      <td>${fmtN_(r.HorasLabor)}</td>
+      <td>${fmtN_(r.Rendimiento)}</td>
+      <td>${fmtN_(r.Lectura)}</td>
       <td>${escapeHtml(r.Implemento || '—')}</td>
       <td>${escapeHtml(r.Nombre)}</td>
       <td>${escapeHtml(r.Operador || '—')}</td>
@@ -15095,10 +15102,10 @@ function renderCA(opts){
       <td>${escapeHtml(r.Unidad || r.CodigoUnidad)}</td>
       <td>${r.TipoCombustible === 'diesel' ? 'Diesel' : 'Gasolina'}</td>
       <td>${new Date(r.Fecha).toLocaleString('es-MX')}</td>
-      <td>${r.Lectura !== null && r.Lectura !== undefined && r.Lectura !== '' ? escapeHtml(r.Lectura) : '—'}</td>
-      <td>${escapeHtml(r.Litros != null ? r.Litros : '')}</td>
-      <td>${r.PrecioLitro !== null && r.PrecioLitro !== undefined && r.PrecioLitro !== '' ? escapeHtml(r.PrecioLitro) : '—'}</td>
-      <td>${r.Total !== null && r.Total !== undefined && r.Total !== '' ? escapeHtml(r.Total) : '—'}</td>
+      <td>${fmtN_(r.Lectura)}</td>
+      <td>${fmtN_(r.Litros)}</td>
+      <td>${fmtN_(r.PrecioLitro, 2)}</td>
+      <td>${fmtN_(r.Total, 2)}</td>
       <td>${escapeHtml(r.Departamento || '—')}</td>
       <td>${escapeHtml(r.Empresa || '—')}</td>
       <td>${escapeHtml(r.Proveedor || '—')}</td>
@@ -19335,9 +19342,9 @@ function renderEntregas(){
     <tr${r.Eliminado ? ' style="opacity:.55;"' : ''}>
       <td class="folio">${escapeHtml(r.Folio)}${r.SolicitudFolio ? '<span class="mnt-subtext">📝 Solicitud ' + escapeHtml(r.SolicitudFolio) + ' · ' + escapeHtml(r.SolicitudPor || '') + (r.SolicitudFirma ? ' <img src="' + escapeHtml(r.SolicitudFirma) + '" alt="Firma" style="height:22px;vertical-align:middle;background:#fff;border-radius:3px;">' : '') + '</span>' : ''}${audit}${eliminadoInfo}${r.ConfirmadaEn ? '<span class="mnt-subtext" style="color:var(--ok,#2e7d32);">✓ Confirmada por gasolinera' + (r.TicketUrl ? ' · <a href="' + escapeHtml(r.TicketUrl) + '" target="_blank" rel="noopener">ticket</a>' : '') + '</span>' : '<span class="mnt-subtext">Sin confirmar</span>'}</td>
       <td>${escapeHtml(r.Huerta || '')}</td>
-      <td>${escapeHtml(r.Litros != null ? r.Litros : '')}</td>
-      <td>${r.PrecioLitro !== null && r.PrecioLitro !== undefined && r.PrecioLitro !== '' ? escapeHtml(r.PrecioLitro) : '—'}</td>
-      <td>${r.Total !== null && r.Total !== undefined && r.Total !== '' ? escapeHtml(r.Total) : '—'}</td>
+      <td>${fmtN_(r.Litros)}</td>
+      <td>${fmtN_(r.PrecioLitro, 2)}</td>
+      <td>${fmtN_(r.Total, 2)}</td>
       <td>${escapeHtml(r.Nombre || '')}</td>
       <td>${r.Fecha ? new Date(r.Fecha).toLocaleString('es-MX') : '—'}</td>
       <td>${escapeHtml(r.Comentario || '—')}</td>
@@ -20406,11 +20413,11 @@ function dzhRenderCargas_(i){
       <td class="folio">${escapeHtml(r.Folio)}${audit}${eliminadoInfo}</td>
       <td>${escapeHtml(r.Unidad || r.CodigoUnidad)}</td>
       <td>${escapeHtml(r.Departamento || '—')}</td>
-      <td>${escapeHtml(r.Litros != null ? r.Litros : '')}</td>
-      <td>${r.LecturaAnterior !== null && r.LecturaAnterior !== undefined && r.LecturaAnterior !== '' ? escapeHtml(r.LecturaAnterior) : '—'}</td>
-      <td>${r.HorasLabor !== null && r.HorasLabor !== undefined && r.HorasLabor !== '' ? escapeHtml(r.HorasLabor) : '—'}</td>
-      <td>${r.Rendimiento !== null && r.Rendimiento !== undefined ? escapeHtml(r.Rendimiento) : '—'}</td>
-      <td>${r.Lectura !== null && r.Lectura !== undefined && r.Lectura !== '' ? escapeHtml(r.Lectura) : '—'}</td>
+      <td>${fmtN_(r.Litros)}</td>
+      <td>${fmtN_(r.LecturaAnterior)}</td>
+      <td>${fmtN_(r.HorasLabor)}</td>
+      <td>${fmtN_(r.Rendimiento)}</td>
+      <td>${fmtN_(r.Lectura)}</td>
       <td>${escapeHtml(r.Implemento || '—')}</td>
       <td>${escapeHtml(r.Nombre)}</td>
       <td>${new Date(r.Fecha).toLocaleString('es-MX')}</td>
@@ -20577,9 +20584,9 @@ function dzhRenderEntregas_(i){
     return `
     <tr${r.Eliminado ? ' style="opacity:.55;"' : ''}>
       <td class="folio">${escapeHtml(r.Folio)}${eliminadoInfo}</td>
-      <td>${escapeHtml(r.Litros != null ? r.Litros : '')}</td>
-      <td>${r.PrecioLitro !== null && r.PrecioLitro !== undefined && r.PrecioLitro !== '' ? escapeHtml(r.PrecioLitro) : '—'}</td>
-      <td>${r.Total !== null && r.Total !== undefined && r.Total !== '' ? escapeHtml(r.Total) : '—'}</td>
+      <td>${fmtN_(r.Litros)}</td>
+      <td>${fmtN_(r.PrecioLitro, 2)}</td>
+      <td>${fmtN_(r.Total, 2)}</td>
       <td>${escapeHtml(r.Nombre || '')}</td>
       <td>${r.Fecha ? new Date(r.Fecha).toLocaleString('es-MX') : '—'}</td>
       <td>${escapeHtml(r.Comentario || '—')}</td>
@@ -22286,15 +22293,15 @@ function getEstadoServicio_(r){
 }
 
 function formatPeriodicidad_(r){
-  if(r.TipoPeriodicidad === 'horas') return 'Cada ' + r.Intervalo + ' horas';
-  if(r.TipoPeriodicidad === 'kilometros') return 'Cada ' + r.Intervalo + ' km';
+  if(r.TipoPeriodicidad === 'horas') return 'Cada ' + fmtN_(r.Intervalo) + ' horas';
+  if(r.TipoPeriodicidad === 'kilometros') return 'Cada ' + fmtN_(r.Intervalo) + ' km';
   return 'Cada ' + r.Intervalo + ' meses';
 }
 
 function formatUltimoRegistro_(r){
   const partes = [];
   if(r.TipoPeriodicidad !== 'tiempo' && r.UltimaLectura !== null && r.UltimaLectura !== undefined){
-    partes.push(r.UltimaLectura + (r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h'));
+    partes.push(fmtN_(r.UltimaLectura) + (r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h'));
   }
   if(r.UltimaFecha){
     partes.push(new Date(r.UltimaFecha).toLocaleDateString('es-MX'));
@@ -22310,7 +22317,7 @@ function formatLecturaActual_(r){
   }
   const origen = etiquetaOrigenLectura_(r.LecturaActualOrigen);
   const fecha = r.LecturaActualFecha ? new Date(r.LecturaActualFecha).toLocaleDateString('es-MX') : '';
-  return escapeHtml(String(r.LecturaActual)) + (r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h') +
+  return fmtN_(r.LecturaActual) + (r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h') +
     '<span class="mnt-subtext">(' + origen + (fecha ? ' · ' + fecha : '') + ')</span>' + boton;
 }
 
@@ -22324,9 +22331,9 @@ function formatProximoServicio_(r){
   const unidad = r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h';
   let sub = 'Sin lectura actual para comparar';
   if(r.Restante !== null && r.Restante !== undefined){
-    sub = r.Restante < 0 ? 'vencido por ' + Math.abs(r.Restante) + unidad : 'faltan ' + r.Restante + unidad;
+    sub = r.Restante < 0 ? 'vencido por ' + fmtN_(Math.abs(r.Restante)) + unidad : 'faltan ' + fmtN_(r.Restante) + unidad;
   }
-  return escapeHtml(String(r.ProximaLectura) + unidad) + '<span class="mnt-subtext">(' + sub + ')</span>';
+  return fmtN_(r.ProximaLectura) + unidad + '<span class="mnt-subtext">(' + sub + ')</span>';
 }
 
 // Columna "Horas para próximo servicio": lo que falta (o lo que ya se
@@ -22342,8 +22349,8 @@ function formatHorasParaProximo_(r){
   }
   const unidad = r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h';
   return r.Restante < 0
-    ? 'Vencido por ' + Math.abs(r.Restante) + unidad
-    : r.Restante + unidad;
+    ? 'Vencido por ' + fmtN_(Math.abs(r.Restante)) + unidad
+    : fmtN_(r.Restante) + unidad;
 }
 
 // Versiones en texto plano (sin HTML) de "Lectura actual" y "Próximo
@@ -22354,7 +22361,7 @@ function textoLecturaActualExcel_(r){
   const unidad = r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h';
   const origen = etiquetaOrigenLectura_(r.LecturaActualOrigen);
   const fecha = r.LecturaActualFecha ? new Date(r.LecturaActualFecha).toLocaleDateString('es-MX') : '';
-  return String(r.LecturaActual) + unidad + ' (' + origen + (fecha ? ' · ' + fecha : '') + ')';
+  return fmtN_(r.LecturaActual) + unidad + ' (' + origen + (fecha ? ' · ' + fecha : '') + ')';
 }
 
 // "LecturaActualOrigen" puede ser 'diesel' (horómetro, agrícola),
@@ -22379,8 +22386,8 @@ function textoHorasParaProximoExcel_(r){
   }
   const unidad = r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h';
   return r.Restante < 0
-    ? 'Vencido por ' + Math.abs(r.Restante) + unidad
-    : r.Restante + unidad;
+    ? 'Vencido por ' + fmtN_(Math.abs(r.Restante)) + unidad
+    : fmtN_(r.Restante) + unidad;
 }
 
 function textoProximoServicioExcel_(r){
@@ -22394,9 +22401,9 @@ function textoProximoServicioExcel_(r){
   const unidad = r.TipoPeriodicidad === 'kilometros' ? ' km' : ' h';
   let sub = ' (sin lectura actual para comparar)';
   if(r.Restante !== null && r.Restante !== undefined){
-    sub = r.Restante < 0 ? ' (vencido por ' + Math.abs(r.Restante) + unidad + ')' : ' (faltan ' + r.Restante + unidad + ')';
+    sub = r.Restante < 0 ? ' (vencido por ' + fmtN_(Math.abs(r.Restante)) + unidad + ')' : ' (faltan ' + fmtN_(r.Restante) + unidad + ')';
   }
-  return String(r.ProximaLectura) + unidad + sub;
+  return fmtN_(r.ProximaLectura) + unidad + sub;
 }
 
 // ---- Sección "Reglas" (catálogo por modelo) ----
@@ -24221,7 +24228,7 @@ function renderRefacciones(){
       <td>${escapeHtml(r.Categoria || '—')}</td>
       <td>${escapeHtml(r.Marca || '—')}</td>
       <td>${escapeHtml(r.Modelos || '—')}</td>
-      <td>${r.Precio !== null && r.Precio !== undefined ? '$' + Number(r.Precio).toFixed(2) : '—'}</td>
+      <td>${r.Precio !== null && r.Precio !== undefined ? '$' + fmtN_(r.Precio, 2) : '—'}</td>
       <td>${escapeHtml(r.Proveedor || '—')}</td>
       <td><button type="button" class="export-btn ref-btn-editar" data-id="${r.Id}" style="padding:6px 10px;font-size:11px;">Editar</button></td>
     </tr>
@@ -27863,8 +27870,8 @@ document.getElementById('ref-rep-generar').addEventListener('click', function(){
       <td>${escapeHtml(f.NoParte || '—')}</td>
       <td>${escapeHtml(f.Descripcion)}</td>
       <td>${f.Cantidad}</td>
-      <td>${f.Precio !== null && f.Precio !== undefined ? '$' + Number(f.Precio).toFixed(2) : '—'}</td>
-      <td>${importe !== null ? '$' + importe.toFixed(2) : '—'}</td>
+      <td>${f.Precio !== null && f.Precio !== undefined ? '$' + fmtN_(f.Precio, 2) : '—'}</td>
+      <td>${importe !== null ? '$' + fmtN_(importe, 2) : '—'}</td>
       <td>${escapeHtml(f.Proveedor || '—')}</td>
       <td>${escapeHtml(f.UsadoEn.join(', '))}</td>
     </tr>
@@ -30294,7 +30301,7 @@ function importeAPrecioCot_(importe, precioAct, precioDescAct, cant, ivaPct){
   }
   return { precio: mejor.precio, importe: mejor.importe, pedido: importe, exacto: false };
 }
-function fmtPrecioCot_(v){ const n = Number(v); return Math.round(n * 100) === Math.round(n * 10000) / 100 ? n.toFixed(2) : String(Math.round(n * 10000) / 10000); }
+function fmtPrecioCot_(v){ const n = Number(v); return Math.round(n * 100) === Math.round(n * 10000) / 100 ? fmtN_(n, 2) : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }); }
 
 function abrirCorregirPiezaCot_(sol, it){
   let ov = document.getElementById('cotpz-overlay');
@@ -30427,7 +30434,7 @@ function abrirModalVerCotizacion(sol){
           '<td style="border-left:2px solid var(--maq-line, #ddd);white-space:nowrap;">$' + fmtPrecioCot_(ri.PrecioCotizado)
             + ' <button type="button" class="cot-corregir-btn" data-respuesta-item-id="' + ri.RespuestaItemId + '" data-precio="' + ri.PrecioCotizado + '" data-iva="' + (ri.IvaPct === null ? '' : ri.IvaPct) + '" data-desc="' + escapeHtml(it.Descripcion) + '" title="Corregir precio unitario / IVA que capturó el proveedor">✏️</button></td>' +
           '<td>' + (ri.IvaPct !== null ? formatoPct_(ri.IvaPct) + '%' : '—') + (ri.IvaPct !== null && ri.IvaPct > 0 && ri.IvaPct < 1 ? ' <span class="cot-cmt-tag" title="¿El proveedor quiso poner 16%? Corrígelo con ✏️">⚠️</span>' : '') + '</td>' +
-          '<td class="' + (esMejorPrecio ? 'cot-cmp-mejor' : '') + '">' + (ri.PrecioTotal !== null ? '$' + Number(ri.PrecioTotal).toFixed(2) : '—') + comentarioTag + '</td>' +
+          '<td class="' + (esMejorPrecio ? 'cot-cmp-mejor' : '') + '">' + (ri.PrecioTotal !== null ? '$' + fmtN_(ri.PrecioTotal, 2) : '—') + comentarioTag + '</td>' +
           // Importe como lo calcula el proveedor/CONTPAQi: (precio c/desc × cantidad) + IVA sobre ese subtotal.
           '<td style="white-space:nowrap;">' + (ri.PrecioConDescuento !== null && ri.PrecioConDescuento !== undefined ? '$' + (function(){ const sub = Math.round(Number(ri.PrecioConDescuento) * Number(it.Cantidad) * 100) / 100; return (Math.round(sub * (1 + (Number(ri.IvaPct) || 0) / 100) * 100) / 100).toFixed(2); })()
             + ' <button type="button" class="cot-corregir-importe-btn cot-corregir-btn" data-respuesta-item-id="' + ri.RespuestaItemId + '" data-precio="' + ri.PrecioCotizado + '" data-precio-desc="' + ri.PrecioConDescuento + '" data-cant="' + it.Cantidad + '" data-iva="' + (ri.IvaPct === null ? '' : ri.IvaPct) + '" data-desc="' + escapeHtml(it.Descripcion) + '" title="Corregir el importe total (con IVA): se recalcula el precio unitario">✏️</button>' : '—') + '</td>' +

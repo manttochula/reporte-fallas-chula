@@ -1962,7 +1962,7 @@ function cklAbrir_(orden){
       }
       var fotoBox = item.querySelector('.ckl-foto');
       fotoBox.style.display = f.items[clave] && f.items[clave].e === 'r' ? '' : 'none';
-      fotoBox.innerHTML = cklFotoHtml_(f.items[clave] || {});
+      fotoBox.innerHTML = cklFotoHtml_(f.items[clave] || {}); if(ov._enlazarFotos) ov._enlazarFotos(fotoBox);
       item.querySelectorAll('.ckl-b').forEach(function(x){ x.classList.toggle('sel', !!f.items[clave] && x.dataset.e === f.items[clave].e); });
       var nota = item.querySelector('.ckl-nota'); var ver = f.items[clave] && f.items[clave].e !== 'v';
       nota.style.display = ver ? '' : 'none'; if(ver && !nota.value) nota.focus();
@@ -1973,7 +1973,7 @@ function cklAbrir_(orden){
     if(fq){
       var itq = fq.closest('.ckl-item'), kq = itq.dataset.clave;
       if(f.items[kq]){ delete f.items[kq].foto; delete f.items[kq].fotoData; }
-      itq.querySelector('.ckl-foto').innerHTML = cklFotoHtml_(f.items[kq] || {});
+      itq.querySelector('.ckl-foto').innerHTML = cklFotoHtml_(f.items[kq] || {}); if(ov._enlazarFotos) ov._enlazarFotos(itq.querySelector('.ckl-foto'));
       return;
     }
     var tb = ev.target.closest('.ckl-todo-bien');
@@ -2003,14 +2003,62 @@ function cklAbrir_(orden){
   ov.addEventListener('change', function(ev){
     var t = ev.target;
     if(t.dataset && t.dataset.campo === 'servicio'){ f.servicio = t.value; pintarServicio(); return; }
-    if(t.classList.contains('ckl-foto-in') && t.files && t.files[0]){
-      var itf = t.closest('.ckl-item'), kf = itf.dataset.clave, box = itf.querySelector('.ckl-foto');
-      box.insertAdjacentHTML('beforeend', '<span class="ckl-dim"> Preparando foto...</span>');
-      comprimirFotoTaller_(t.files[0]).then(function(dataUrl){
-        if(f.items[kf] && f.items[kf].e === 'r'){ f.items[kf].fotoData = dataUrl; delete f.items[kf].foto; }
-        box.innerHTML = cklFotoHtml_(f.items[kf] || {});
-      }).catch(function(){ box.innerHTML = cklFotoHtml_(f.items[kf] || {}) + '<span class="ckl-msg err">No se pudo leer la foto.</span>'; });
-    }
+  });
+  // e374: el input de la foto se escucha DIRECTO (no por delegación desde el overlay): en iPhone
+  // el "change" de la cámara no llegaba al overlay y la foto nunca se ponía.
+  var tomarFoto = function(inp){
+    if(!inp.files || !inp.files[0] || inp._procesando) return;
+    var file = inp.files[0];
+    inp._procesando = true;
+    var itf = inp.closest('.ckl-item'), kf = itf.dataset.clave, box = itf.querySelector('.ckl-foto');
+    box.insertAdjacentHTML('beforeend', '<div class="ckl-dim ckl-foto-prep">Preparando foto...</div>');
+    comprimirFotoChecklist_(file).then(function(dataUrl){
+      if(!f.items[kf] || f.items[kf].e !== 'r') f.items[kf] = { e: 'r', nota: (f.items[kf] && f.items[kf].nota) || '' };
+      f.items[kf].fotoData = dataUrl; delete f.items[kf].foto;
+      sucio = true;
+      box.innerHTML = cklFotoHtml_(f.items[kf]); enlazarFotos(box);
+    }).catch(function(err){
+      box.innerHTML = cklFotoHtml_(f.items[kf] || {}) + '<div class="ckl-msg err">No se pudo leer la foto' + (err && err.message ? ' (' + escapeHtml(err.message) + ')' : '') + '. Intenta con "Galería" o con otra foto.</div>';
+      enlazarFotos(box);
+    });
+  };
+  var enlazarFotos = function(raiz){
+    (raiz || ov).querySelectorAll('.ckl-foto-in').forEach(function(inp){
+      if(inp._enlazado) return; inp._enlazado = true;
+      inp.addEventListener('change', function(){ tomarFoto(inp); });
+      inp.addEventListener('input', function(){ tomarFoto(inp); });
+    });
+  };
+  enlazarFotos(ov);
+  ov._enlazarFotos = enlazarFotos;
+}
+// e374: comprime la foto del check list. Primero con URL de objeto (más ligero en iPhone con
+// fotos grandes); si el navegador no la puede dibujar, se manda tal cual (si pesa menos de 8 MB).
+function comprimirFotoChecklist_(file){
+  return new Promise(function(ok, mal){
+    var crudo = function(){
+      if(file.size > 8 * 1024 * 1024){ mal(new Error('la foto pesa demasiado')); return; }
+      var rd = new FileReader();
+      rd.onload = function(){ /^data:image\//.test(rd.result) ? ok(rd.result) : ok(String(rd.result).replace(/^data:[^;]*;/, 'data:image/jpeg;')); };
+      rd.onerror = function(){ mal(new Error('no se pudo leer el archivo')); };
+      rd.readAsDataURL(file);
+    };
+    try {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function(){
+        try {
+          var escala = Math.min(1, 1200 / Math.max(img.width, img.height));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * escala)); c.height = Math.max(1, Math.round(img.height * escala));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          var d = c.toDataURL('image/jpeg', 0.7);
+          if(d && d.length > 100) ok(d); else crudo();
+        } catch(e){ URL.revokeObjectURL(url); crudo(); }
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); crudo(); };
+      img.src = url;
+    } catch(e){ crudo(); }
   });
 }
 function cklFotoHtml_(val){

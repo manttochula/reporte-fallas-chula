@@ -4580,13 +4580,18 @@ async function submitMovimientoSalida(data) {
     const odometroSalidaValido = numeroOpcional_(data.odometroSalida);
 
     const folio = await siguienteFolio_(pool, 'movimiento', 'MOV', 5);
+    // e372 (dic-2026, Carlos): el movimiento se da por confirmado en cuanto se genera
+    // (ya no espera a que la huerta destino confirme la llegada). La ubicación del
+    // equipo y la de sus órdenes abiertas cambian al momento.
     await pool.query(
       `INSERT INTO movimientos_maquinaria
-        (folio, codigo_unidad, unidad, huerta_origen, huerta_destino, usuario_salida, fecha_salida, comentario_salida, odometro_salida, estado, foto_salida_url)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, 'pendiente', ?)`,
-      [folio, data.unidad, data.unidadLabel || '', huertaOrigen, data.huertaDestino, nombre, data.comentario || null, odometroSalidaValido, fotoSalidaUrl || null]
+        (folio, codigo_unidad, unidad, huerta_origen, huerta_destino, usuario_salida, fecha_salida, comentario_salida, odometro_salida, estado, foto_salida_url,
+         usuario_llegada, fecha_llegada)
+       VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, 'confirmado', ?, ?, NOW())`,
+      [folio, data.unidad, data.unidadLabel || '', huertaOrigen, data.huertaDestino, nombre, data.comentario || null, odometroSalidaValido, fotoSalidaUrl || null, nombre]
     );
-    return { success: true, folio, fotoUrl: fotoSalidaUrl };
+    await sincronizarUbicacionOrdenesAbiertas_(data.unidad, data.huertaDestino, 'el movimiento ' + folio, nombre);
+    return { success: true, folio, fotoUrl: fotoSalidaUrl, confirmado: true };
   } catch (err) {
     return { success: false, error: err.toString() };
   }
@@ -4678,11 +4683,13 @@ async function crearMovimientoPanel(code, nombreUsuario, data) {
     const fechaSalida = normalizarFechaLocal_(data.fechaSalida);
     const comentarioSalida = (data.comentarioSalida || '').toString().trim() || null;
     const odometroSalida = numeroOpcional_(data.odometroSalida);
-    const usuarioLlegada = (data.usuarioLlegada || '').toString().trim() || null;
-    const fechaLlegada = normalizarFechaLocal_(data.fechaLlegada);
     const comentarioLlegada = (data.comentarioLlegada || '').toString().trim() || null;
     const odometroLlegada = numeroOpcional_(data.odometroLlegada);
-    const estado = (data.estado || 'pendiente').toString().trim();
+    // e372 (dic-2026, Carlos): se da por confirmado en cuanto se genera. Si no traen quién/cuándo
+    // llegó, se toma quien lo registra y la fecha de salida.
+    const estado = (data.estado || 'confirmado').toString().trim();
+    const usuarioLlegada = (data.usuarioLlegada || '').toString().trim() || (estado === 'confirmado' ? usuarioSalida : null);
+    const fechaLlegada = normalizarFechaLocal_(data.fechaLlegada) || (estado === 'confirmado' ? fechaSalida : null);
 
     if (!codigoUnidad) return { success: false, error: 'Selecciona la unidad.' };
     if (!huertaOrigen || !huertaDestino) return { success: false, error: 'Selecciona la huerta de origen y destino.' };

@@ -16861,7 +16861,7 @@ function abrirModalMovimiento(mov){
     document.getElementById('mv-f-fecha-llegada').value = '';
     document.getElementById('mv-f-odo-wrap').style.display = 'none';
     document.getElementById('mv-f-foto-llegada-wrap').style.display = 'none';
-    document.getElementById('mv-f-estado').value = 'pendiente';
+    document.getElementById('mv-f-estado').value = 'confirmado'; // e372: se da por confirmado al generarse
     document.getElementById('mv-f-audit-wrap').style.display = 'none';
   }
   const statusEl = document.getElementById('mv-modal-status');
@@ -16907,7 +16907,7 @@ document.getElementById('mv-btn-save').addEventListener('click', function(){
     statusEl.className = 'maq-modal-status show err';
     return;
   }
-  if(estado === 'confirmado' && (!usuarioLlegada || !fechaLlegada)){
+  if(id && estado === 'confirmado' && (!usuarioLlegada || !fechaLlegada)){
     statusEl.textContent = 'Para marcarlo como confirmado, captura el usuario y la fecha de llegada.';
     statusEl.className = 'maq-modal-status show err';
     return;

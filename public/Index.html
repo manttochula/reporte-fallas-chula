@@ -3234,7 +3234,7 @@ document.getElementById('btn-submit-salida-mov').onclick = () => {
         showMovStatus('No se pudo registrar la salida. ' + ((res && res.error) || ''), false);
         return;
       }
-      showMovStatus('Salida registrada: ' + res.folio + '. Cuando llegue a su destino, el encargado de esa huerta debe confirmar la llegada.', true);
+      showMovStatus('Movimiento registrado y confirmado: ' + res.folio + '. El equipo ya aparece en ' + huertaDestino + '.', true);
       limpiarFormularioMovimientoSalida_();
       cargarMovimientosTab();
     })

@@ -1891,8 +1891,12 @@ function cklAbrir_(orden){
     tarjeta: c.tarjeta == null ? null : c.tarjeta, poliza: c.poliza == null ? null : c.poliza, servicio: c.servicio || '',
     items: JSON.parse(JSON.stringify(c.items || {})), observaciones: c.observaciones || ''
   };
-  var ov = document.getElementById('ckl-overlay');
-  if(!ov){ ov = document.createElement('div'); ov.id = 'ckl-overlay'; ov.className = 'ckl-overlay'; document.body.appendChild(ov); }
+  // e373: overlay NUEVO cada vez que se abre. Antes se reutilizaba y cada apertura le sumaba
+  // otro juego de listeners: al reabrir, un toque contaba doble (marcaba y desmarcaba) y el botón
+  // de la foto abría el selector dos veces (en iPhone la foto se perdía).
+  var viejo = document.getElementById('ckl-overlay'); if(viejo) viejo.parentNode.removeChild(viejo);
+  var ov = document.createElement('div'); ov.id = 'ckl-overlay'; ov.className = 'ckl-overlay'; document.body.appendChild(ov);
+  var sucio = false;
   var soloVer = !!d.cerrada;
   var siNo = function(campo, txt){
     return '<div class="ckl-sino"><span>' + txt + '</span>'
@@ -1938,7 +1942,13 @@ function cklAbrir_(orden){
     ov.querySelector('.ckl-servicio-det').innerHTML = s ? 'Incluye: ' + s.incluye.map(escapeHtml).join(' · ') : '';
   };
   pintarServicio();
-  var cerrar = function(){ ov.classList.remove('open'); document.body.style.overflow = ''; };
+  var cerrar = function(){
+    if(sucio && !soloVer && !confirm('Tienes cambios sin guardar en el check list (por ejemplo una foto). ¿Cerrar sin guardar?')) return;
+    ov.classList.remove('open'); document.body.style.overflow = '';
+  };
+  ov.addEventListener('click', function(ev){ if(ev.target.closest('.ckl-b, .ckl-todo-bien, .ckl-sn, .ckl-foto-quitar')) sucio = true; }, true);
+  ov.addEventListener('input', function(){ sucio = true; }, true);
+  ov.addEventListener('change', function(){ sucio = true; }, true);
   ov.querySelector('.ckl-cerrar').addEventListener('click', cerrar);
   if(soloVer){ ov.querySelectorAll('button.ckl-b, button.ckl-sn, .ckl-in, .ckl-nota, .ckl-foto-btn, .ckl-foto-quitar').forEach(function(el){ el.disabled = true; }); return; }
   ov.addEventListener('click', function(ev){
@@ -1958,8 +1968,7 @@ function cklAbrir_(orden){
       nota.style.display = ver ? '' : 'none'; if(ver && !nota.value) nota.focus();
       return;
     }
-    var fb = ev.target.closest('.ckl-foto-btn');
-    if(fb){ fb.parentNode.querySelector('.ckl-foto-in').click(); return; }
+    if(ev.target.closest('.ckl-foto-btn')) return; // e373: es un <label> con el input adentro: el celular abre la cámara/galería solo
     var fq = ev.target.closest('.ckl-foto-quitar');
     if(fq){
       var itq = fq.closest('.ckl-item'), kq = itq.dataset.clave;
@@ -2006,9 +2015,11 @@ function cklAbrir_(orden){
 }
 function cklFotoHtml_(val){
   var src = val.fotoData || (val.foto ? urlMedia_(val.foto) : '');
-  return (src ? '<img class="ckl-foto-mini" src="' + escapeHtml(src) + '" alt="Foto del daño"> <button type="button" class="ckl-foto-quitar">Quitar foto</button>'
-              : '<button type="button" class="ckl-foto-btn">Adjuntar foto del daño</button>')
-    + '<input type="file" class="ckl-foto-in" accept="image/*" style="display:none;">';
+  // e373: <label> con el input adentro (no display:none ni .click() por código): así lo abre bien iPhone.
+  var input = '<input type="file" class="ckl-foto-in" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">';
+  return src ? '<img class="ckl-foto-mini" src="' + escapeHtml(src) + '" alt="Foto del daño"> <button type="button" class="ckl-foto-quitar">Quitar foto</button>'
+                + ' <label class="ckl-foto-btn" style="display:inline-block;position:relative;">Cambiar foto' + input + '</label>' + '<div class="ckl-dim" style="margin-top:4px;">La foto se sube al dar <b>Guardar check list</b>.</div>'
+             : '<label class="ckl-foto-btn" style="display:inline-block;position:relative;">Adjuntar foto del daño' + input + '</label>';
 }
 function cklGuardar_(orden){
   var st = CKL_ESTADO[orden], f = st.form, ov = document.getElementById('ckl-overlay');

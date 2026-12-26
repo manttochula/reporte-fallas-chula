@@ -1903,7 +1903,7 @@ function cklAbrir_(orden){
       + '<button type="button" class="ckl-sn' + (f[campo] === true ? ' sel' : '') + '" data-campo="' + campo + '" data-v="1">Sí</button>'
       + '<button type="button" class="ckl-sn' + (f[campo] === false ? ' sel' : '') + '" data-campo="' + campo + '" data-v="0">No</button></div>';
   };
-  var h = '<div class="ckl-hoja"><div class="ckl-cab"><div><div class="ckl-h1">Check list automotriz</div>'
+  var h = '<div class="ckl-hoja"><div class="ckl-cab"><div><div class="ckl-h1">Check list automotriz <span style="font-size:11px;font-weight:400;opacity:.45;">v375</span></div>'
     + '<div class="ckl-dim">' + escapeHtml(orden) + ' · ' + escapeHtml(d.unidad) + '</div></div><button type="button" class="ckl-cerrar" aria-label="Cerrar">&times;</button></div>'
     + '<div class="ckl-dim" style="margin-bottom:10px;">' + [d.marca, d.modelo, d.color, d.placa ? 'Placa ' + d.placa : ''].filter(Boolean).map(escapeHtml).join(' · ') + '</div>'
     + '<div class="ckl-ley"><span class="ckl-chip v">✓</span> Bien <span class="ckl-chip a">!</span> Regular <span class="ckl-chip r">✕</span> Dañado (permite foto)</div>'
@@ -1962,18 +1962,19 @@ function cklAbrir_(orden){
       }
       var fotoBox = item.querySelector('.ckl-foto');
       fotoBox.style.display = f.items[clave] && f.items[clave].e === 'r' ? '' : 'none';
-      fotoBox.innerHTML = cklFotoHtml_(f.items[clave] || {}); if(ov._enlazarFotos) ov._enlazarFotos(fotoBox);
+      fotoBox.innerHTML = cklFotoHtml_(f.items[clave] || {});
       item.querySelectorAll('.ckl-b').forEach(function(x){ x.classList.toggle('sel', !!f.items[clave] && x.dataset.e === f.items[clave].e); });
       var nota = item.querySelector('.ckl-nota'); var ver = f.items[clave] && f.items[clave].e !== 'v';
       nota.style.display = ver ? '' : 'none'; if(ver && !nota.value) nota.focus();
       return;
     }
-    if(ev.target.closest('.ckl-foto-btn')) return; // e373: es un <label> con el input adentro: el celular abre la cámara/galería solo
+    var fbt = ev.target.closest('.ckl-foto-btn');
+    if(fbt){ cklInputFoto_(function(file){ tomarFoto(fbt.closest('.ckl-item'), file); }); return; }
     var fq = ev.target.closest('.ckl-foto-quitar');
     if(fq){
       var itq = fq.closest('.ckl-item'), kq = itq.dataset.clave;
       if(f.items[kq]){ delete f.items[kq].foto; delete f.items[kq].fotoData; }
-      itq.querySelector('.ckl-foto').innerHTML = cklFotoHtml_(f.items[kq] || {}); if(ov._enlazarFotos) ov._enlazarFotos(itq.querySelector('.ckl-foto'));
+      itq.querySelector('.ckl-foto').innerHTML = cklFotoHtml_(f.items[kq] || {});
       return;
     }
     var tb = ev.target.closest('.ckl-todo-bien');
@@ -2004,33 +2005,41 @@ function cklAbrir_(orden){
     var t = ev.target;
     if(t.dataset && t.dataset.campo === 'servicio'){ f.servicio = t.value; pintarServicio(); return; }
   });
-  // e374: el input de la foto se escucha DIRECTO (no por delegación desde el overlay): en iPhone
-  // el "change" de la cámara no llegaba al overlay y la foto nunca se ponía.
-  var tomarFoto = function(inp){
-    if(!inp.files || !inp.files[0] || inp._procesando) return;
-    var file = inp.files[0];
-    inp._procesando = true;
-    var itf = inp.closest('.ckl-item'), kf = itf.dataset.clave, box = itf.querySelector('.ckl-foto');
+  // e375: la foto llega por cklInputFoto_ (input fuera del overlay, como "+ Agregar fotos de la falla").
+  var tomarFoto = function(itf, file){
+    if(!itf || !file) return;
+    var kf = itf.dataset.clave, box = itf.querySelector('.ckl-foto');
     box.insertAdjacentHTML('beforeend', '<div class="ckl-dim ckl-foto-prep">Preparando foto...</div>');
     comprimirFotoChecklist_(file).then(function(dataUrl){
       if(!f.items[kf] || f.items[kf].e !== 'r') f.items[kf] = { e: 'r', nota: (f.items[kf] && f.items[kf].nota) || '' };
       f.items[kf].fotoData = dataUrl; delete f.items[kf].foto;
       sucio = true;
-      box.innerHTML = cklFotoHtml_(f.items[kf]); enlazarFotos(box);
+      box.style.display = '';
+      box.innerHTML = cklFotoHtml_(f.items[kf]);
     }).catch(function(err){
-      box.innerHTML = cklFotoHtml_(f.items[kf] || {}) + '<div class="ckl-msg err">No se pudo leer la foto' + (err && err.message ? ' (' + escapeHtml(err.message) + ')' : '') + '. Intenta con "Galería" o con otra foto.</div>';
-      enlazarFotos(box);
+      box.innerHTML = cklFotoHtml_(f.items[kf] || {}) + '<div class="ckl-msg err">No se pudo leer la foto' + (err && err.message ? ' (' + escapeHtml(err.message) + ')' : '') + '. Intenta otra vez.</div>';
     });
   };
-  var enlazarFotos = function(raiz){
-    (raiz || ov).querySelectorAll('.ckl-foto-in').forEach(function(inp){
-      if(inp._enlazado) return; inp._enlazado = true;
-      inp.addEventListener('change', function(){ tomarFoto(inp); });
-      inp.addEventListener('input', function(){ tomarFoto(inp); });
+}
+// e375: un solo <input type=file> fuera de la ventana del check list, creado igual que el de
+// "+ Agregar fotos de la falla" (display:none + click() desde el botón + listener directo).
+var CKL_FOTO_CB_ = null;
+function cklInputFoto_(cb){
+  var inp = document.getElementById('ckl-foto-global');
+  if(!inp){
+    inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'ckl-foto-global'; inp.style.display = 'none';
+    inp.addEventListener('change', function(){
+      var file = inp.files && inp.files[0];
+      var fn = CKL_FOTO_CB_; CKL_FOTO_CB_ = null;
+      inp.value = '';
+      if(file && fn) fn(file);
     });
-  };
-  enlazarFotos(ov);
-  ov._enlazarFotos = enlazarFotos;
+    document.body.appendChild(inp);
+  }
+  CKL_FOTO_CB_ = cb;
+  inp.value = '';
+  inp.click();
 }
 // e374: comprime la foto del check list. Primero con URL de objeto (más ligero en iPhone con
 // fotos grandes); si el navegador no la puede dibujar, se manda tal cual (si pesa menos de 8 MB).
@@ -2063,11 +2072,11 @@ function comprimirFotoChecklist_(file){
 }
 function cklFotoHtml_(val){
   var src = val.fotoData || (val.foto ? urlMedia_(val.foto) : '');
-  // e373: <label> con el input adentro (no display:none ni .click() por código): así lo abre bien iPhone.
-  var input = '<input type="file" class="ckl-foto-in" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">';
+  // e375: igual que "+ Agregar fotos de la falla" (que sí funciona en iPhone): un botón que abre un
+  // input de archivo que vive FUERA de la ventana del check list (ver cklInputFoto_).
   return src ? '<img class="ckl-foto-mini" src="' + escapeHtml(src) + '" alt="Foto del daño"> <button type="button" class="ckl-foto-quitar">Quitar foto</button>'
-                + ' <label class="ckl-foto-btn" style="display:inline-block;position:relative;">Cambiar foto' + input + '</label>' + '<div class="ckl-dim" style="margin-top:4px;">La foto se sube al dar <b>Guardar check list</b>.</div>'
-             : '<label class="ckl-foto-btn" style="display:inline-block;position:relative;">Adjuntar foto del daño' + input + '</label>';
+                + ' <button type="button" class="ckl-foto-btn">Cambiar foto</button>' + '<div class="ckl-dim" style="margin-top:4px;">La foto se sube al dar <b>Guardar check list</b>.</div>'
+             : '<button type="button" class="ckl-foto-btn">Adjuntar foto del daño</button>';
 }
 function cklGuardar_(orden){
   var st = CKL_ESTADO[orden], f = st.form, ov = document.getElementById('ckl-overlay');

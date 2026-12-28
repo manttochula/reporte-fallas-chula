@@ -2396,7 +2396,8 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
   const lista = ords.map((o) => o.orden);
   const [nec] = await pool.query(
     `SELECT rn.orden, rn.refaccion_id, COALESCE(ref.descripcion, rn.texto_libre) AS pieza, rn.cantidad, COALESCE(rn.entregado, 0) AS entregado,
-            (rn.refaccion_id IS NULL AND rn.origen = 'preventivo' AND rn.texto_libre = 'Aceite') AS de_almacen
+            ((rn.refaccion_id IS NULL AND rn.origen = 'preventivo' AND rn.texto_libre = 'Aceite')
+              OR (rn.origen = 'preventivo' AND EXISTS (SELECT 1 FROM categorias_refacciones ca WHERE ca.id = ref.categoria_id AND LOWER(ca.nombre) LIKE 'aceite%'))) AS de_almacen
        FROM reportes_refacciones_necesarias rn LEFT JOIN refacciones ref ON ref.id = rn.refaccion_id WHERE rn.orden IN (?) ORDER BY rn.id`, [lista]);
   const [aut] = await pool.query(
     `SELECT s.orden, sci.refaccion_id, ref.descripcion AS pieza, sci.cantidad, ri.precio_cotizado AS precio, ri.iva_pct, r.descuento_pct, ri.fecha_entrega, p.nombre AS proveedor
@@ -12397,6 +12398,65 @@ async function eliminarModelo(code, nombreUsuario, id) {
   return { success: true };
 }
 
+// e379 (dic-2026, Carlos): "la versión T y la que no tiene la T son los mismos equipos, únelos".
+// Une el modelo ORIGEN en el DESTINO y borra el origen: equipos, refacciones compatibles, reglas de
+// preventivo (si el destino ya tiene ese tipo de preventivo, se queda la del destino y se le pasan las
+// refacciones que le falten, los servicios por equipo, el historial de órdenes y los ajustes por
+// equipo), catálogos de partes y llantas por modelo. Todo en una transacción.
+async function unirModelos(code, nombreUsuario, origenId, destinoId) {
+  await requierePermisoPanel_(code, nombreUsuario, PESTANAS_CATALOGO_MARCAS_, 'capturar');
+  const o = Number(origenId), d = Number(destinoId);
+  if (!o || !d || o === d) return { success: false, error: 'Elige dos modelos distintos.' };
+  const [mods] = await pool.query('SELECT id, nombre, marca_id FROM modelos_refacciones WHERE id IN (?, ?)', [o, d]);
+  const mo = mods.find((m) => m.id === o), md = mods.find((m) => m.id === d);
+  if (!mo || !md) return { success: false, error: 'No se encontró uno de los modelos.' };
+  const conn = await pool.getConnection();
+  const r = { equipos: 0, refacciones: 0, reglasMovidas: 0, reglasUnidas: 0 };
+  try {
+    await conn.beginTransaction();
+    const [eq] = await conn.query('UPDATE maquinaria SET modelo_id = ? WHERE modelo_id = ?', [d, o]);
+    r.equipos = eq.affectedRows;
+    const [rm] = await conn.query('INSERT IGNORE INTO refacciones_modelos (refaccion_id, modelo_id) SELECT refaccion_id, ? FROM refacciones_modelos WHERE modelo_id = ?', [d, o]);
+    r.refacciones = rm.affectedRows;
+    await conn.query('DELETE FROM refacciones_modelos WHERE modelo_id = ?', [o]);
+    const [ro] = await conn.query('SELECT id, tipo_preventivo_id FROM mantenimiento_reglas WHERE modelo_id = ?', [o]);
+    for (const reg of ro) {
+      const [dest] = await conn.query('SELECT id FROM mantenimiento_reglas WHERE modelo_id = ? AND tipo_preventivo_id <=> ? LIMIT 1', [d, reg.tipo_preventivo_id]);
+      if (!dest.length) { await conn.query('UPDATE mantenimiento_reglas SET modelo_id = ? WHERE id = ?', [d, reg.id]); r.reglasMovidas++; continue; }
+      const did = dest[0].id;
+      await conn.query(`INSERT INTO mantenimiento_regla_refacciones (regla_id, refaccion_id, cantidad)
+        SELECT ?, a.refaccion_id, a.cantidad FROM mantenimiento_regla_refacciones a
+         WHERE a.regla_id = ? AND NOT EXISTS (SELECT 1 FROM mantenimiento_regla_refacciones b WHERE b.regla_id = ? AND b.refaccion_id = a.refaccion_id)`, [did, reg.id, did]);
+      await conn.query(`UPDATE mantenimiento_servicios s SET s.regla_id = ? WHERE s.regla_id = ?
+         AND NOT EXISTS (SELECT 1 FROM (SELECT codigo_unidad FROM mantenimiento_servicios WHERE regla_id = ?) x WHERE x.codigo_unidad = s.codigo_unidad)`, [did, reg.id, did]);
+      await conn.query('UPDATE mantenimiento_ordenes SET regla_id = ? WHERE regla_id = ?', [did, reg.id]);
+      await conn.query('UPDATE IGNORE mantenimiento_unidad_reglas SET regla_id = ? WHERE regla_id = ?', [did, reg.id]);
+      await conn.query('DELETE FROM mantenimiento_unidad_reglas WHERE regla_id = ?', [reg.id]);
+      await conn.query('DELETE FROM mantenimiento_servicios WHERE regla_id = ?', [reg.id]);
+      await conn.query('DELETE FROM mantenimiento_regla_refacciones WHERE regla_id = ?', [reg.id]);
+      await conn.query('DELETE FROM mantenimiento_reglas WHERE id = ?', [reg.id]);
+      r.reglasUnidas++;
+    }
+    await conn.query('UPDATE manuales_partes SET modelo_id = ? WHERE modelo_id = ?', [d, o]);
+    const [lld] = await conn.query('SELECT modelo_id FROM llantas_modelos WHERE modelo_id = ?', [d]);
+    if (!lld.length) {
+      await conn.query('UPDATE llantas_modelos SET modelo_id = ? WHERE modelo_id = ?', [d, o]);
+      await conn.query('UPDATE llantas_modelo_refacciones SET modelo_id = ? WHERE modelo_id = ?', [d, o]);
+    } else {
+      await conn.query('DELETE FROM llantas_modelos WHERE modelo_id = ?', [o]);
+      await conn.query('DELETE FROM llantas_modelo_refacciones WHERE modelo_id = ?', [o]);
+    }
+    await conn.query('DELETE FROM modelos_refacciones WHERE id = ?', [o]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    return { success: false, error: err.toString() };
+  } finally { conn.release(); }
+  await registrarAuditoria_('modelos_refacciones', d, 'unir', nombreUsuario,
+    'Se unió "' + mo.nombre + '" (id ' + o + ') en "' + md.nombre + '": ' + r.equipos + ' equipo(s), ' + r.refacciones + ' refacción(es), ' + r.reglasMovidas + ' regla(s) movida(s), ' + r.reglasUnidas + ' regla(s) unida(s)');
+  return Object.assign({ success: true }, r);
+}
+
 // ---------------------------------------------------------------
 // Proveedores: catálogo de contacto (dentro de la pestaña "Refacciones")
 // ---------------------------------------------------------------
@@ -14937,6 +14997,10 @@ async function getOrdenesPorCotizar(code, nombreUsuario) {
       WHERE rp.fecha_salida IS NULL AND COALESCE(rn.entregado, 0) = 0
         -- e377 (dic-2026, Carlos): el aceite de los preventivos sale del almacén; no se cotiza por orden.
         AND NOT (rn.refaccion_id IS NULL AND rn.origen = 'preventivo' AND rn.texto_libre = 'Aceite')
+        -- e378: tampoco el aceite del catálogo (categoría Aceite) que trae la regla del preventivo.
+        AND NOT (rn.origen = 'preventivo' AND rn.refaccion_id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM refacciones ra JOIN categorias_refacciones ca ON ca.id = ra.categoria_id
+               WHERE ra.id = rn.refaccion_id AND LOWER(ca.nombre) LIKE 'aceite%'))
         AND NOT (rn.refaccion_id IS NOT NULL AND EXISTS (
               SELECT 1 FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items i ON i.solicitud_id = s.id
                WHERE s.orden = rp.orden AND s.estado <> 'cancelada' AND i.refaccion_id = rn.refaccion_id))
@@ -15624,7 +15688,15 @@ async function crearOrdenDesdeRegla_(reglaId, codigoUnidad, data) {
     // ligar a un no. de parte del catálogo de Refacciones — no es una
     // refacción ahí), con la cantidad en litros, para que se vea y se
     // cuente junto con las demás en el botón "+ piezas".
-    if (regla.aceite_litros) {
+    // e378: si la regla ya trae su aceite del catálogo (categoría Aceite), no se agrega además el texto.
+    let traeAceite = false;
+    if (asignadas.length) {
+      const [ac] = await pool.query(
+        "SELECT COUNT(*) AS n FROM refacciones r JOIN categorias_refacciones c ON c.id = r.categoria_id WHERE r.id IN (?) AND LOWER(c.nombre) LIKE 'aceite%'",
+        [asignadas.map((a) => a.RefaccionId)]);
+      traeAceite = Number(ac[0].n) > 0;
+    }
+    if (regla.aceite_litros && !traeAceite) {
       filas.push([orden, null, 'Aceite', Number(regla.aceite_litros), 'preventivo', null]);
     }
     if (filas.length > 0) {
@@ -18076,6 +18148,7 @@ module.exports = {
   crearOrdenPanel,
   getReportes,
   guardarManoObraMontajeLlantas,
+  unirModelos,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

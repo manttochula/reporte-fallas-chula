@@ -27577,8 +27577,28 @@ function renderModelosDeMarcaLista(marcaId){
     return;
   }
   ul.innerHTML = modelos.map(function(m){
-    return '<li>' + escapeHtml(m.Nombre) + '<button type="button" class="mnt-ref-quitar modelo-quitar" data-id="' + m.Id + '" title="Eliminar modelo">✕</button></li>';
+    return '<li>' + escapeHtml(m.Nombre) + '<span><button type="button" class="export-btn modelo-unir" data-id="' + m.Id + '" title="Es el mismo modelo que otro: pasa sus equipos, refacciones y preventivos al otro y lo borra" style="padding:2px 8px;font-size:11px;margin-right:6px;">Unir con…</button><button type="button" class="mnt-ref-quitar modelo-quitar" data-id="' + m.Id + '" title="Eliminar modelo">✕</button></span></li>';
   }).join('');
+  // e379: unir dos modelos que son el mismo (p. ej. "3320" y "T-3320").
+  ul.querySelectorAll('.modelo-unir').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      const origen = modelos.find(function(m){ return String(m.Id) === btn.dataset.id; });
+      const otros = modelos.filter(function(m){ return m !== origen; });
+      const txt = prompt('Unir "' + origen.Nombre + '" con cuál modelo (se queda ese y "' + origen.Nombre + '" se borra).\nEscribe el nombre exacto:\n\n' + otros.map(function(m){ return '• ' + m.Nombre; }).join('\n'));
+      if(txt === null) return;
+      const destino = otros.find(function(m){ return (m.Nombre || '').trim().toUpperCase() === String(txt).trim().toUpperCase(); });
+      if(!destino){ alert('No encontré el modelo "' + txt + '" en esta marca.'); return; }
+      if(!confirm('¿Unir "' + origen.Nombre + '" en "' + destino.Nombre + '"?\n\nSus equipos, refacciones compatibles, preventivos (con su historial), catálogos y llantas pasan a "' + destino.Nombre + '" y "' + origen.Nombre + '" se borra.')) return;
+      google.script.run
+        .withSuccessHandler(function(r){
+          if(!r || !r.success){ alert((r && r.error) || 'No se pudo unir.'); return; }
+          alert('Listo: ' + r.equipos + ' equipo(s), ' + r.refacciones + ' refacción(es), ' + (r.reglasMovidas + r.reglasUnidas) + ' preventivo(s) pasaron a "' + destino.Nombre + '".');
+          cargarModelos(); cargarRefacciones(); renderModelosDeMarcaLista(marcaId);
+        })
+        .withFailureHandler(function(e){ alert((e && e.message) || 'No se pudo unir.'); })
+        .unirModelos(ACCESS_CODE, PANEL_USUARIO, origen.Id, destino.Id);
+    });
+  });
   ul.querySelectorAll('.modelo-quitar').forEach(function(btn){
     btn.addEventListener('click', function(){
       if(!confirm('¿Eliminar este modelo? Se quitará también de cualquier refacción que lo tenga marcado como compatible.')) return;

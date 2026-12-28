@@ -118,12 +118,27 @@ function baseYCantidad(texto) {
   const m = String(texto || '').match(/\((?:lleva\s+)?(\d+)(?:\s+juego)?\)\s*$/i);
   return { base: normTxt_(String(texto || '').replace(/\s*\([^)]*\)\s*$/, '')), cantidad: m ? Number(m[1]) || 1 : 1 };
 }
+// e376 (dic-2026, Carlos): nombre de la refacción para los puntos cuyo texto no es el nombre de la
+// pieza (p. ej. "Delantera izquierda" → BALATAS DELANTERAS). Las de suspensión se buscan por su texto.
+// Los que no son pieza física (carrocería, alineación, balanceo, rotación, presión) no tienen refacción.
+const REFACCION_DE_PUNTO = {
+  parabrisas: 'PARABRISAS', limpiaparabrisas: 'PLUMAS LIMPIAPARABRISAS', espejos: 'ESPEJO LATERAL',
+  luces_interior: 'FOCO DE INTERIOR', luces_freno: 'FOCO DE FRENO', luces_intermitentes: 'FOCO INTERMITENTE', luces_direccionales: 'FOCO DIRECCIONAL',
+  freno_di: 'BALATAS DELANTERAS', freno_dd: 'BALATAS DELANTERAS', freno_ti: 'BALATAS TRASERAS', freno_td: 'BALATAS TRASERAS',
+  llanta_desgaste: 'LLANTA', bateria: 'BATERIA',
+  aceite: 'ACEITE DE MOTOR', transmision: 'ACEITE DE TRANSMISION', liquido_frenos: 'LIQUIDO DE FRENOS',
+  filtro_aire: 'FILTRO DE AIRE', filtro_cabina: 'FILTRO DE CABINA', anticongelante: 'ANTICONGELANTE',
+};
+const SIN_REFACCION = ['carroceria', 'llanta_alineacion', 'llanta_balanceo', 'llanta_rotacion', 'llanta_presion'];
 // refacciones: [{id, codigo, descripcion}] del modelo de la unidad. Regresa { clave: {id, codigo, descripcion, cantidad} }.
 function ligarRefacciones(refacciones) {
   const lista = (refacciones || []).map((r) => Object.assign({}, r, { _n: normTxt_(r.descripcion) })).sort((a, b) => a.id - b.id);
   const out = {};
   SECCIONES.forEach((s) => s.items.forEach(([id, texto]) => {
-    const { base, cantidad } = baseYCantidad(texto);
+    if (SIN_REFACCION.indexOf(id) !== -1) return;
+    const bc = baseYCantidad(texto);
+    const base = REFACCION_DE_PUNTO[id] ? normTxt_(REFACCION_DE_PUNTO[id]) : bc.base;
+    const cantidad = bc.cantidad;
     if (base.length < 4) return;
     const r = lista.find((x) => x._n === base || x._n.indexOf(base + ' ') === 0);
     if (r) out[id] = { id: r.id, codigo: r.codigo || '', descripcion: r.descripcion || '', cantidad };
@@ -131,4 +146,4 @@ function ligarRefacciones(refacciones) {
   return out;
 }
 
-module.exports = { SECCIONES, SERVICIOS, ESTADOS, ETIQUETAS, limpiarChecklist, porPedir, baseYCantidad, ligarRefacciones };
+module.exports = { SECCIONES, SERVICIOS, ESTADOS, ETIQUETAS, limpiarChecklist, porPedir, baseYCantidad, ligarRefacciones, REFACCION_DE_PUNTO, SIN_REFACCION };

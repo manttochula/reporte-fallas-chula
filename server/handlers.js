@@ -1299,9 +1299,14 @@ async function revisarChecklistAutomotriz(code, nombreUsuario, orden, claves) {
     // si no, como texto libre (se liga después con "Ligar a refacción").
     const [[rep]] = await pool.query('SELECT codigo_unidad FROM reportes WHERE orden = ?', [orden]);
     const mapa = await refaccionesChecklist_(rep && rep.codigo_unidad);
-    await pool.query(
+    // e376: dos puntos con la misma refacción (p. ej. balata delantera izq. y der. = un juego de
+    // BALATAS DELANTERAS) entran una sola vez; ni se repite la que la orden ya trae.
+    const [yaEnOrden] = await pool.query('SELECT refaccion_id FROM reportes_refacciones_necesarias WHERE orden = ? AND refaccion_id IS NOT NULL', [orden]);
+    const vistas = new Set(yaEnOrden.map((x) => x.refaccion_id));
+    const filasIns = nuevas.filter((p) => { const ref = mapa[p.clave]; if (!ref) return true; if (vistas.has(ref.id)) return false; vistas.add(ref.id); return true; });
+    if (filasIns.length) await pool.query(
       'INSERT INTO reportes_refacciones_necesarias (orden, refaccion_id, texto_libre, cantidad, origen, capturado_por, entregado, entregado_por, entregado_en) VALUES ?',
-      [nuevas.map((p) => {
+      [filasIns.map((p) => {
         const ref = mapa[p.clave];
         return ref ? [orden, ref.id, null, ref.cantidad, 'checklist', quien, 0, null, null]
           : [orden, null, (p.texto.replace(/\s*\([^)]*\)\s*$/, '') + (p.nota ? ': ' + p.nota : '') + ' (check list)').slice(0, 255), cklAuto_.baseYCantidad(p.texto).cantidad, 'checklist', quien, 0, null, null];

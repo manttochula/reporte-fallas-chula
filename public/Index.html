@@ -2301,7 +2301,7 @@ function ejCuando_(o){
   else if(o.clave === 'cotizando') t.push('falta cotizar/autorizar refacciones');
   return t.length ? t.join(' · ') : 'Todavía sin fecha de reparación';
 }
-var EJ_PIEZA_TXT_ = { entregada: 'Entregada', autorizada: 'Autorizada', cotizando: 'En cotización', por_cotizar: 'Por cotizar' };
+var EJ_PIEZA_TXT_ = { entregada: 'Entregada', autorizada: 'Autorizada', cotizando: 'En cotización', por_cotizar: 'Por cotizar', almacen: 'Del almacén' };
 function ejTarjeta_(o){
   var d = document.createElement('div');
   d.className = 'mr-ticket';

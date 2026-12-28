@@ -2395,7 +2395,8 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
   if (!ords.length) return { success: true, huertas, dias, ordenes: [] };
   const lista = ords.map((o) => o.orden);
   const [nec] = await pool.query(
-    `SELECT rn.orden, rn.refaccion_id, COALESCE(ref.descripcion, rn.texto_libre) AS pieza, rn.cantidad, COALESCE(rn.entregado, 0) AS entregado
+    `SELECT rn.orden, rn.refaccion_id, COALESCE(ref.descripcion, rn.texto_libre) AS pieza, rn.cantidad, COALESCE(rn.entregado, 0) AS entregado,
+            (rn.refaccion_id IS NULL AND rn.origen = 'preventivo' AND rn.texto_libre = 'Aceite') AS de_almacen
        FROM reportes_refacciones_necesarias rn LEFT JOIN refacciones ref ON ref.id = rn.refaccion_id WHERE rn.orden IN (?) ORDER BY rn.id`, [lista]);
   const [aut] = await pool.query(
     `SELECT s.orden, sci.refaccion_id, ref.descripcion AS pieza, sci.cantidad, ri.precio_cotizado AS precio, ri.iva_pct, r.descuento_pct, ri.fecha_entrega, p.nombre AS proveedor
@@ -2425,6 +2426,7 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
       const llega = a && a.fecha_entrega ? fechaSoloOrNull(a.fecha_entrega) : null;
       let estado;
       if (Number(n.entregado)) estado = 'entregada';
+      else if (Number(n.de_almacen)) estado = 'almacen'; // e377: aceite del preventivo, sale del almacén
       else if (a) estado = 'autorizada';
       else if (n.refaccion_id && cot.has(String(n.refaccion_id))) estado = 'cotizando';
       else estado = 'por_cotizar';
@@ -2436,7 +2438,7 @@ async function getOrdenesEjecutivo(nombre, token, diasCerradas) {
     });
     const tO = tie.filter((t) => t.orden === o.orden);
     const trabajando = tO.filter((t) => !t.fin).map((t) => t.mecanico);
-    const pendientes = piezas.filter((p) => p.estado !== 'entregada');
+    const pendientes = piezas.filter((p) => p.estado !== 'entregada' && p.estado !== 'almacen');
     const llegadas = pendientes.filter((p) => p.llega).map((p) => p.llega).sort();
     let estatus, clave;
     if (o.fecha_salida) { estatus = 'Reparada'; clave = 'cerrada'; }
@@ -14933,6 +14935,8 @@ async function getOrdenesPorCotizar(code, nombreUsuario) {
        JOIN reportes_refacciones_necesarias rn ON rn.orden = rp.orden
        LEFT JOIN refacciones ref ON ref.id = rn.refaccion_id
       WHERE rp.fecha_salida IS NULL AND COALESCE(rn.entregado, 0) = 0
+        -- e377 (dic-2026, Carlos): el aceite de los preventivos sale del almacén; no se cotiza por orden.
+        AND NOT (rn.refaccion_id IS NULL AND rn.origen = 'preventivo' AND rn.texto_libre = 'Aceite')
         AND NOT (rn.refaccion_id IS NOT NULL AND EXISTS (
               SELECT 1 FROM solicitudes_cotizacion s JOIN solicitud_cotizacion_items i ON i.solicitud_id = s.id
                WHERE s.orden = rp.orden AND s.estado <> 'cancelada' AND i.refaccion_id = rn.refaccion_id))

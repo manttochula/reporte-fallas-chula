@@ -411,12 +411,37 @@ function isoOrNull(v) {
 
 // Convierte el valor de un <input type="datetime-local"> (ej. "2026-09-10T14:30")
 // al formato que espera una columna DATETIME de MySQL ("2026-09-10 14:30:00").
+// e382 (dic-2026): en Render la base guarda las fechas en UTC (NOW() del servidor y lo que manda la app),
+// pero el Panel manda la hora LOCAL de México ("2026-12-28T18:04"). Antes se guardaba tal cual,
+// así que todo lo capturado/editado en el Panel quedaba 6 h corrido (y al editar una carga de la
+// app se recorría 6 h para atrás). Ahora la hora local se pasa a UTC antes de guardar.
+const ZONA_CAPTURA_ = 'America/Mexico_City';
+function offsetZonaMin_(fechaUtc) {
+  const p = {};
+  new Intl.DateTimeFormat('en-US', { timeZone: ZONA_CAPTURA_, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(fechaUtc).forEach((x) => { p[x.type] = x.value; });
+  const comoUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+  return Math.round((comoUtc - fechaUtc.getTime()) / 60000); // México: -360
+}
+// mysql2 lee y escribe DATETIME en la zona del proceso (en Render es UTC): el texto que se guarda
+// se arma en esa misma zona para que el instante cuadre en cualquier servidor.
+function utcSql_(d) {
+  const p2 = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
 function normalizarFechaLocal_(v) {
   if (!v) return null;
-  let s = String(v).trim().replace('T', ' ');
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : utcSql_(v);
+  let s = String(v).trim();
   if (!s) return null;
-  if (s.length === 16) s += ':00'; // "YYYY-MM-DD HH:MM" -> agrega segundos
-  return s;
+  // Ya trae zona (Z o ±hh:mm): es un instante exacto.
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) && s.length > 10) { const d = new Date(s); return isNaN(d.getTime()) ? null : utcSql_(d); }
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return s.replace('T', ' ');
+  const comoUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  let off = offsetZonaMin_(new Date(comoUtc));
+  off = offsetZonaMin_(new Date(comoUtc - off * 60000));
+  return utcSql_(new Date(comoUtc - off * 60000));
 }
 
 // Para columnas DATE (sin hora, como solicitud_cotizacion_respuesta_items.fecha_entrega):

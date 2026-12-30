@@ -1010,6 +1010,7 @@
           <div class="avance-chip" id="avance-chip-estado">Sin registrar avance ahora</div>
           <div class="avance-chip avance-gps-chip" id="avance-gps-precision" style="display:none;"></div>
           <div class="avance-aviso" id="avance-sync-estado" style="display:none; padding-top:6px;"></div>
+          <div id="avance-aplicacion" style="display:none;margin:10px 0;padding:10px 12px;border:1px solid #2e7d32;border-radius:10px;background:rgba(46,125,50,0.08);"></div>
           <button type="button" class="submit-btn" id="avance-btn-iniciar">Iniciar avance</button>
           <button type="button" class="avance-btn-secundario" id="avance-btn-terminar" style="display:none;">Terminar avance</button>
           <div class="status" id="avance-rastreo-status"></div>
@@ -4520,6 +4521,66 @@ function avanceReanudarSiHayAbierto_(){
 }
 
 // Pone la pantalla en modo "registrando" (botón Terminar, selects bloqueados).
+// e384 (dic-2026, Carlos + gerente técnico): si la actividad del recorrido es de una APLICACIÓN programada
+// (Panel → Aplicaciones), se ve aquí su mezcla por tanque y el operador registra cada carga (turbina de 1,500 L,
+// o la 1ª/2ª carga del aguilón). Sin señal las cargas se guardan en el celular y se mandan después.
+var AVANCE_APL = null, AVANCE_APL_COLA_KEY = 'avance_apl_cargas_pendientes';
+function avanceAplCola_(){ try { return JSON.parse(localStorage.getItem(AVANCE_APL_COLA_KEY) || '[]'); } catch(e){ return []; } }
+function avanceAplGuardarCola_(c){ try { localStorage.setItem(AVANCE_APL_COLA_KEY, JSON.stringify(c)); } catch(e){} }
+function avanceAplEnviarCola_(){
+  var cola = avanceAplCola_(); if(!cola.length || navigator.onLine === false) return Promise.resolve();
+  var c = cola[0];
+  return new Promise(function(res){
+    google.script.run.withSuccessHandler(function(r){
+      if(r && (r.success || /ya no está activa|30 días/.test(r.error || ''))){ avanceAplGuardarCola_(avanceAplCola_().filter(function(x){ return x.idLocal !== c.idLocal; })); res(avanceAplEnviarCola_()); }
+      else res();
+    }).withFailureHandler(function(){ res(); }).registrarCargaAplicacionApp(c);
+  });
+}
+window.addEventListener('online', function(){ avanceAplEnviarCola_().then(function(){ if(AVANCE_SESION_ACTUAL) avanceAplicacionMostrar_(AVANCE_SESION_ACTUAL); }); });
+setTimeout(avanceAplEnviarCola_, 4000);
+function avanceAplNum_(n){ return Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 }); }
+function avanceAplCant_(v, u){ if(v === null || v === undefined) return '—'; var n = Number(v); if(n > 0 && n < 1) return avanceAplNum_(n * 1000) + ' ' + (u === 'kg' ? 'g' : 'ml'); return avanceAplNum_(n) + ' ' + (u || 'L'); }
+function avanceAplicacionPintar_(){
+  var box = document.getElementById('avance-aplicacion'), a = AVANCE_APL;
+  if(!a){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = '';
+  var inpPrev = document.getElementById('avance-apl-litros'), litrosPrev = inpPrev && inpPrev.value ? inpPrev.value : null;
+  var pend = avanceAplCola_().filter(function(x){ return x.aplicacionId === a.id; });
+  var cap = a.capacidadTanque || 1500;
+  box.innerHTML = '<div style="font-weight:700;">🧪 Aplicación ' + escapeHtmlApp_(a.codigo || a.folio) + '</div>' +
+    (a.justificacion ? '<div class="avance-aviso" style="padding:2px 0;">' + escapeHtmlApp_(a.justificacion) + '</div>' : '') +
+    '<div style="font-size:13px;margin:6px 0 4px;">Mezcla por tanque de <b>' + avanceAplNum_(cap) + ' L</b>' + (a.aguaHa ? ' · ' + avanceAplNum_(a.aguaHa) + ' L/ha' : '') + ':</div>' +
+    '<ol style="margin:0 0 6px 18px;padding:0;font-size:13px;">' + a.productos.map(function(p){ return '<li>' + (p.funcion ? escapeHtmlApp_(p.funcion) + ': ' : '') + '<b>' + escapeHtmlApp_(p.nombre) + '</b> — ' + avanceAplCant_(p.porTanque, p.unidad) + '</li>'; }).join('') + '</ol>' +
+    '<div style="font-size:13px;">Cargas de hoy: <b>' + (a.cargasHoy + pend.length) + '</b> (' + avanceAplNum_(a.litrosHoy + pend.reduce(function(s, x){ return s + Number(x.litros); }, 0)) + ' L)' + (pend.length ? ' · ' + pend.length + ' sin enviar' : '') + '</div>' +
+    '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input type="number" id="avance-apl-litros" value="' + (litrosPrev || cap) + '" min="1" step="1" style="width:110px;font-size:16px;padding:8px;"> <span>L</span>' +
+    '<button type="button" class="avance-btn-secundario" id="avance-apl-carga" style="margin:0;flex:1;">+ Registrar carga</button></div>' +
+    '<div class="status" id="avance-apl-status"></div>';
+  document.getElementById('avance-apl-carga').addEventListener('click', function(){
+    var litros = Number(document.getElementById('avance-apl-litros').value);
+    var st = document.getElementById('avance-apl-status');
+    if(!(litros > 0)){ st.textContent = 'Escribe los litros de la carga.'; st.className = 'status show err'; return; }
+    var s = AVANCE_SESION_ACTUAL || {};
+    var c = { nombre: localStorage.getItem('reporte_usuario') || s.nombre || '', aplicacionId: a.id, litros: litros, codigoUnidad: s.codigoUnidad || '', idLocal: 'cg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8), momentoMs: Date.now() };
+    var cola = avanceAplCola_(); cola.push(c); avanceAplGuardarCola_(cola);
+    st.textContent = '✓ Carga de ' + avanceAplNum_(litros) + ' L registrada' + (navigator.onLine === false ? ' (se envía cuando haya señal)' : ''); st.className = 'status show ok';
+    avanceAplicacionPintar_();
+    document.getElementById('avance-apl-status').textContent = st.textContent; document.getElementById('avance-apl-status').className = 'status show ok';
+    avanceAplEnviarCola_().then(function(){ avanceAplicacionMostrar_(AVANCE_SESION_ACTUAL, true); });
+  });
+}
+function escapeHtmlApp_(t){ return String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, function(ch){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); }
+function avanceAplicacionMostrar_(sesion, conservarMensaje){
+  if(!sesion || !sesion.trabajo || !sesion.huerta){ AVANCE_APL = null; avanceAplicacionPintar_(); return; }
+  var nombre = localStorage.getItem('reporte_usuario') || sesion.nombre || '';
+  if(navigator.onLine === false){ avanceAplicacionPintar_(); return; }
+  google.script.run.withSuccessHandler(function(r){
+    var msg = conservarMensaje && document.getElementById('avance-apl-status') ? document.getElementById('avance-apl-status').outerHTML : '';
+    AVANCE_APL = r && r.success ? r.aplicacion : AVANCE_APL;
+    avanceAplicacionPintar_();
+    if(msg && document.getElementById('avance-apl-status')) document.getElementById('avance-apl-status').outerHTML = msg;
+  }).withFailureHandler(function(){ avanceAplicacionPintar_(); }).getAplicacionActivaApp(nombre, sesion.huerta, sesion.trabajo);
+}
 function avanceMostrarSesionActiva_(sesion){
   // e380: que se vea con qué equipo y actividad se está registrando (al retomar salían vacíos).
   try {
@@ -4564,6 +4625,7 @@ function avanceMostrarSesionActiva_(sesion){
     selEquipo.value = sesion.codigoUnidad;
   }
   if(sesion.porcentaje !== null && sesion.porcentaje !== undefined) document.getElementById('avance-f-porcentaje').value = sesion.porcentaje;
+  avanceAplicacionMostrar_(sesion); // e384
   var chip = document.getElementById('avance-chip-estado');
   chip.textContent = 'Registrando avance... (' + AVANCE_PUNTOS_SESION.length + ' puntos)';
   chip.classList.add('activo');
@@ -4940,6 +5002,7 @@ function avanceDetenerRastreoSiActivo_(){
   if(!sesion) return paro;
   AVANCE_SESION_ACTUAL = null;
   AVANCE_SESION_ID = null;
+  avanceAplicacionMostrar_(null); // e384
   document.getElementById('avance-btn-iniciar').style.display = '';
   document.getElementById('avance-btn-terminar').style.display = 'none';
   document.getElementById('avance-f-equipo').disabled = false;

@@ -54,7 +54,7 @@ const TALLER_ACCESS_CODE = process.env.TALLER_ACCESS_CODE || 'Operacion';
 // Carlos le dé este permiso.
 // 'costo_refacciones' (nov-2026) no es pestaña: es el permiso para ver la columna
 // "Costo refacciones" en Órdenes (lo ya registrado como gasto en Comercial).
-const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores', 'inocuidad', 'mecanicos'];
+const PESTANAS_PANEL = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'usuarios', 'avance_huerta', 'indicadores', 'seguros', 'verificaciones', 'costo_refacciones', 'gps', 'operadores', 'inocuidad', 'mecanicos', 'aplicaciones'];
 
 // Verifica primero la clave compartida del Panel (igual que antes, como
 // primera barrera), y luego el permiso específico de ESE usuario para la(s)
@@ -10502,7 +10502,7 @@ async function guardarHectareasCuadro(code, nombreUsuario, cuadroId, hectareas) 
 function claveActividad_(t) { return (t || '').toString().trim().toLowerCase(); }
 
 async function getActividadesCatalogo(code, nombreUsuario, huerta) {
-  await requierePermisoPanel_(code, nombreUsuario, 'avance_huerta', 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'aplicaciones'], 'visualizar');
   const nombreHuerta = (huerta || '').toString().trim().toLowerCase();
   const [rows] = await pool.query('SELECT id, huerta, trabajo, intervalo_surcos, creado_por, creado_en FROM actividades_catalogo ORDER BY id');
   const porClave = new Map();
@@ -10641,7 +10641,7 @@ async function guardarColorEquipoMapa(code, nombreUsuario, codigoUnidad, color) 
 }
 
 async function getRecursosParaAvanceHuerta(code, nombreUsuario) {
-  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar'); // dic-2026: también Inocuidad
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad', 'aplicaciones'], 'visualizar'); // dic-2026: también Inocuidad y Aplicaciones
   const r = await equiposAvanceHuerta_();
   const equipos = r.equipos.map((e) => ({ codigo: e.codigo, unidad: e.unidad }));
   const implementos = r.implementos;
@@ -10682,7 +10682,7 @@ async function asignarActividadCatalogoACuadros(code, nombreUsuario, huerta, act
   const intervalo = intervaloSurcosValido_(catalogo[0].intervalo_surcos);
 
   const [yaAsignados] = await pool.query(
-    'SELECT cuadro_id FROM huerta_actividades WHERE actividad_catalogo_id = ? AND cuadro_id IN (?)',
+    'SELECT cuadro_id FROM huerta_actividades WHERE actividad_catalogo_id = ? AND cuadro_id IN (?) AND aplicacion_id IS NULL', // e383: las de una aplicación no cuentan
     [catalogoId, lista]
   );
   const yaAsignadosSet = new Set(yaAsignados.map((r) => r.cuadro_id));
@@ -11027,6 +11027,8 @@ async function marcarCuadrosCompletadosPorPunto_(huerta, avanceId, lat, lng, ava
       }
     }
   }
+  // e383: si con esto se completó una aplicación programada, se cierra (en segundo plano).
+  if (completadas.length) revisarAplicaciones_().catch((e) => console.error('[aplicaciones] revisar:', e && e.message));
   return completadas;
 }
 
@@ -11402,6 +11404,7 @@ async function recalcularAvanceActividadesHuerta_(aplicar, opciones) {
       }
     }
   }
+  if (aplicar && cambios.length) revisarAplicaciones_().catch((e) => console.error('[aplicaciones] revisar:', e && e.message)); // e383
   return cambios;
 }
 
@@ -11777,7 +11780,7 @@ async function recalcularCaminosHuerta(code, nombreUsuario, huerta) {
 }
 
 async function getSeccionesHuerta(code, nombreUsuario, huerta) {
-  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad'], 'visualizar');
+  await requierePermisoPanel_(code, nombreUsuario, ['avance_huerta', 'inocuidad', 'aplicaciones'], 'visualizar');
   const [rows] = await pool.query('SELECT id, nombre, cuadros FROM huerta_secciones WHERE LOWER(TRIM(huerta)) = LOWER(TRIM(?)) ORDER BY nombre', [String(huerta || '')]);
   // Dic-2026: orden "natural" (Sección 2 antes que Sección 10).
   rows.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true, sensitivity: 'base' }));
@@ -18129,6 +18132,552 @@ async function getPanelInicio(code, nombreUsuario) {
   };
 }
 
+// ============================================================
+// e383 (dic-2026, Carlos): APLICACIONES de productos y fertilizaciones.
+// - Catálogo propio de agroquímicos/fertilizantes (agroquimicos), con liga opcional a una
+//   refacción del almacén.
+// - Se programa por hectárea: huerta, cuadros, fecha, productos con dosis/ha y agua L/ha; se
+//   calcula total de producto, agua y tanques.
+// - Al programar se crea la actividad del catálogo de Avance Huerta en esos cuadros
+//   (huerta_actividades.aplicacion_id); el GPS la avanza como cualquier actividad.
+// - Cuando todos sus cuadros quedan completados, la aplicación queda REALIZADA sola
+//   (revisarAplicaciones_): llena la bitácora de Inocuidad y descuenta del almacén
+//   (stock_consumos con orden = folio APL-xxxxx).
+// ============================================================
+const PERM_APLIC_ = ['aplicaciones', 'avance_huerta'];
+const TIPOS_AGROQ_ = ['fungicida', 'insecticida', 'acaricida', 'herbicida', 'fertilizante', 'foliar', 'coadyuvante', 'otro'];
+const TIPOS_FERT_ = ['Fertilización al suelo', 'Fertilización foliar', 'Fertirriego'];
+function areaHaPoligono_(poligono) {
+  if (!Array.isArray(poligono) || poligono.length < 3) return 0;
+  const o = { lat: 0, lng: 0 };
+  poligono.forEach((v) => { o.lat += v.lat / poligono.length; o.lng += v.lng / poligono.length; });
+  const mLng = 111320 * Math.cos(o.lat * Math.PI / 180);
+  let a2 = 0;
+  for (let i = 0; i < poligono.length; i++) {
+    const a = poligono[i], b = poligono[(i + 1) % poligono.length];
+    a2 += ((a.lng - o.lng) * mLng) * ((b.lat - o.lat) * 111320) - ((b.lng - o.lng) * mLng) * ((a.lat - o.lat) * 111320);
+  }
+  return Math.abs(a2) / 2 / 10000;
+}
+function haCuadro_(c) {
+  if (c.hectareas !== null && c.hectareas !== undefined && isFinite(Number(c.hectareas))) return Number(c.hectareas);
+  return areaHaPoligono_(parsearPoligono_(c.poligono));
+}
+const r3_ = (n) => Math.round(Number(n) * 1000) / 1000;
+const numO_ = (v) => { if (v === '' || v === null || v === undefined) return null; const n = Number(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
+
+async function getAgroquimicos(code, nombreUsuario, incluirInactivos) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
+  const [rows] = await pool.query(
+    `SELECT a.*, r.codigo AS ref_codigo, r.descripcion AS ref_descripcion FROM agroquimicos a LEFT JOIN refacciones r ON r.id = a.refaccion_id
+      ${incluirInactivos ? '' : 'WHERE a.activo = 1'} ORDER BY a.nombre`);
+  const ids = rows.map((r) => r.refaccion_id).filter(Boolean);
+  const queda = {};
+  if (ids.length) (await lotesAlmacen_(ids)).forEach((l) => { queda[l.refaccionId] = r3_((queda[l.refaccionId] || 0) + l.queda); });
+  return rows.map((r) => ({ id: r.id, nombre: r.nombre, tipo: r.tipo || 'otro', ingrediente: r.ingrediente || '', unidad: r.unidad || 'L', registro: r.registro_cofepris || '',
+    intervaloSeguridad: r.intervalo_seguridad === null ? null : Number(r.intervalo_seguridad), reentrada: r.reentrada_horas === null ? null : Number(r.reentrada_horas),
+    refaccionId: r.refaccion_id || null, refaccion: r.refaccion_id ? ((r.ref_codigo ? r.ref_codigo + ' · ' : '') + (r.ref_descripcion || '')) : '',
+    almacenQueda: r.refaccion_id ? (queda[r.refaccion_id] !== undefined ? queda[r.refaccion_id] : 0) : null, activo: !!Number(r.activo) }));
+}
+async function guardarAgroquimico(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const d = data || {};
+  const nombre = String(d.nombre || '').trim().slice(0, 150);
+  if (!nombre) return { success: false, error: 'Escribe el nombre del producto.' };
+  const tipo = TIPOS_AGROQ_.includes(String(d.tipo || '')) ? String(d.tipo) : 'otro';
+  const unidad = ['L', 'kg'].includes(String(d.unidad)) ? String(d.unidad) : 'L';
+  const is = numO_(d.intervaloSeguridad), re = numO_(d.reentrada);
+  const refId = Number(d.refaccionId) || null;
+  if (refId) { const [[r]] = await pool.query('SELECT id FROM refacciones WHERE id = ?', [refId]); if (!r) return { success: false, error: 'Esa refacción del almacén ya no existe.' }; }
+  const vals = [nombre, tipo, String(d.ingrediente || '').trim().slice(0, 255) || null, unidad, String(d.registro || '').trim().slice(0, 100) || null, is, re, refId, d.activo === false ? 0 : 1];
+  const id = Number(d.id) || 0;
+  const [dup] = await pool.query('SELECT id FROM agroquimicos WHERE LOWER(TRIM(nombre)) = LOWER(?) AND id <> ?', [nombre, id]);
+  if (dup.length) return { success: false, error: 'Ya hay un producto con ese nombre.' };
+  if (id) {
+    await pool.query('UPDATE agroquimicos SET nombre=?, tipo=?, ingrediente=?, unidad=?, registro_cofepris=?, intervalo_seguridad=?, reentrada_horas=?, refaccion_id=?, activo=? WHERE id=?', vals.concat([id]));
+    await registrarAuditoria_('agroquimicos', id, 'editar', nombreUsuario, nombre);
+    return { success: true, id };
+  }
+  const [ins] = await pool.query('INSERT INTO agroquimicos (nombre, tipo, ingrediente, unidad, registro_cofepris, intervalo_seguridad, reentrada_horas, refaccion_id, activo, creado_por) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    vals.concat([String(nombreUsuario || '').slice(0, 255)]));
+  await registrarAuditoria_('agroquimicos', ins.insertId, 'crear', nombreUsuario, nombre);
+  return { success: true, id: ins.insertId };
+}
+async function buscarRefaccionesAgroquimico(code, nombreUsuario, texto) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const [cat] = await pool.query('SELECT id, codigo, no_parte, descripcion FROM refacciones');
+  const queda = {};
+  (await lotesAlmacen_(null)).forEach((l) => { queda[l.refaccionId] = r3_((queda[l.refaccionId] || 0) + l.queda); });
+  const norm = (x) => String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const pal = norm(texto).split(/[^A-Z0-9]+/).filter((w) => w.length > 1);
+  let lista = pal.length
+    ? cat.map((r) => { const h = norm([r.descripcion, r.no_parte, r.codigo].join(' ')); return { r, p: pal.filter((w) => h.indexOf(w) >= 0).length / pal.length }; }).filter((x) => x.p >= 0.5)
+    : cat.filter((r) => queda[r.id] !== undefined).map((r) => ({ r, p: 0 }));
+  lista.sort((a, b) => (Number(queda[b.r.id] !== undefined) - Number(queda[a.r.id] !== undefined)) || (b.p - a.p));
+  return lista.slice(0, 15).map((x) => ({ id: x.r.id, codigo: x.r.codigo || '', descripcion: x.r.descripcion || '', almacenQueda: queda[x.r.id] !== undefined ? queda[x.r.id] : null }));
+}
+
+// Calcula hectáreas, totales por producto, agua y tanques.
+// e384: la dosis puede ser por hectárea (L/ha, kg/ha) o por litro de agua (ml/L, g/L, como el Excel del
+// gerente técnico); con agua L/ha se pasan una a la otra. Se respeta el orden de mezclado.
+function calcularMezclaAplicacion_(hectareas, aguaHa, capacidadTanque, productos) {
+  const ha = r3_(hectareas);
+  const aguaTotal = aguaHa ? Math.round(ha * aguaHa) : null;
+  const tanques = aguaTotal && capacidadTanque ? Math.ceil(aguaTotal / capacidadTanque - 1e-9) : null;
+  const haPorTanque = aguaHa && capacidadTanque ? r3_(capacidadTanque / aguaHa) : null;
+  return { hectareas: ha, aguaTotal, tanques, haPorTanque,
+    productos: productos.map((p) => {
+      const tipo = p.dosisTipo === 'litro' ? 'litro' : 'ha';
+      const valor = Number(p.dosisValor !== undefined && p.dosisValor !== null ? p.dosisValor : p.dosisHa);
+      const dosisHaExacta = tipo === 'litro' ? (aguaHa ? valor * aguaHa / 1000 : null) : valor;
+      const dosisHa = dosisHaExacta === null ? null : r3_(dosisHaExacta);
+      const porLitro = tipo === 'litro' ? valor : (aguaHa ? r3_(valor * 1000 / aguaHa) : null); // ml/L o g/L
+      const unidadChica = p.unidad === 'kg' ? 'g' : 'ml';
+      return { ...p, dosisTipo: tipo, dosisValor: valor, dosisHa, porLitro,
+        dosisTexto: tipo === 'litro' ? valor + ' ' + unidadChica + '/L' + (dosisHa !== null ? ' (' + dosisHa + ' ' + (p.unidad || 'L') + '/ha)' : '') : valor + ' ' + (p.unidad || 'L') + '/ha',
+        total: dosisHaExacta !== null ? r3_(dosisHaExacta * ha) : null,
+        porTanque: porLitro !== null && capacidadTanque ? r3_(porLitro * capacidadTanque / 1000) : null,
+        por200: porLitro !== null ? r3_(porLitro * 200 / 1000) : null };
+    }) };
+}
+const EQUIPOS_APLIC_ = ['turbina', 'aguilon', 'mochila', 'otro'];
+async function validarAplicacion_(nombreUsuario, d) {
+  const huerta = String(d.huerta || '').trim();
+  if (!huerta) return { error: 'Elige la huerta.' };
+  const restr = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
+  if (!huertaPermitida_(restr, huerta)) return { error: 'Tu usuario no tiene acceso a la huerta ' + huerta + '.' };
+  const fecha = String(d.fecha || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: 'Elige la fecha programada.' };
+  const tipo = d.tipo === 'fertilizacion' ? 'fertilizacion' : 'agroquimicos';
+  const tipoFert = tipo === 'fertilizacion' ? (TIPOS_FERT_.includes(d.tipoFert) ? d.tipoFert : TIPOS_FERT_[1]) : null;
+  const aguaHa = numO_(d.aguaHa), cap = numO_(d.capacidadTanque);
+  if (aguaHa !== null && aguaHa < 0) return { error: 'El agua por hectárea no es válida.' };
+  if (cap !== null && cap <= 0) return { error: 'La capacidad del tanque no es válida.' };
+  const equipoAp = EQUIPOS_APLIC_.includes(d.equipoAplicacion) ? d.equipoAplicacion : null;
+  const aplicadores = numO_(d.aplicadores), surcosAp = numO_(d.surcosPorAplicador);
+  let intervalo = numO_(d.intervaloSurcos);
+  // Aguilón (semimecanizada): entre más aplicadores, más surcos abarca cada pasada.
+  if (equipoAp === 'aguilon' && aplicadores > 0) intervalo = r3_(aplicadores * (surcosAp > 0 ? surcosAp : 1));
+  if (intervalo !== null && !(intervalo > 0 && intervalo <= 100)) return { error: 'Los surcos por pasada no son válidos.' };
+  const prods = [];
+  for (const p of (Array.isArray(d.productos) ? d.productos : [])) {
+    const id = Number(p.agroquimicoId), valor = numO_(p.dosisValor !== undefined ? p.dosisValor : p.dosisHa);
+    if (!id && valor === null) continue;
+    if (!id) return { error: 'Elige el producto en cada renglón.' };
+    if (!(valor > 0)) return { error: 'Escribe la dosis de cada producto.' };
+    if (prods.some((x) => x.agroquimicoId === id)) return { error: 'Un producto está repetido.' };
+    const dosisTipo = p.dosisTipo === 'litro' ? 'litro' : 'ha';
+    if (dosisTipo === 'litro' && !aguaHa) return { error: 'Para dosis por litro de agua escribe el agua por hectárea.' };
+    prods.push({ agroquimicoId: id, dosisTipo, dosisValor: valor, funcion: String(p.funcion || '').trim().slice(0, 40) || null, orden: prods.length + 1 });
+  }
+  if (!prods.length) return { error: 'Agrega al menos un producto con su dosis.' };
+  const [ags] = await pool.query('SELECT id, nombre, unidad FROM agroquimicos WHERE id IN (?)', [prods.map((p) => p.agroquimicoId)]);
+  if (ags.length !== prods.length) return { error: 'Un producto ya no existe en el catálogo.' };
+  prods.forEach((p) => { const a = ags.find((x) => x.id === p.agroquimicoId); p.nombre = a.nombre; p.unidad = a.unidad; });
+  const t = (v, n) => String(v || '').trim().slice(0, n) || null;
+  return { huerta, fecha, tipo, tipoFert, aguaHa, cap, prods, equipoAp, aplicadores: aplicadores > 0 ? Math.round(aplicadores) : null, surcosAp: surcosAp > 0 ? surcosAp : null, intervalo,
+    codigo: t(d.codigo, 60), justificacion: t(d.justificacion, 2000), cultivo: t(d.cultivo, 100), semanaCultivo: t(d.semanaCultivo, 40),
+    objetivo: t(d.objetivo, 255), responsable: t(d.responsable, 255), obs: t(d.observaciones, 2000) };
+}
+async function guardarProductosAplicacion_(apId, mezcla) {
+  await pool.query('DELETE FROM aplicaciones_productos WHERE aplicacion_id = ?', [apId]);
+  for (const p of mezcla.productos) {
+    await pool.query('INSERT INTO aplicaciones_productos (aplicacion_id, agroquimico_id, dosis_ha, cantidad_total, dosis_tipo, dosis_valor, orden, funcion) VALUES (?,?,?,?,?,?,?,?)',
+      [apId, p.agroquimicoId, p.dosisHa === null ? 0 : p.dosisHa, p.total === null ? 0 : p.total, p.dosisTipo, p.dosisValor, p.orden, p.funcion]);
+  }
+}
+async function programarAplicacion(code, nombreUsuario, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const d = data || {};
+  const v = await validarAplicacion_(nombreUsuario, d);
+  if (v.error) return { success: false, error: v.error };
+  const catId = Number(d.actividadCatalogoId);
+  if (!catId) return { success: false, error: 'Elige la actividad de Avance Huerta con la que se aplica (ej. "Aplicación foliar").' };
+  const [[cat]] = await pool.query('SELECT trabajo, intervalo_surcos FROM actividades_catalogo WHERE id = ?', [catId]);
+  if (!cat) return { success: false, error: 'Esa actividad ya no existe en el catálogo.' };
+  const ids = Array.from(new Set((Array.isArray(d.cuadros) ? d.cuadros : []).map(Number).filter(Boolean)));
+  if (!ids.length) return { success: false, error: 'Selecciona los cuadros a aplicar.' };
+  const [cuadros] = await pool.query('SELECT id, nombre, poligono, hectareas FROM huerta_cuadros WHERE id IN (?) AND LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [ids, v.huerta]);
+  if (cuadros.length !== ids.length) return { success: false, error: 'Algún cuadro no es de la huerta ' + v.huerta + '.' };
+  const ha = cuadros.reduce((a, c) => a + haCuadro_(c), 0);
+  const mezcla = calcularMezclaAplicacion_(ha, v.aguaHa, v.cap, v.prods);
+  const equipo = String(d.equipoCodigo || '').trim() || null, implemento = String(d.implementoCodigo || '').trim() || null, operador = String(d.operadorNombre || '').trim() || null;
+  const intervalo = intervaloSurcosValido_(v.intervalo !== null ? v.intervalo : cat.intervalo_surcos);
+  const folio = await siguienteFolio_(pool, 'aplicacion', 'APL', 5);
+  const usuario = String(nombreUsuario || '').slice(0, 255);
+  const [ins] = await pool.query(
+    `INSERT INTO aplicaciones (folio, huerta, tipo, tipo_fert, objetivo, fecha_programada, actividad_catalogo_id, trabajo, equipo_codigo, implemento_codigo, operador_nombre,
+       agua_ha, capacidad_tanque, hectareas, responsable, observaciones, cuadros, creado_por,
+       codigo, justificacion, cultivo, semana_cultivo, equipo_aplicacion, aplicadores, surcos_por_aplicador, intervalo_surcos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [folio, v.huerta, v.tipo, v.tipoFert, v.objetivo, v.fecha, catId, cat.trabajo, equipo, implemento, operador, v.aguaHa, v.cap, mezcla.hectareas, v.responsable, v.obs, JSON.stringify(ids), usuario,
+      v.codigo, v.justificacion, v.cultivo, v.semanaCultivo, v.equipoAp, v.aplicadores, v.surcosAp, intervalo]);
+  const apId = ins.insertId;
+  await guardarProductosAplicacion_(apId, mezcla);
+  for (const c of cuadros) {
+    await pool.query(
+      'INSERT INTO huerta_actividades (huerta, cuadro_id, trabajo, creado_por, intervalo_surcos, actividad_catalogo_id, equipo_codigo, implemento_codigo, operador_nombre, aplicacion_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [v.huerta, c.id, cat.trabajo, usuario || null, intervalo, catId, equipo, implemento, operador, apId]);
+  }
+  await registrarAuditoria_('aplicaciones', apId, 'programar', nombreUsuario, folio + (v.codigo ? ' ' + v.codigo : '') + ' · ' + v.huerta + ' · ' + mezcla.hectareas + ' ha');
+  recalcularAvanceActividadesHuerta_(true, { huerta: v.huerta, trabajos: [cat.trabajo] })
+    .catch((e) => console.error('[programarAplicacion] recálculo:', e && e.message));
+  return { success: true, id: apId, folio, mezcla };
+}
+async function editarAplicacion(code, nombreUsuario, id, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const [[ap]] = await pool.query('SELECT * FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!ap) return { success: false, error: 'No se encontró la aplicación.' };
+  if (ap.estado === 'realizada' || ap.estado === 'cancelada') return { success: false, error: 'La aplicación ya está ' + ap.estado + '.' };
+  const v = await validarAplicacion_(nombreUsuario, { ...(data || {}), huerta: ap.huerta });
+  if (v.error) return { success: false, error: v.error };
+  const mezcla = calcularMezclaAplicacion_(Number(ap.hectareas), v.aguaHa, v.cap, v.prods);
+  const intervalo = v.intervalo !== null ? intervaloSurcosValido_(v.intervalo) : (ap.intervalo_surcos === null ? null : Number(ap.intervalo_surcos));
+  await pool.query(`UPDATE aplicaciones SET tipo=?, tipo_fert=?, objetivo=?, fecha_programada=?, agua_ha=?, capacidad_tanque=?, responsable=?, observaciones=?,
+      codigo=?, justificacion=?, cultivo=?, semana_cultivo=?, equipo_aplicacion=?, aplicadores=?, surcos_por_aplicador=?, intervalo_surcos=? WHERE id=?`,
+    [v.tipo, v.tipoFert, v.objetivo, v.fecha, v.aguaHa, v.cap, v.responsable, v.obs, v.codigo, v.justificacion, v.cultivo, v.semanaCultivo, v.equipoAp, v.aplicadores, v.surcosAp, intervalo, ap.id]);
+  await guardarProductosAplicacion_(ap.id, mezcla);
+  // Si cambiaron los surcos por pasada, las actividades pendientes se recalculan con el nuevo.
+  if (intervalo !== null && Number(ap.intervalo_surcos) !== intervalo) {
+    await pool.query("UPDATE huerta_actividades SET intervalo_surcos = ? WHERE aplicacion_id = ? AND estado = 'pendiente'", [intervalo, ap.id]);
+    recalcularAvanceActividadesHuerta_(true, { huerta: ap.huerta, trabajos: [ap.trabajo] }).catch((e) => console.error('[editarAplicacion] recálculo:', e && e.message));
+  }
+  await registrarAuditoria_('aplicaciones', ap.id, 'editar', nombreUsuario, ap.folio);
+  return { success: true };
+}
+async function cancelarAplicacion(code, nombreUsuario, id, motivo) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const [[ap]] = await pool.query('SELECT * FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!ap) return { success: false, error: 'No se encontró la aplicación.' };
+  if (ap.estado === 'realizada') return { success: false, error: 'Ya está realizada: ya se registró en Inocuidad y salió del almacén.' };
+  if (ap.estado === 'cancelada') return { success: true };
+  // Las actividades pendientes de Avance Huerta se quitan; lo que ya se completó se queda (sí se trabajó).
+  const [pend] = await pool.query("SELECT id FROM huerta_actividades WHERE aplicacion_id = ? AND estado = 'pendiente'", [ap.id]);
+  const pids = pend.map((x) => x.id);
+  if (pids.length) {
+    await pool.query('DELETE FROM huerta_actividades_aportes WHERE actividad_id IN (?)', [pids]);
+    await pool.query('DELETE FROM huerta_actividades_aportes_dia WHERE actividad_id IN (?)', [pids]);
+    await pool.query('DELETE FROM huerta_actividades WHERE id IN (?)', [pids]);
+  }
+  await pool.query("UPDATE aplicaciones SET estado = 'cancelada', cancelada_por = ?, cancelada_en = NOW(), motivo_cancelacion = ? WHERE id = ?",
+    [String(nombreUsuario || '').slice(0, 255), String(motivo || '').slice(0, 500) || null, ap.id]);
+  await registrarAuditoria_('aplicaciones', ap.id, 'cancelar', nombreUsuario, ap.folio + (motivo ? ' · ' + motivo : ''));
+  return { success: true, actividadesQuitadas: pids.length };
+}
+// Saca del almacén (primero en entrar) la cantidad de una refacción, cargada al folio de la aplicación.
+async function consumirAlmacenAplicacion_(folio, refaccionId, cantidad, usuario) {
+  let falta = r3_(cantidad), costo = 0;
+  for (const l of (await lotesAlmacen_([refaccionId])).filter((x) => x.queda > 0)) {
+    if (falta <= 0) break;
+    const toma = Math.min(falta, l.queda);
+    await pool.query('INSERT INTO stock_consumos (lote_id, orden, refaccion_id, cantidad, precio_unitario, iva_pct, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [l.loteId, folio, refaccionId, toma, l.precio, l.ivaPct, (usuario || '').toString().slice(0, 255) || null]);
+    costo += costoConsumo_({ cantidad: toma, precio_unitario: l.precio, iva_pct: l.ivaPct });
+    falta = r3_(falta - toma);
+  }
+  return { cargado: r3_(cantidad - falta), falta, costo: Math.round(costo * 100) / 100 };
+}
+// Revisa las aplicaciones abiertas: avance, en proceso y, si ya se completaron todos sus cuadros, la cierra.
+async function revisarAplicaciones_(filtroIds, forzarId, usuarioForzo) {
+  const cond = forzarId ? 'a.id = ?' : "a.estado IN ('programada','en_proceso')" + (filtroIds && filtroIds.length ? ' AND a.id IN (?)' : '');
+  const [aps] = await pool.query('SELECT a.* FROM aplicaciones a WHERE a.eliminado = 0 AND ' + cond, forzarId ? [forzarId] : (filtroIds && filtroIds.length ? [filtroIds] : []));
+  const cerradas = [];
+  for (const ap of aps) {
+    const [acts] = await pool.query(
+      `SELECT ha.id, ha.cuadro_id, ha.estado, ha.completado_en, ha.avance_pasadas, ha.avance_id, av.nombre AS operador, av.codigo_unidad AS equipo
+         FROM huerta_actividades ha LEFT JOIN avance_huerta av ON av.id = ha.avance_id WHERE ha.aplicacion_id = ?`, [ap.id]);
+    const total = acts.length, completas = acts.filter((x) => x.estado === 'completado').length;
+    const conAvance = acts.some((x) => x.estado === 'completado' || Number(x.avance_pasadas) > 0);
+    if (!forzarId && (!total || completas < total)) {
+      if (conAvance && ap.estado === 'programada') await pool.query("UPDATE aplicaciones SET estado = 'en_proceso' WHERE id = ?", [ap.id]);
+      continue;
+    }
+    // REALIZADA: bitácora de inocuidad + salida de almacén. Se "aparta" primero para que dos revisiones
+    // al mismo tiempo (GPS en vivo y el Panel) no la cierren dos veces.
+    const [claim] = await pool.query("UPDATE aplicaciones SET estado = 'cerrando' WHERE id = ? AND estado IN ('programada','en_proceso')", [ap.id]);
+    if (!claim.affectedRows) continue;
+    try {
+    const fechas = acts.map((x) => x.completado_en).filter(Boolean).map((f) => new Date(f).getTime());
+    const realizadaEn = fechas.length ? new Date(Math.max.apply(null, fechas)) : new Date();
+    // Quién aportó: los recorridos que acreditaron (aportes) y, si no hay, el que completó cada cuadro.
+    const actIds = acts.map((x) => x.id);
+    let operadores = [], equipos = [];
+    if (actIds.length) {
+      const [apo] = await pool.query('SELECT DISTINCT av.nombre, av.codigo_unidad FROM huerta_actividades_aportes p JOIN avance_huerta av ON av.id = p.avance_id WHERE p.actividad_id IN (?) AND p.pasadas > 0', [actIds]);
+      operadores = apo.map((x) => x.nombre).filter(Boolean); equipos = apo.map((x) => x.codigo_unidad).filter(Boolean);
+    }
+    if (!operadores.length) operadores = acts.map((x) => x.operador).filter(Boolean);
+    if (!equipos.length) equipos = acts.map((x) => x.equipo).filter(Boolean);
+    if (!operadores.length && ap.operador_nombre) operadores = [ap.operador_nombre];
+    if (!equipos.length && ap.equipo_codigo) equipos = [ap.equipo_codigo];
+    operadores = Array.from(new Set(operadores)); equipos = Array.from(new Set(equipos));
+    const [prods] = await pool.query(
+      `SELECT p.*, g.nombre, g.unidad, g.ingrediente, g.registro_cofepris, g.intervalo_seguridad, g.reentrada_horas, g.refaccion_id
+         FROM aplicaciones_productos p JOIN agroquimicos g ON g.id = p.agroquimico_id WHERE p.aplicacion_id = ? ORDER BY p.orden, p.id`, [ap.id]);
+    const mzP = calcularMezclaAplicacion_(Number(ap.hectareas), ap.agua_ha === null ? null : Number(ap.agua_ha), ap.capacidad_tanque === null ? null : Number(ap.capacidad_tanque),
+      prods.map((p) => ({ agroquimicoId: p.agroquimico_id, nombre: p.nombre, unidad: p.unidad, dosisTipo: p.dosis_tipo, dosisValor: p.dosis_valor === null ? Number(p.dosis_ha) : Number(p.dosis_valor) }))).productos;
+    const [[cg]] = await pool.query('SELECT COALESCE(SUM(litros), 0) AS litros, COUNT(*) AS n FROM aplicaciones_cargas WHERE aplicacion_id = ?', [ap.id]);
+    const volReal = Number(cg.litros) > 0 && Number(ap.hectareas) > 0 ? Math.round(Number(cg.litros) / Number(ap.hectareas)) : null;
+    let cuadrosIds = []; try { cuadrosIds = JSON.parse(ap.cuadros || '[]'); } catch (e) { cuadrosIds = []; }
+    const fechaYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(realizadaEn);
+    const isMax = prods.reduce((m, p) => (p.intervalo_seguridad !== null && Number(p.intervalo_seguridad) > m ? Number(p.intervalo_seguridad) : m), -1);
+    const reMax = prods.reduce((m, p) => (p.reentrada_horas !== null && Number(p.reentrada_horas) > m ? Number(p.reentrada_horas) : m), -1);
+    const cosecha = isMax >= 0 ? new Date(new Date(fechaYmd + 'T12:00:00Z').getTime() + isMax * 86400000).toISOString().slice(0, 10) : '';
+    const unir = (f) => prods.map(f).filter((x) => x !== null && x !== undefined && String(x).trim() !== '').join('; ');
+    const datos = {
+      fecha: fechaYmd, cuadros: cuadrosIds,
+      producto: unir((p) => p.nombre), dosis: mzP.map((p) => p.dosisTexto).join('; '),
+      cantidad: unir((p) => Number(p.cantidad_total) + ' ' + p.unidad + ' ' + p.nombre),
+      equipo: equipos.join(', '),
+      obs: 'Aplicación ' + (ap.codigo ? ap.codigo + ' · ' : '') + ap.folio + ' (programada ' + fechaYmd_(ap.fecha_programada) + ', ' + Number(ap.hectareas) + ' ha)' +
+        (Number(cg.n) ? '. ' + Number(cg.n) + ' carga(s), ' + Number(cg.litros) + ' L de agua' + (volReal ? ' = ' + volReal + ' L/ha real' : '') : '') + (ap.justificacion ? '. ' + ap.justificacion : '') + (ap.observaciones ? '. ' + ap.observaciones : ''),
+    };
+    if (ap.tipo === 'fertilizacion') { Object.assign(datos, { tipoAp: ap.tipo_fert || TIPOS_FERT_[1], operador: operadores.join(', ') }); }
+    else {
+      Object.assign(datos, { objetivo: ap.objetivo || '', ingrediente: unir((p) => p.ingrediente), registro: unir((p) => p.registro_cofepris),
+        agua: ap.agua_ha !== null ? String(Number(ap.agua_ha)) : '', aplicador: operadores.join(', '), responsable: ap.responsable || '',
+        is: isMax >= 0 ? String(isMax) : '', cosecha, reentrada: reMax >= 0 ? String(reMax) : '' });
+    }
+    Object.keys(datos).forEach((k) => { if (datos[k] === '' || datos[k] === null) delete datos[k]; });
+    const quien = usuarioForzo || 'Sistema (Avance Huerta)';
+    let inoId = ap.inocuidad_id;
+    if (!inoId) {
+      const [ino] = await pool.query('INSERT INTO inocuidad_registros (tipo, huerta, fecha, datos, creado_por) VALUES (?, ?, ?, ?, ?)', [ap.tipo, ap.huerta, fechaYmd, JSON.stringify(datos), quien]);
+      inoId = ino.insertId;
+    }
+    const notas = [];
+    const [ya] = await pool.query('SELECT refaccion_id FROM stock_consumos WHERE orden = ?', [ap.folio]);
+    const yaSet = new Set(ya.map((x) => x.refaccion_id));
+    for (const p of prods) {
+      if (!p.refaccion_id || yaSet.has(p.refaccion_id)) continue;
+      const r = await consumirAlmacenAplicacion_(ap.folio, p.refaccion_id, Number(p.cantidad_total), quien);
+      notas.push(p.nombre + ': salieron ' + r.cargado + ' ' + p.unidad + ' del almacén ($' + r.costo.toFixed(2) + ')' + (r.falta > 0 ? ', no alcanzó la existencia para ' + r.falta + ' ' + p.unidad : ''));
+    }
+    await pool.query("UPDATE aplicaciones SET estado = 'realizada', realizada_en = ?, realizada_por = ?, operadores_reales = ?, equipos_reales = ?, inocuidad_id = ?, nota_almacen = ? WHERE id = ?",
+      [realizadaEn, quien.slice(0, 255), operadores.join(', ').slice(0, 500) || null, equipos.join(', ').slice(0, 500) || null, inoId, notas.join(' · ').slice(0, 2000) || null, ap.id]);
+    await registrarAuditoria_('aplicaciones', ap.id, 'realizada', quien, ap.folio + (notas.length ? ' · ' + notas.join(' · ') : ''));
+    cerradas.push(ap.folio);
+    } catch (err) {
+      await pool.query("UPDATE aplicaciones SET estado = ? WHERE id = ? AND estado = 'cerrando'", [ap.estado, ap.id]);
+      throw err;
+    }
+  }
+  return cerradas;
+}
+async function marcarAplicacionRealizada(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const [[ap]] = await pool.query('SELECT estado FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!ap) return { success: false, error: 'No se encontró la aplicación.' };
+  if (ap.estado !== 'programada' && ap.estado !== 'en_proceso') return { success: false, error: 'La aplicación ya está ' + ap.estado + '.' };
+  await revisarAplicaciones_(null, Number(id), String(nombreUsuario || ''));
+  return { success: true };
+}
+async function getAplicaciones(code, nombreUsuario, filtro) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
+  try { await revisarAplicaciones_(); } catch (e) { console.error('[getAplicaciones] revisar:', e && e.message); }
+  const f = filtro || {};
+  const cond = ['a.eliminado = 0'], params = [];
+  if (f.huerta) { cond.push('LOWER(TRIM(a.huerta)) = LOWER(TRIM(?))'); params.push(String(f.huerta)); }
+  if (f.estado) { cond.push('a.estado = ?'); params.push(String(f.estado)); }
+  if (f.desde) { cond.push('a.fecha_programada >= ?'); params.push(String(f.desde).slice(0, 10)); }
+  if (f.hasta) { cond.push('a.fecha_programada <= ?'); params.push(String(f.hasta).slice(0, 10)); }
+  const restr = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
+  if (restr) { cond.push('UPPER(TRIM(a.huerta)) IN (?)'); params.push(restr.length ? restr : ['__ninguna__']); }
+  const [aps] = await pool.query('SELECT a.* FROM aplicaciones a WHERE ' + cond.join(' AND ') + ' ORDER BY a.fecha_programada DESC, a.id DESC LIMIT 500', params);
+  if (!aps.length) return { success: true, aplicaciones: [] };
+  const ids = aps.map((a) => a.id);
+  const [prods] = await pool.query('SELECT p.*, g.nombre, g.unidad FROM aplicaciones_productos p JOIN agroquimicos g ON g.id = p.agroquimico_id WHERE p.aplicacion_id IN (?) ORDER BY p.orden, p.id', [ids]);
+  const [cargas] = await pool.query('SELECT aplicacion_id, COUNT(*) AS n, SUM(litros) AS litros FROM aplicaciones_cargas WHERE aplicacion_id IN (?) GROUP BY aplicacion_id', [ids]);
+  const [acts] = await pool.query(
+    `SELECT ha.aplicacion_id, ha.cuadro_id, ha.estado, ha.avance_pasadas, ha.intervalo_surcos, ha.completado_en, c.nombre, c.surcos, c.poligono, c.hectareas
+       FROM huerta_actividades ha JOIN huerta_cuadros c ON c.id = ha.cuadro_id WHERE ha.aplicacion_id IN (?)`, [ids]);
+  const [cuadrosAll] = await pool.query('SELECT id, nombre, poligono, hectareas FROM huerta_cuadros WHERE id IN (?)',
+    [Array.from(new Set([].concat(...aps.map((a) => { try { return JSON.parse(a.cuadros || '[]'); } catch (e) { return []; } })))).concat([0])]);
+  const aplicaciones = aps.map((a) => {
+    let cIds = []; try { cIds = JSON.parse(a.cuadros || '[]'); } catch (e) { cIds = []; }
+    const mis = acts.filter((x) => x.aplicacion_id === a.id);
+    const cuadros = cIds.map((cid) => {
+      const c = cuadrosAll.find((x) => x.id === cid); const act = mis.find((x) => x.cuadro_id === cid);
+      let pct = null;
+      if (act) {
+        if (act.estado === 'completado') pct = 100;
+        else { const nec = pasadasNecesarias_(act.surcos, act.intervalo_surcos); pct = nec ? Math.min(99, Math.round((Number(act.avance_pasadas) || 0) / nec * 100)) : 0; }
+      }
+      return { id: cid, nombre: c ? c.nombre : '(borrado)', ha: c ? r3_(haCuadro_(c)) : 0, estado: act ? act.estado : (a.estado === 'cancelada' ? 'quitada' : 'sin actividad'), porcentaje: pct, completadoEn: act ? isoOrNull(act.completado_en) : null };
+    });
+    const haHecho = cuadros.reduce((s, c) => s + c.ha * (c.porcentaje || 0) / 100, 0);
+    const mezcla = calcularMezclaAplicacion_(Number(a.hectareas), a.agua_ha === null ? null : Number(a.agua_ha), a.capacidad_tanque === null ? null : Number(a.capacidad_tanque),
+      prods.filter((p) => p.aplicacion_id === a.id).map((p) => ({ agroquimicoId: p.agroquimico_id, nombre: p.nombre, unidad: p.unidad, dosisTipo: p.dosis_tipo, dosisValor: p.dosis_valor === null ? Number(p.dosis_ha) : Number(p.dosis_valor), funcion: p.funcion || '', orden: p.orden })));
+    const cg = cargas.find((x) => x.aplicacion_id === a.id);
+    const litrosCargados = cg ? Number(cg.litros) : 0;
+    return { id: a.id, folio: a.folio, codigo: a.codigo || '', justificacion: a.justificacion || '', cultivo: a.cultivo || '', semanaCultivo: a.semana_cultivo || '',
+      equipoAplicacion: a.equipo_aplicacion || '', aplicadores: a.aplicadores, surcosPorAplicador: a.surcos_por_aplicador === null ? null : Number(a.surcos_por_aplicador),
+      intervaloSurcos: a.intervalo_surcos === null ? null : Number(a.intervalo_surcos),
+      cargas: cg ? Number(cg.n) : 0, litrosCargados, haAplicadas: r3_(haHecho),
+      volumenReal: litrosCargados > 0 && haHecho > 0.01 ? Math.round(litrosCargados / haHecho) : null,
+      huerta: a.huerta, tipo: a.tipo, tipoFert: a.tipo_fert || '', objetivo: a.objetivo || '', fecha: fechaYmd_(a.fecha_programada),
+      actividadCatalogoId: a.actividad_catalogo_id, trabajo: a.trabajo, equipo: a.equipo_codigo || '', implemento: a.implemento_codigo || '', operador: a.operador_nombre || '',
+      aguaHa: a.agua_ha === null ? null : Number(a.agua_ha), capacidadTanque: a.capacidad_tanque === null ? null : Number(a.capacidad_tanque), responsable: a.responsable || '',
+      observaciones: a.observaciones || '', estado: a.estado, hectareas: Number(a.hectareas), avancePct: a.hectareas > 0 ? Math.round(haHecho / Number(a.hectareas) * 100) : 0,
+      cuadros, mezcla, realizadaEn: isoOrNull(a.realizada_en), realizadaPor: a.realizada_por || '', operadoresReales: a.operadores_reales || '', equiposReales: a.equipos_reales || '',
+      inocuidadId: a.inocuidad_id || null, notaAlmacen: a.nota_almacen || '', motivoCancelacion: a.motivo_cancelacion || '', creadoPor: a.creado_por || '', creadoEn: isoOrNull(a.creado_en) };
+  });
+  return { success: true, aplicaciones };
+}
+
+// e384: litros por hora promedio de un tractor (cargas de diesel con horómetro de los últimos 120 días).
+async function rendimientoDieselEquipo_(codigo) {
+  const [r] = await pool.query("SELECT litros, lectura FROM diesel WHERE codigo_unidad = ? AND eliminado = 0 AND lectura IS NOT NULL AND fecha >= DATE_SUB(NOW(), INTERVAL 120 DAY) ORDER BY fecha, id", [codigo]);
+  if (r.length < 2) return null;
+  const lecturas = r.map((x) => Number(x.lectura));
+  const horas = lecturas[lecturas.length - 1] - lecturas[0];
+  const litros = r.slice(1).reduce((a, x) => a + Number(x.litros || 0), 0);
+  if (!(horas > 0) || !(litros > 0)) return null;
+  const lh = litros / horas;
+  return lh > 0 && lh < 100 ? Math.round(lh * 100) / 100 : null;
+}
+// Detalle de una aplicación: cargas, avance por día y diesel estimado.
+async function getDetalleAplicacion(code, nombreUsuario, id) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
+  const [[ap]] = await pool.query('SELECT id, huerta, hectareas FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!ap) return { success: false, error: 'No se encontró la aplicación.' };
+  const [cargas] = await pool.query('SELECT id, litros, operador, equipo_codigo, origen, fecha, creado_por FROM aplicaciones_cargas WHERE aplicacion_id = ? ORDER BY fecha, id', [ap.id]);
+  const [ap_dia] = await pool.query(
+    `SELECT d.dia, d.pasadas, d.avance_id, ha.cuadro_id, ha.intervalo_surcos, c.surcos, c.poligono, c.hectareas, av.nombre, av.codigo_unidad, av.fecha_inicio, av.fecha_fin, av.manual
+       FROM huerta_actividades_aportes_dia d JOIN huerta_actividades ha ON ha.id = d.actividad_id JOIN huerta_cuadros c ON c.id = ha.cuadro_id
+       LEFT JOIN avance_huerta av ON av.id = d.avance_id WHERE ha.aplicacion_id = ? ORDER BY d.dia`, [ap.id]);
+  const dias = {}, horasEquipo = {}, sesionDia = new Set();
+  for (const r of ap_dia) {
+    const dia = fechaYmd_(r.dia);
+    const nec = pasadasNecesarias_(r.surcos, r.intervalo_surcos);
+    const haC = haCuadro_(r);
+    const haD = nec ? Math.min(haC, haC * Number(r.pasadas) / nec) : 0;
+    const x = dias[dia] || (dias[dia] = { dia, ha: 0, horas: 0, cuadros: new Set(), operadores: new Set(), equipos: new Set() });
+    x.ha += haD; x.cuadros.add(r.cuadro_id);
+    if (r.nombre) x.operadores.add(r.nombre);
+    if (r.codigo_unidad) x.equipos.add(r.codigo_unidad);
+    const k = r.avance_id + '|' + dia;
+    if (!sesionDia.has(k) && r.fecha_inicio && !Number(r.manual)) {
+      sesionDia.add(k);
+      const ini = Math.max(new Date(r.fecha_inicio).getTime(), new Date(dia + 'T00:00:00-06:00').getTime());
+      const fin = Math.min(r.fecha_fin ? new Date(r.fecha_fin).getTime() : Date.now(), new Date(dia + 'T23:59:59-06:00').getTime());
+      const h = Math.max(0, (fin - ini) / 3600000);
+      x.horas += h;
+      if (r.codigo_unidad) horasEquipo[r.codigo_unidad] = (horasEquipo[r.codigo_unidad] || 0) + h;
+    }
+  }
+  const cargasDia = {};
+  cargas.forEach((c) => { const d = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(c.fecha)); cargasDia[d] = (cargasDia[d] || 0) + Number(c.litros); });
+  Object.keys(cargasDia).forEach((d) => { if (!dias[d]) dias[d] = { dia: d, ha: 0, horas: 0, cuadros: new Set(), operadores: new Set(), equipos: new Set() }; });
+  const diesel = [];
+  for (const eq of Object.keys(horasEquipo)) {
+    const lh = await rendimientoDieselEquipo_(eq);
+    diesel.push({ equipo: eq, horas: Math.round(horasEquipo[eq] * 100) / 100, litrosHora: lh, litros: lh ? Math.round(horasEquipo[eq] * lh * 10) / 10 : null });
+  }
+  const litrosDiesel = diesel.reduce((a, x) => a + (x.litros || 0), 0);
+  return { success: true,
+    cargas: cargas.map((c) => ({ id: c.id, litros: Number(c.litros), operador: c.operador || '', equipo: c.equipo_codigo || '', origen: c.origen, fecha: isoOrNull(c.fecha), creadoPor: c.creado_por || '' })),
+    porDia: Object.values(dias).sort((a, b) => a.dia.localeCompare(b.dia)).map((x) => ({ dia: x.dia, ha: r3_(x.ha), horas: Math.round(x.horas * 100) / 100, cuadros: x.cuadros.size,
+      operadores: Array.from(x.operadores), equipos: Array.from(x.equipos), litrosAgua: cargasDia[x.dia] || 0, aguaHa: cargasDia[x.dia] && x.ha > 0.01 ? Math.round(cargasDia[x.dia] / x.ha) : null })),
+    diesel, litrosDiesel: Math.round(litrosDiesel * 10) / 10, dieselHa: litrosDiesel && Number(ap.hectareas) ? Math.round(litrosDiesel / Number(ap.hectareas) * 100) / 100 : null };
+}
+// --- Cargas de agua (turbinas / aguilón) ---
+async function insertarCargaAplicacion_(apId, litros, operador, equipo, fecha, origen, idLocal, creadoPor) {
+  try {
+    const [r] = await pool.query('INSERT INTO aplicaciones_cargas (aplicacion_id, litros, operador, equipo_codigo, fecha, origen, id_local, creado_por) VALUES (?,?,?,?,?,?,?,?)',
+      [apId, litros, operador, equipo, fecha, origen, idLocal, creadoPor]);
+    return { success: true, id: r.insertId };
+  } catch (e) {
+    if (e && e.code === 'ER_DUP_ENTRY') return { success: true, repetida: true }; // ya había llegado (reenvío sin señal)
+    throw e;
+  }
+}
+async function aplicacionesAbiertasApp_(huerta, trabajo) {
+  const [aps] = await pool.query(
+    "SELECT * FROM aplicaciones WHERE eliminado = 0 AND estado IN ('programada','en_proceso') AND LOWER(TRIM(huerta)) = LOWER(TRIM(?)) AND LOWER(TRIM(trabajo)) = LOWER(TRIM(?)) ORDER BY fecha_programada, id",
+    [String(huerta || ''), String(trabajo || '')]);
+  return aps;
+}
+// App: la aplicación que toca con esa actividad en esa huerta (mezcla por tanque y cargas de hoy).
+async function getAplicacionActivaApp(nombre, huerta, trabajo) {
+  const [us] = await pool.query('SELECT nombre FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(nombre || '')]);
+  if (!us.length) return { success: false, error: 'Vuelve a iniciar sesión en la app.' };
+  const aps = await aplicacionesAbiertasApp_(huerta, trabajo);
+  if (!aps.length) return { success: true, aplicacion: null };
+  const ap = aps[0];
+  const [prods] = await pool.query('SELECT p.*, g.nombre, g.unidad FROM aplicaciones_productos p JOIN agroquimicos g ON g.id = p.agroquimico_id WHERE p.aplicacion_id = ? ORDER BY p.orden, p.id', [ap.id]);
+  const mz = calcularMezclaAplicacion_(Number(ap.hectareas), ap.agua_ha === null ? null : Number(ap.agua_ha), ap.capacidad_tanque === null ? null : Number(ap.capacidad_tanque),
+    prods.map((p) => ({ agroquimicoId: p.agroquimico_id, nombre: p.nombre, unidad: p.unidad, dosisTipo: p.dosis_tipo, dosisValor: p.dosis_valor === null ? Number(p.dosis_ha) : Number(p.dosis_valor), funcion: p.funcion || '' })));
+  const [cg] = await pool.query("SELECT litros, operador, fecha FROM aplicaciones_cargas WHERE aplicacion_id = ? ORDER BY fecha DESC, id DESC", [ap.id]);
+  const hoy = fechaMexico_();
+  const deHoy = cg.filter((c) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(c.fecha)) === hoy);
+  return { success: true, otras: aps.length - 1, aplicacion: {
+    id: ap.id, folio: ap.folio, codigo: ap.codigo || '', justificacion: ap.justificacion || '', equipoAplicacion: ap.equipo_aplicacion || '', aplicadores: ap.aplicadores,
+    aguaHa: ap.agua_ha === null ? null : Number(ap.agua_ha), capacidadTanque: ap.capacidad_tanque === null ? null : Number(ap.capacidad_tanque), hectareas: Number(ap.hectareas),
+    productos: mz.productos.map((p) => ({ nombre: p.nombre, unidad: p.unidad, funcion: p.funcion, dosisTexto: p.dosisTexto, porTanque: p.porTanque, por200: p.por200 })),
+    cargasHoy: deHoy.length, litrosHoy: deHoy.reduce((a, c) => a + Number(c.litros), 0), cargasTotal: cg.length, litrosTotal: cg.reduce((a, c) => a + Number(c.litros), 0) } };
+}
+async function registrarCargaAplicacionApp(data) {
+  const d = data || {};
+  const [us] = await pool.query('SELECT nombre FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(d.nombre || '')]);
+  if (!us.length) return { success: false, error: 'Vuelve a iniciar sesión en la app.' };
+  const [[ap]] = await pool.query('SELECT id, estado, capacidad_tanque FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(d.aplicacionId) || 0]);
+  if (!ap || ap.estado === 'cancelada') return { success: false, error: 'Esa aplicación ya no está activa.' };
+  const litros = numO_(d.litros);
+  if (!(litros > 0 && litros <= 20000)) return { success: false, error: 'Escribe los litros de la carga.' };
+  const momento = momentoReparacion_(d.momentoMs);
+  if (!momento) return { success: false, error: 'La carga es de hace más de 30 días.' };
+  const r = await insertarCargaAplicacion_(ap.id, litros, us[0].nombre, String(d.codigoUnidad || '').slice(0, 50) || null, momento, 'app', String(d.idLocal || '').slice(0, 64) || null, us[0].nombre);
+  return r;
+}
+async function registrarCargaAplicacion(code, nombreUsuario, id, data) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const d = data || {};
+  const [[ap]] = await pool.query('SELECT id, estado FROM aplicaciones WHERE id = ? AND eliminado = 0', [Number(id) || 0]);
+  if (!ap || ap.estado === 'cancelada') return { success: false, error: 'La aplicación no está activa.' };
+  const litros = numO_(d.litros);
+  if (!(litros > 0 && litros <= 20000)) return { success: false, error: 'Escribe los litros de la carga.' };
+  const fecha = normalizarFechaLocal_(d.fecha) || utcSql_(new Date());
+  const r = await insertarCargaAplicacion_(ap.id, litros, String(d.operador || '').trim().slice(0, 255) || null, String(d.equipo || '').trim().slice(0, 50) || null, fecha, 'panel', null, String(nombreUsuario || '').slice(0, 255));
+  await registrarAuditoria_('aplicaciones', ap.id, 'carga', nombreUsuario, litros + ' L');
+  return r;
+}
+async function eliminarCargaAplicacion(code, nombreUsuario, cargaId) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const [[c]] = await pool.query('SELECT aplicacion_id, litros FROM aplicaciones_cargas WHERE id = ?', [Number(cargaId) || 0]);
+  if (!c) return { success: false, error: 'Esa carga ya no existe.' };
+  await pool.query('DELETE FROM aplicaciones_cargas WHERE id = ?', [Number(cargaId)]);
+  await registrarAuditoria_('aplicaciones', c.aplicacion_id, 'borrar_carga', nombreUsuario, Number(c.litros) + ' L');
+  return { success: true };
+}
+// Histórico de producto aplicado (aplicaciones realizadas).
+async function getHistoricoProductosAplicados(code, nombreUsuario, filtro) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
+  const f = filtro || {};
+  const cond = ["a.eliminado = 0", "a.estado = 'realizada'"], params = [];
+  if (f.huerta) { cond.push('LOWER(TRIM(a.huerta)) = LOWER(TRIM(?))'); params.push(String(f.huerta)); }
+  if (f.agroquimicoId) { cond.push('p.agroquimico_id = ?'); params.push(Number(f.agroquimicoId)); }
+  if (f.desde) { cond.push('a.realizada_en >= ?'); params.push(normalizarFechaLocal_(String(f.desde).slice(0, 10))); }
+  if (f.hasta) { cond.push('a.realizada_en < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(normalizarFechaLocal_(String(f.hasta).slice(0, 10))); }
+  const restr = await obtenerHuertasRestringidasUsuario_(nombreUsuario);
+  if (restr) { cond.push('UPPER(TRIM(a.huerta)) IN (?)'); params.push(restr.length ? restr : ['__ninguna__']); }
+  const [rows] = await pool.query(
+    `SELECT a.id, a.folio, a.codigo, a.huerta, a.realizada_en, a.hectareas, a.cuadros, a.agua_ha, a.tipo, p.dosis_tipo, p.dosis_valor, p.dosis_ha, p.cantidad_total, g.id AS gid, g.nombre, g.unidad, g.ingrediente
+       FROM aplicaciones a JOIN aplicaciones_productos p ON p.aplicacion_id = a.id JOIN agroquimicos g ON g.id = p.agroquimico_id
+      WHERE ${cond.join(' AND ')} ORDER BY a.realizada_en DESC, a.id DESC, p.orden LIMIT 3000`, params);
+  const cIds = Array.from(new Set([].concat(...rows.map((r) => { try { return JSON.parse(r.cuadros || '[]'); } catch (e) { return []; } }))));
+  const [cs] = cIds.length ? await pool.query('SELECT id, nombre FROM huerta_cuadros WHERE id IN (?)', [cIds]) : [[]];
+  const nomC = {}; cs.forEach((c) => { nomC[c.id] = c.nombre; });
+  const filas = rows.map((r) => {
+    const m = calcularMezclaAplicacion_(Number(r.hectareas), r.agua_ha === null ? null : Number(r.agua_ha), null, [{ unidad: r.unidad, dosisTipo: r.dosis_tipo, dosisValor: r.dosis_valor === null ? Number(r.dosis_ha) : Number(r.dosis_valor) }]).productos[0];
+    let ids = []; try { ids = JSON.parse(r.cuadros || '[]'); } catch (e) { ids = []; }
+    return { aplicacionId: r.id, folio: r.folio, codigo: r.codigo || '', huerta: r.huerta, fecha: isoOrNull(r.realizada_en), ha: Number(r.hectareas), cuadros: ids.map((i) => nomC[i] || '').filter(Boolean).join(', '),
+      agroquimicoId: r.gid, producto: r.nombre, ingrediente: r.ingrediente || '', unidad: r.unidad, dosis: m.dosisTexto, cantidad: Number(r.cantidad_total), tipo: r.tipo };
+  });
+  const tot = {};
+  filas.forEach((x) => { const t = tot[x.agroquimicoId] || (tot[x.agroquimicoId] = { agroquimicoId: x.agroquimicoId, producto: x.producto, unidad: x.unidad, cantidad: 0, aplicaciones: 0, ha: 0 }); t.cantidad = r3_(t.cantidad + x.cantidad); t.aplicaciones++; t.ha = r3_(t.ha + x.ha); });
+  return { success: true, filas, totales: Object.values(tot).sort((a, b) => a.producto.localeCompare(b.producto, 'es')) };
+}
+
 module.exports = {
   getConciliacionContable, getEstadoConectorMtto, generarLlaveConectorMtto, solicitarLecturaConectorMtto, claveEmpresaConector_,
   getActividadesCaminosHuerta,
@@ -18215,6 +18764,22 @@ module.exports = {
   guardarManoObraMontajeLlantas,
   unirModelos,
   getHuertasTanquesDepto,
+  getAgroquimicos,
+  guardarAgroquimico,
+  buscarRefaccionesAgroquimico,
+  programarAplicacion,
+  editarAplicacion,
+  cancelarAplicacion,
+  marcarAplicacionRealizada,
+  getAplicaciones,
+  revisarAplicaciones_,
+  calcularMezclaAplicacion_,
+  getDetalleAplicacion,
+  getAplicacionActivaApp,
+  registrarCargaAplicacionApp,
+  registrarCargaAplicacion,
+  eliminarCargaAplicacion,
+  getHistoricoProductosAplicados,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

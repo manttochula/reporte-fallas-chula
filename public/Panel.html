@@ -1865,6 +1865,7 @@
       <div class="panel-tab" id="ptab-gps"><span class="ic">📍</span><span class="t">GPS</span></div>
       <div class="panel-tab" id="ptab-avancehuerta"><span class="ic">🌱</span><span class="t">Avance Huerta</span></div>
       <div class="panel-tab" id="ptab-inocuidad"><span class="ic">🧼</span><span class="t">Inocuidad</span></div>
+      <div class="panel-tab" id="ptab-aplicaciones"><span class="ic">🧪</span><span class="t">Aplicaciones</span></div>
       <div class="panel-tab" id="ptab-indicadores"><span class="ic">📈</span><span class="t">Indicadores</span></div>
       <div class="panel-tab" id="ptab-operadores"><span class="ic">👷</span><span class="t">Operadores</span></div>
       <div class="panel-tab" id="ptab-encargados"><span class="ic">🧑‍🌾</span><span class="t">Encargados</span></div>
@@ -5594,6 +5595,127 @@
       </div>
     </div>
 
+    <!-- e383 (dic-2026, Carlos): Aplicaciones de productos y fertilizaciones. Ver aplIniciar_ y handlers.js (programarAplicacion...). -->
+    <div id="pview-aplicaciones" style="display:none;">
+      <div class="mnt-subtext" style="margin-bottom:10px;">Programa aplicaciones de productos y fertilizaciones por hectárea. Al programarla se crea la actividad en los cuadros de <b>Avance Huerta</b>; cuando el GPS completa todos los cuadros queda <b>Realizada</b> sola, se registra en la bitácora de <b>Inocuidad</b> y el producto sale del <b>almacén</b>.</div>
+      <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <select id="apl-f-huerta"><option value="">Todas las huertas</option></select>
+        <select id="apl-f-estado"><option value="">Todos los estados</option><option value="programada">Programada</option><option value="en_proceso">En proceso</option><option value="realizada">Realizada</option><option value="cancelada">Cancelada</option></select>
+        <span class="toolbar-date-group"><label class="toolbar-date-label" for="apl-f-desde">Desde</label><input type="date" id="apl-f-desde"><label class="toolbar-date-label" for="apl-f-hasta">hasta</label><input type="date" id="apl-f-hasta"></span>
+        <button type="button" class="export-btn" id="apl-btn-nueva">+ Programar aplicación</button>
+        <button type="button" class="export-btn" id="apl-btn-catalogo">🧴 Catálogo de productos</button>
+        <button type="button" class="export-btn" id="apl-btn-historico">📊 Histórico de producto aplicado</button>
+        <button type="button" class="export-btn" id="apl-btn-refrescar">↻</button>
+      </div>
+      <div class="table-wrap"><table class="maq-table" id="apl-tabla"><thead><tr><th>Código / folio</th><th>Fecha</th><th>Huerta</th><th>Tipo / objetivo</th><th>Productos (dosis)</th><th>Ha</th><th>Avance</th><th>Agua real</th><th>Estado</th><th></th></tr></thead><tbody><tr><td colspan="10" class="maq-empty">Cargando...</td></tr></tbody></table></div>
+
+      <div class="maq-modal-overlay" id="apl-overlay">
+        <div class="maq-modal" style="max-width:1080px;width:96vw;">
+          <span class="maq-modal-close" id="apl-cerrar">&times;</span>
+          <h3 style="margin-top:0;" id="apl-titulo">Programar aplicación</h3>
+          <input type="hidden" id="apl-id">
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Huerta *</label><select id="apl-huerta"><option value="">Selecciona huerta</option></select></div>
+            <div class="maq-field"><label>Fecha programada *</label><input type="date" id="apl-fecha"></div>
+            <div class="maq-field"><label>Bitácora *</label><select id="apl-tipo"><option value="agroquimicos">Aplicación de agroquímicos</option><option value="fertilizacion">Fertilización</option></select></div>
+            <div class="maq-field" id="apl-tipofert-wrap" style="display:none;"><label>Tipo de fertilización</label><select id="apl-tipofert"><option>Fertilización al suelo</option><option selected>Fertilización foliar</option><option>Fertirriego</option></select></div>
+          </div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Código de aplicación</label><input type="text" id="apl-codigo" maxlength="60" placeholder="ej. FOLIAR SEM27-1"></div>
+            <div class="maq-field"><label>Cultivo</label><input type="text" id="apl-cultivo" maxlength="100" placeholder="ej. PAPAYA"></div>
+            <div class="maq-field"><label>Semana de cultivo</label><input type="text" id="apl-semana-cultivo" maxlength="40" placeholder="ej. Semana 3"></div>
+          </div>
+          <div class="maq-field"><label>Justificación de la aplicación</label><textarea id="apl-justificacion" rows="2" maxlength="2000" style="width:100%;"></textarea></div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Plaga / enfermedad / motivo</label><input type="text" id="apl-objetivo" maxlength="255"></div>
+            <div class="maq-field"><label>Responsable técnico</label><input type="text" id="apl-responsable" maxlength="255"></div>
+          </div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Equipo de aplicación</label><select id="apl-equipo-ap"><option value="turbina">Turbina</option><option value="aguilon">Aguilón (semimecanizada)</option><option value="mochila">Mochilas</option><option value="otro">Otro</option></select></div>
+            <div class="maq-field apl-aguilon"><label>Aplicadores en el aguilón</label><input type="number" id="apl-aplicadores" min="1" step="1"></div>
+            <div class="maq-field apl-aguilon"><label>Surcos por aplicador</label><input type="number" id="apl-surcos-ap" min="0.5" step="0.5" value="1"></div>
+            <div class="maq-field"><label>Surcos por pasada <span class="mnt-subtext" style="display:inline;" id="apl-intervalo-ayuda"></span></label><input type="number" id="apl-intervalo" min="0.5" step="0.5"></div>
+          </div>
+          <div id="apl-solo-nueva">
+            <div class="maq-field-row">
+              <div class="maq-field"><label>Actividad de Avance Huerta *</label><select id="apl-actividad"><option value="">Selecciona actividad</option></select></div>
+              <div class="maq-field"><label>Tractor (opcional)</label><select id="apl-equipo"><option value="">Cualquiera</option></select></div>
+              <div class="maq-field"><label>Implemento (opcional)</label><select id="apl-implemento"><option value="">Cualquiera</option></select></div>
+              <div class="maq-field"><label>Operador (opcional)</label><select id="apl-operador"><option value="">Cualquiera</option></select></div>
+            </div>
+            <div class="maq-field"><label>Cuadros * <span class="mnt-subtext" style="display:inline;" id="apl-cuadros-resumen"></span></label>
+              <div id="apl-secciones" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;"></div>
+              <div id="apl-cuadros" style="display:flex;flex-wrap:wrap;gap:4px 12px;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px;"><span class="mnt-subtext">Elige la huerta.</span></div>
+            </div>
+          </div>
+          <div id="apl-cuadros-fijos" class="mnt-subtext" style="display:none;margin-bottom:8px;"></div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Agua (L/ha)</label><input type="number" id="apl-agua" min="0" step="1"></div>
+            <div class="maq-field"><label>Capacidad del tanque (L)</label><input type="number" id="apl-tanque" min="0" step="1"></div>
+          </div>
+          <div class="maq-field"><label>Productos *</label>
+            <div class="mnt-subtext">En el orden de mezclado en el tanque. La dosis puede ser por litro de agua (ml/L o g/L) o por hectárea.</div>
+            <table class="maq-table" style="min-width:0;"><thead><tr><th style="width:56px;">Orden</th><th style="width:120px;">Función</th><th style="min-width:220px;">Producto</th><th style="width:200px;">Dosis</th><th style="width:95px;">Total</th><th style="width:95px;">Por tanque</th><th style="width:85px;">En 200 L</th><th style="width:36px;"></th></tr></thead><tbody id="apl-prods"></tbody></table>
+            <button type="button" class="export-btn" id="apl-prod-agregar" style="margin-top:6px;">+ Producto</button>
+          </div>
+          <div id="apl-calculo" style="padding:8px 12px;margin:8px 0;background:#eef5ef;border:1px solid #c8dccb;border-radius:6px;color:#1b3b26;"></div>
+          <div class="maq-field"><label>Notas</label><input type="text" id="apl-obs" maxlength="2000"></div>
+          <button type="button" class="maq-save-btn" id="apl-guardar" style="width:100%;">Programar</button>
+          <div class="maq-modal-status" id="apl-status"></div>
+        </div>
+      </div>
+
+      <div class="maq-modal-overlay" id="apl-cat-overlay">
+        <div class="maq-modal" style="max-width:900px;">
+          <span class="maq-modal-close" id="apl-cat-cerrar">&times;</span>
+          <h3 style="margin-top:0;">Catálogo de productos (agroquímicos y fertilizantes)</h3>
+          <div class="table-wrap" style="max-height:300px;overflow:auto;"><table class="maq-table" style="min-width:0;"><thead><tr><th>Producto</th><th>Tipo</th><th>Ingrediente activo</th><th>Unidad</th><th>IS (días)</th><th>Reentrada (h)</th><th>Almacén</th><th></th></tr></thead><tbody id="apl-cat-lista"></tbody></table></div>
+          <h4 id="apl-cat-form-titulo" style="margin:14px 0 6px;">Nuevo producto</h4>
+          <input type="hidden" id="apl-cat-id">
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Nombre comercial *</label><input type="text" id="apl-cat-nombre" maxlength="150"></div>
+            <div class="maq-field"><label>Tipo</label><select id="apl-cat-tipo"><option value="fungicida">Fungicida</option><option value="insecticida">Insecticida</option><option value="acaricida">Acaricida</option><option value="herbicida">Herbicida</option><option value="fertilizante">Fertilizante</option><option value="foliar">Foliar / nutrición</option><option value="coadyuvante">Coadyuvante</option><option value="otro">Otro</option></select></div>
+            <div class="maq-field"><label>Unidad</label><select id="apl-cat-unidad"><option value="L">Litros (L)</option><option value="kg">Kilos (kg)</option></select></div>
+          </div>
+          <div class="maq-field-row">
+            <div class="maq-field"><label>Ingrediente activo</label><input type="text" id="apl-cat-ingrediente" maxlength="255"></div>
+            <div class="maq-field"><label>Registro COFEPRIS</label><input type="text" id="apl-cat-registro" maxlength="100"></div>
+            <div class="maq-field"><label>Intervalo de seguridad (días)</label><input type="number" id="apl-cat-is" min="0" step="0.5"></div>
+            <div class="maq-field"><label>Reentrada (horas)</label><input type="number" id="apl-cat-re" min="0" step="0.5"></div>
+          </div>
+          <div class="maq-field"><label>Refacción del almacén (para que salga del inventario al realizarse)</label>
+            <div style="display:flex;gap:6px;"><input type="text" id="apl-cat-ref-buscar" placeholder="Buscar por nombre o código…" style="flex:1;"><button type="button" class="export-btn" id="apl-cat-ref-quitar">Quitar</button></div>
+            <input type="hidden" id="apl-cat-ref-id"><div class="mnt-subtext" id="apl-cat-ref-sel">Sin ligar al almacén</div>
+            <div id="apl-cat-ref-res" style="max-height:140px;overflow:auto;"></div>
+          </div>
+          <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input type="checkbox" id="apl-cat-activo" checked> Activo</label>
+          <div style="display:flex;gap:8px;"><button type="button" class="maq-save-btn" id="apl-cat-guardar" style="flex:1;">Guardar producto</button><button type="button" class="export-btn" id="apl-cat-nuevo">Nuevo</button></div>
+          <div class="maq-modal-status" id="apl-cat-status"></div>
+        </div>
+      </div>
+
+      <div class="maq-modal-overlay" id="apl-hist-overlay">
+        <div class="maq-modal" style="max-width:1100px;width:96vw;">
+          <span class="maq-modal-close" id="apl-hist-cerrar">&times;</span>
+          <h3 style="margin-top:0;">Histórico de producto aplicado</h3>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <select id="apl-hist-huerta"><option value="">Todas las huertas</option></select>
+            <select id="apl-hist-producto"><option value="">Todos los productos</option></select>
+            <span class="toolbar-date-group"><label class="toolbar-date-label">Desde</label><input type="date" id="apl-hist-desde"><label class="toolbar-date-label">hasta</label><input type="date" id="apl-hist-hasta"></span>
+            <button type="button" class="export-btn" id="apl-hist-buscar">Buscar</button>
+            <button type="button" class="export-btn" id="apl-hist-excel">Excel</button>
+          </div>
+          <div id="apl-hist-cuerpo" class="mnt-subtext">Solo cuenta las aplicaciones realizadas.</div>
+        </div>
+      </div>
+
+      <div class="maq-modal-overlay" id="apl-det-overlay">
+        <div class="maq-modal" style="max-width:980px;width:96vw;">
+          <span class="maq-modal-close" id="apl-det-cerrar">&times;</span>
+          <div id="apl-det-cuerpo"></div>
+        </div>
+      </div>
+    </div>
     <!-- Dic-2026 (Carlos): Inocuidad — bitácoras. Ver inoIniciar_ y handlers.js (getRegistrosInocuidad...). -->
     <div id="pview-inocuidad" style="display:none;">
       <div class="mnt-subtext" style="margin-bottom:10px;">Bitácoras de inocuidad. La de <b>actividades de campo</b> se arma sola con lo que lleva Avance Huerta (cuadros, actividad, tractor, implemento, operador, horas y diesel); solo completas las observaciones. Las demás se capturan aquí. Todas se descargan en Excel o PDF (con firmas).</div>
@@ -6234,6 +6356,7 @@
             <div class="usr-permiso-row"><label>Seguros</label><select id="usr-perm-seguros" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Verificaciones</label><select id="usr-perm-verificaciones" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>GPS (PosiTrace)</label><select id="usr-perm-gps" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
+            <div class="usr-permiso-row"><label title="Programar aplicaciones de productos y fertilizaciones (también entra quien tiene Avance Huerta)">Aplicaciones</label><select id="usr-perm-aplicaciones" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Inocuidad</label><select id="usr-perm-inocuidad" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar</option></select></div>
             <div class="usr-permiso-row"><label>Avance Huerta</label><select id="usr-perm-avance_huerta" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (subir mapa / calibrar)</option></select></div>
             <div class="usr-permiso-row"><label>Indicadores</label><select id="usr-perm-indicadores" class="usr-perm-select"><option value="">Sin acceso</option><option value="visualizar">Visualizar</option><option value="capturar">Capturar (catálogo de semanas)</option></select></div>
@@ -6650,7 +6773,7 @@ let PANEL_HUERTAS_ORDENES = [];
 // — default true para no ocultarle nada a nadie que no se haya configurado
 // explícitamente desde Usuarios. ---
 let PANEL_VE_LETRERO_ORD_PEND = true;
-const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'inocuidad', 'indicadores', 'operadores', 'mecanicos', 'usuarios', 'costo_refacciones'];
+const PESTANAS_PANEL_UI = ['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia', 'diesel', 'combustible_automotriz', 'movimientos', 'maquinaria', 'catalogo', 'mantenimiento', 'servicios_automotrices', 'refacciones', 'insumos', 'seguros', 'verificaciones', 'gps', 'avance_huerta', 'inocuidad', 'aplicaciones', 'indicadores', 'operadores', 'mecanicos', 'usuarios', 'costo_refacciones'];
 
 // --- Cuadros de la pestaña Diesel (Combustible Agrícola) que cada persona
 // ve: Diesel por huerta/departamento, restante, entregado, la tabla
@@ -6767,6 +6890,7 @@ function aplicarPermisosPanelUI(){
     ['gps', ptabGps, pviewGps],
     ['avance_huerta', ptabAvanceHuerta, pviewAvanceHuerta],
     ['inocuidad', ptabInocuidad, pviewInocuidad],
+    [['aplicaciones', 'avance_huerta'], ptabAplicaciones, pviewAplicaciones],
     ['indicadores', ptabIndicadores, pviewIndicadores],
     ['operadores', ptabOperadores, pviewOperadores],
     ['operadores', ptabEncargados, pviewOperadores],
@@ -9271,6 +9395,7 @@ const ptabVerificaciones = document.getElementById('ptab-verificaciones');
 const ptabGps = document.getElementById('ptab-gps');
 const ptabAvanceHuerta = document.getElementById('ptab-avancehuerta');
 const ptabInocuidad = document.getElementById('ptab-inocuidad');
+const ptabAplicaciones = document.getElementById('ptab-aplicaciones');
 const ptabOperadores = document.getElementById('ptab-operadores');
 const ptabMecanicos = document.getElementById('ptab-mecanicos');
 const ptabEncargados = document.getElementById('ptab-encargados');
@@ -9295,6 +9420,7 @@ const pviewVerificaciones = document.getElementById('pview-verificaciones');
 const pviewGps = document.getElementById('pview-gps');
 const pviewAvanceHuerta = document.getElementById('pview-avancehuerta');
 const pviewInocuidad = document.getElementById('pview-inocuidad');
+const pviewAplicaciones = document.getElementById('pview-aplicaciones');
 const pviewOperadores = document.getElementById('pview-operadores');
 const pviewMecanicos = document.getElementById('pview-mecanicos');
 const pviewConciliacion = document.getElementById('pview-conciliacion');
@@ -9315,8 +9441,8 @@ let SOLICITUDES_CARGADAS = false;
 let INSUMOS_CARGADOS = false;
 let AVANCE_HUERTA_HUERTAS_CARGADAS = false;
 
-const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabIndicadores, ptabOperadores, ptabEncargados, ptabMecanicos, ptabConciliacion, ptabUsuarios];
-const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewIndicadores, pviewOperadores, pviewMecanicos, pviewConciliacion, pviewUsuarios];
+const TODOS_LOS_PTABS = [ptabInicio, ptabOrdenes, ptabLlantas, ptabDiesel, ptabCombustibleAutomotriz, ptabCombustibleGeneral, ptabMovimientos, ptabMaquinaria, ptabCatalogo, ptabMantenimiento, ptabServiciosAutomotrices, ptabRefacciones, ptabInsumos, ptabSeguros, ptabVerificaciones, ptabGps, ptabAvanceHuerta, ptabInocuidad, ptabAplicaciones, ptabIndicadores, ptabOperadores, ptabEncargados, ptabMecanicos, ptabConciliacion, ptabUsuarios];
+const TODOS_LOS_PVIEWS = [pviewInicio, pviewOrdenes, pviewLlantas, pviewDiesel, pviewCombustibleAutomotriz, pviewCombustibleGeneral, pviewMovimientos, pviewMaquinaria, pviewCatalogo, pviewMantenimiento, pviewServiciosAutomotrices, pviewRefacciones, pviewInsumos, pviewSeguros, pviewVerificaciones, pviewGps, pviewAvanceHuerta, pviewInocuidad, pviewAplicaciones, pviewIndicadores, pviewOperadores, pviewMecanicos, pviewConciliacion, pviewUsuarios];
 
 function activarPanelTab(tabActivo, viewActivo){
   TODOS_LOS_PTABS.forEach(function(t){ t.classList.remove('active'); });
@@ -9424,6 +9550,10 @@ ptabGps.addEventListener('click', function(){
 ptabInocuidad.addEventListener('click', function(){
   activarPanelTab(ptabInocuidad, pviewInocuidad);
   inoIniciar_();
+});
+ptabAplicaciones.addEventListener('click', function(){
+  activarPanelTab(ptabAplicaciones, pviewAplicaciones);
+  aplIniciar_();
 });
 ptabAvanceHuerta.addEventListener('click', function(){
   activarPanelTab(ptabAvanceHuerta, pviewAvanceHuerta);
@@ -12037,6 +12167,446 @@ function ahHorasDieselPorEquipoDia_(cargasPorEquipo, haEquipoDia){
 // ahHorasDieselPorEquipoDia_); las demás se capturan (inocuidad_registros). Todas salen en Excel y PDF
 // (/export/bitacora/:formato, ver server/bitacoraExport.js).
 // ---------------------------------------------------------------
+
+// ---------------------------------------------------------------
+// e383 (dic-2026, Carlos): APLICACIONES de productos y fertilizaciones (servidor: programarAplicacion,
+// getAplicaciones, guardarAgroquimico...). Se ligan a Avance Huerta, Inocuidad y almacén.
+// ---------------------------------------------------------------
+var APL = { lista: [], productos: [], recursos: null, cuadros: [], secciones: [], acts: [], iniciado: false };
+var APL_ESTADO_ = { programada: ['Programada', 'info'], en_proceso: ['En proceso', 'progress'], cerrando: ['Cerrando…', 'progress'], realizada: ['Realizada', 'done'], cancelada: ['Cancelada', 'neutral'] };
+function aplEl_(id){ return document.getElementById(id); }
+function aplRun_(fn, args){ return new Promise(function(res, rej){ var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej); r[fn].apply(r, args); }); }
+function aplNum_(n, dec){ return (typeof fmtN_ === 'function') ? fmtN_(n, dec === undefined ? 2 : dec) : String(Math.round(Number(n) * 100) / 100); }
+function aplModal_(id, abrir){ var ov = aplEl_(id); if(ov.parentNode !== document.body) document.body.appendChild(ov); ov.classList[abrir ? 'add' : 'remove']('open'); }
+function aplPuede_(){ return puedeCapturarPestana(['aplicaciones', 'avance_huerta']); }
+function aplStatus_(id, t, err){ var s = aplEl_(id); s.textContent = t || ''; s.className = 'maq-modal-status' + (t ? ' show' + (err ? ' err' : ' ok') : ''); }
+function aplLlenarHuertas_(){
+  var hs = dzhHuertasPermitidas_();
+  [['apl-f-huerta', 'Todas las huertas'], ['apl-huerta', 'Selecciona huerta']].forEach(function(x){
+    var s = aplEl_(x[0]), v = s.value;
+    s.innerHTML = '<option value="">' + x[1] + '</option>' + hs.map(function(h){ return '<option value="' + escapeHtml(h) + '">' + escapeHtml(h) + '</option>'; }).join('');
+    s.value = v;
+  });
+}
+function aplIniciar_(){
+  aplLlenarHuertas_();
+  if(!APL.iniciado){
+    APL.iniciado = true;
+    aplEl_('apl-btn-nueva').style.display = aplPuede_() ? '' : 'none';
+    ['apl-f-huerta', 'apl-f-estado', 'apl-f-desde', 'apl-f-hasta'].forEach(function(id){ aplEl_(id).addEventListener('change', aplCargar_); });
+  }
+  aplCargarProductos_().then(aplCargar_);
+}
+function aplCargarProductos_(){
+  return aplRun_('getAgroquimicos', [ACCESS_CODE, PANEL_USUARIO, true]).then(function(l){ APL.productos = l || []; }).catch(function(){ APL.productos = []; });
+}
+function aplCargar_(){
+  var tb = aplEl_('apl-tabla').querySelector('tbody');
+  tb.innerHTML = '<tr><td colspan="10" class="maq-empty">Cargando...</td></tr>';
+  aplRun_('getAplicaciones', [ACCESS_CODE, PANEL_USUARIO, { huerta: aplEl_('apl-f-huerta').value, estado: aplEl_('apl-f-estado').value, desde: aplEl_('apl-f-desde').value, hasta: aplEl_('apl-f-hasta').value }])
+    .then(function(r){ APL.lista = (r && r.aplicaciones) || []; aplPintar_(); })
+    .catch(function(e){ tb.innerHTML = '<tr><td colspan="10" class="maq-empty">No se pudo cargar: ' + escapeHtml((e && e.message) || '') + '</td></tr>'; });
+}
+// Cantidades: si es menos de 1 L/kg se muestra en ml/g (como el Excel: "Mezclar en 200 L").
+function aplCant_(v, unidad){
+  if(v === null || v === undefined || !isFinite(Number(v))) return '—';
+  var n = Number(v);
+  var f = function(x, d){ return x.toLocaleString('es-MX', { maximumFractionDigits: d }); };
+  if(n > 0 && n < 1) return f(n * 1000, n * 1000 < 10 ? 1 : 0) + ' ' + (unidad === 'kg' ? 'g' : 'ml');
+  return f(n, n < 10 ? 3 : 1) + ' ' + (unidad || 'L');
+}
+var APL_EQUIPO_TXT_ = { turbina: 'Turbina', aguilon: 'Aguilón', mochila: 'Mochilas', otro: 'Otro' };
+function aplTextoProds_(a){ return a.mezcla.productos.map(function(p){ return (p.funcion ? '<span class="mnt-subtext" style="display:inline;">' + escapeHtml(p.funcion) + ':</span> ' : '') + escapeHtml(p.nombre) + ' <b>' + escapeHtml(p.dosisTexto || '') + '</b>'; }).join('<br>'); }
+function aplPintar_(){
+  var tb = aplEl_('apl-tabla').querySelector('tbody'), puede = aplPuede_();
+  if(!APL.lista.length){ tb.innerHTML = '<tr><td colspan="10" class="maq-empty">No hay aplicaciones con esos filtros.</td></tr>'; return; }
+  tb.innerHTML = APL.lista.map(function(a){
+    var e = APL_ESTADO_[a.estado] || [a.estado, ''];
+    var abierta = a.estado === 'programada' || a.estado === 'en_proceso';
+    var barra = '<div style="background:var(--panel-2);border-radius:4px;height:8px;width:90px;overflow:hidden;"><div style="height:8px;width:' + Math.min(100, a.avancePct) + '%;background:#2e7d32;"></div></div><span class="mnt-subtext">' + a.avancePct + '% · ' + a.cuadros.filter(function(c){ return c.porcentaje === 100; }).length + '/' + a.cuadros.length + ' cuadros</span>';
+    var agua = a.cargas ? aplNum_(a.litrosCargados, 0) + ' L en ' + a.cargas + ' carga(s)' + (a.volumenReal ? '<span class="mnt-subtext"><b>' + aplNum_(a.volumenReal, 0) + ' L/ha</b>' + (a.aguaHa ? ' (prog. ' + aplNum_(a.aguaHa, 0) + ')' : '') + '</span>' : '') : '<span class="mnt-subtext">Sin cargas</span>';
+    return '<tr><td class="folio">' + (a.codigo ? escapeHtml(a.codigo) + '<span class="mnt-subtext">' + escapeHtml(a.folio) + '</span>' : escapeHtml(a.folio)) + '</td><td>' + escapeHtml(typeof inoFechaMx_ === 'function' ? inoFechaMx_(a.fecha) : a.fecha) + '</td><td>' + escapeHtml(a.huerta) + '</td>' +
+      '<td>' + (a.tipo === 'fertilizacion' ? '🌿 ' + escapeHtml(a.tipoFert || 'Fertilización') : '🧪 Agroquímicos') + (a.objetivo ? '<span class="mnt-subtext">' + escapeHtml(a.objetivo) + '</span>' : '') + '<span class="mnt-subtext">' + escapeHtml(a.trabajo || '') + (a.equipoAplicacion ? ' · ' + escapeHtml(APL_EQUIPO_TXT_[a.equipoAplicacion] || a.equipoAplicacion) : '') + '</span></td>' +
+      '<td>' + aplTextoProds_(a) + '</td><td class="num">' + aplNum_(a.hectareas) + '</td><td>' + barra + '</td><td>' + agua + '</td>' +
+      '<td><span class="status-pill ' + e[1] + '">' + e[0] + '</span>' + (a.realizadaEn ? '<span class="mnt-subtext">' + escapeHtml(formatFechaAudit(a.realizadaEn)) + '</span>' : '') + '</td>' +
+      '<td style="white-space:nowrap;"><button type="button" class="export-btn apl-acc" data-acc="ver" data-id="' + a.id + '" style="padding:3px 8px;font-size:11px;">Detalle / mezcla</button>' +
+      (puede && abierta ? ' <button type="button" class="export-btn apl-acc" data-acc="editar" data-id="' + a.id + '" style="padding:3px 8px;font-size:11px;">Editar</button> <button type="button" class="export-btn apl-acc" data-acc="realizada" data-id="' + a.id + '" style="padding:3px 8px;font-size:11px;">Realizada</button> <button type="button" class="export-btn apl-acc" data-acc="cancelar" data-id="' + a.id + '" style="padding:3px 8px;font-size:11px;">Cancelar</button>' : '') + '</td></tr>';
+  }).join('');
+  tb.querySelectorAll('.apl-acc').forEach(function(b){ b.addEventListener('click', function(){
+    var a = APL.lista.find(function(x){ return String(x.id) === b.dataset.id; }); if(!a) return;
+    if(b.dataset.acc === 'ver') aplDetalle_(a);
+    else if(b.dataset.acc === 'editar') aplAbrir_(a);
+    else if(b.dataset.acc === 'realizada'){
+      if(!confirm('¿Dar por REALIZADA la aplicación ' + (a.codigo || a.folio) + ' aunque el GPS no haya completado todos los cuadros (' + a.avancePct + '%)?\nSe registra en Inocuidad y sale el producto del almacén.')) return;
+      b.disabled = true;
+      aplRun_('marcarAplicacionRealizada', [ACCESS_CODE, PANEL_USUARIO, a.id]).then(function(r){ if(!r || !r.success) alert((r && r.error) || 'No se pudo.'); aplCargar_(); }).catch(function(e){ alert((e && e.message) || 'No se pudo.'); aplCargar_(); });
+    } else if(b.dataset.acc === 'cancelar'){
+      var m = prompt('¿Por qué se cancela la aplicación ' + (a.codigo || a.folio) + '?\nSe quitan sus actividades pendientes de Avance Huerta.');
+      if(m === null) return;
+      b.disabled = true;
+      aplRun_('cancelarAplicacion', [ACCESS_CODE, PANEL_USUARIO, a.id, m]).then(function(r){ if(!r || !r.success) alert((r && r.error) || 'No se pudo.'); aplCargar_(); }).catch(function(e){ alert((e && e.message) || 'No se pudo.'); aplCargar_(); });
+    }
+  }); });
+}
+// --- Programar / editar ---
+function aplOpciones_(sel, lista, vacio){ var s = aplEl_(sel); s.innerHTML = '<option value="">' + vacio + '</option>' + lista.map(function(x){ return '<option value="' + escapeHtml(x.v) + '">' + escapeHtml(x.t) + '</option>'; }).join(''); }
+function aplCargarRecursos_(){
+  if(APL.recursos) return Promise.resolve(APL.recursos);
+  return aplRun_('getRecursosParaAvanceHuerta', [ACCESS_CODE, PANEL_USUARIO]).then(function(r){
+    APL.recursos = r || { equipos: [], implementos: [], operadores: [] };
+    aplOpciones_('apl-equipo', (APL.recursos.equipos || []).map(function(e){ return { v: e.codigo, t: e.unidad || e.codigo }; }), 'Cualquiera');
+    aplOpciones_('apl-implemento', (APL.recursos.implementos || []).map(function(e){ return { v: e.codigo, t: e.unidad || e.codigo }; }), 'Cualquiera');
+    aplOpciones_('apl-operador', (APL.recursos.operadores || []).map(function(n){ return { v: n, t: n }; }), 'Cualquiera');
+    return APL.recursos;
+  }).catch(function(){ APL.recursos = { equipos: [], implementos: [], operadores: [] }; return APL.recursos; });
+}
+function aplHaCuadro_(c){ return typeof ahHaCuadro_ === 'function' ? ahHaCuadro_(c) : (Number(c.hectareas) || 0); }
+function aplIntervaloActividad_(){ var a = APL.acts.find(function(x){ return String(x.id) === aplEl_('apl-actividad').value; }); return a ? Number(a.intervaloSurcos) || 1 : null; }
+function aplSyncEquipoAp_(){
+  var eq = aplEl_('apl-equipo-ap').value, ag = eq === 'aguilon';
+  document.querySelectorAll('#apl-overlay .apl-aguilon').forEach(function(x){ x.style.display = ag ? '' : 'none'; });
+  var inp = aplEl_('apl-intervalo'), ayuda = aplEl_('apl-intervalo-ayuda');
+  if(ag){
+    var n = Number(aplEl_('apl-aplicadores').value) || 0, s = Number(aplEl_('apl-surcos-ap').value) || 1;
+    inp.readOnly = true; if(n) inp.value = Math.round(n * s * 100) / 100;
+    ayuda.textContent = n ? '(' + n + ' aplicadores × ' + s + ')' : '(escribe los aplicadores)';
+  } else {
+    inp.readOnly = false;
+    var def = aplIntervaloActividad_();
+    ayuda.textContent = def !== null ? '(la actividad usa ' + def + '; turbina "cada dos calles" = 2)' : '';
+  }
+}
+function aplCargarHuerta_(huerta, cb){
+  var cont = aplEl_('apl-cuadros');
+  APL.cuadros = []; APL.secciones = [];
+  aplEl_('apl-secciones').innerHTML = '';
+  if(!huerta){ cont.innerHTML = '<span class="mnt-subtext">Elige la huerta.</span>'; aplCalcular_(); return; }
+  cont.innerHTML = '<span class="mnt-subtext">Cargando cuadros…</span>';
+  Promise.all([
+    fetch('/api/getCuadrosHuerta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ args: [huerta] }) }).then(function(r){ return r.json(); }).then(function(j){ return (j && j.result !== undefined) ? j.result : j; }),
+    aplRun_('getSeccionesHuerta', [ACCESS_CODE, PANEL_USUARIO, huerta]).catch(function(){ return []; }),
+    aplRun_('getActividadesCatalogo', [ACCESS_CODE, PANEL_USUARIO, huerta]).catch(function(){ return []; }),
+  ]).then(function(res){
+    APL.cuadros = (Array.isArray(res[0]) ? res[0] : []).slice().sort(function(a, b){ return String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }); });
+    APL.secciones = Array.isArray(res[1]) ? res[1] : ((res[1] && res[1].secciones) || []);
+    APL.acts = Array.isArray(res[2]) ? res[2] : [];
+    var actSel = aplEl_('apl-actividad'), prev = actSel.value;
+    aplOpciones_('apl-actividad', APL.acts.map(function(a){ return { v: a.id, t: a.trabajo }; }), 'Selecciona actividad');
+    var sug = APL.acts.find(function(a){ return /aplic|fumig|asperj|fertil|foliar/i.test(a.trabajo); });
+    actSel.value = prev && APL.acts.some(function(a){ return String(a.id) === prev; }) ? prev : (sug ? sug.id : '');
+    if(!aplEl_('apl-intervalo').value && aplEl_('apl-equipo-ap').value !== 'aguilon'){ var dv = aplIntervaloActividad_(); if(dv !== null) aplEl_('apl-intervalo').value = dv; }
+    aplSyncEquipoAp_();
+    cont.innerHTML = APL.cuadros.length ? APL.cuadros.map(function(c){
+      return '<label style="display:flex;gap:4px;align-items:center;font-size:12px;"><input type="checkbox" class="apl-cchk" value="' + c.id + '"> ' + escapeHtml(c.nombre) + ' <span class="mnt-subtext" style="display:inline;">' + aplNum_(aplHaCuadro_(c)) + ' ha</span></label>';
+    }).join('') : '<span class="mnt-subtext">Esta huerta no tiene cuadros dibujados en Avance Huerta.</span>';
+    cont.querySelectorAll('.apl-cchk').forEach(function(ch){ ch.addEventListener('change', aplCalcular_); });
+    var sec = aplEl_('apl-secciones');
+    sec.innerHTML = (APL.cuadros.length ? '<button type="button" class="export-btn apl-sec" data-sec="*" style="padding:3px 8px;font-size:11px;">Todos</button><button type="button" class="export-btn apl-sec" data-sec="-" style="padding:3px 8px;font-size:11px;">Ninguno</button>' : '') +
+      APL.secciones.map(function(s, i){ return '<button type="button" class="export-btn apl-sec" data-sec="' + i + '" style="padding:3px 8px;font-size:11px;">' + escapeHtml(s.nombre) + '</button>'; }).join('');
+    sec.querySelectorAll('.apl-sec').forEach(function(b){ b.addEventListener('click', function(){
+      var chks = cont.querySelectorAll('.apl-cchk');
+      if(b.dataset.sec === '*' || b.dataset.sec === '-'){ chks.forEach(function(ch){ ch.checked = b.dataset.sec === '*'; }); }
+      else {
+        var ids = ((APL.secciones[Number(b.dataset.sec)] || {}).cuadros || []).map(String);
+        var todos = ids.length && ids.every(function(id){ var ch = cont.querySelector('.apl-cchk[value="' + id + '"]'); return ch && ch.checked; });
+        ids.forEach(function(id){ var ch = cont.querySelector('.apl-cchk[value="' + id + '"]'); if(ch) ch.checked = !todos; });
+      }
+      aplCalcular_();
+    }); });
+    aplCalcular_();
+    if(cb) cb();
+  }).catch(function(){ cont.innerHTML = '<span class="mnt-subtext">No se pudieron cargar los cuadros.</span>'; });
+}
+function aplUnidadDosis_(tr){
+  var pr = APL.productos.find(function(x){ return String(x.id) === tr.querySelector('.apl-p-prod').value; }), kg = pr && pr.unidad === 'kg';
+  var sel = tr.querySelector('.apl-p-tipo'), v = sel.value;
+  sel.innerHTML = '<option value="litro">' + (kg ? 'g/L de agua' : 'ml/L de agua') + '</option><option value="ha">' + (kg ? 'kg/ha' : 'L/ha') + '</option>';
+  sel.value = v || 'litro';
+}
+function aplRenumerar_(){ aplEl_('apl-prods').querySelectorAll('tr').forEach(function(tr, i){ tr.querySelector('.apl-p-num').textContent = i + 1; }); }
+function aplFilaProducto_(p){
+  var tr = document.createElement('tr');
+  var activos = APL.productos.filter(function(x){ return x.activo || (p && x.id === p.agroquimicoId); });
+  tr.innerHTML = '<td style="white-space:nowrap;"><b class="apl-p-num"></b> <button type="button" class="export-btn apl-p-sube" style="padding:0 5px;font-size:10px;" title="Subir">▲</button><button type="button" class="export-btn apl-p-baja" style="padding:0 5px;font-size:10px;" title="Bajar">▼</button></td>' +
+    '<td><input type="text" class="apl-p-funcion" maxlength="40" list="apl-funciones" placeholder="ej. Acidificante" style="width:100%;"></td>' +
+    '<td><select class="apl-p-prod" style="width:100%;min-width:200px;"><option value="">Elige producto</option>' + activos.map(function(x){ return '<option value="' + x.id + '">' + escapeHtml(x.nombre) + ' (' + x.unidad + ')' + (x.ingrediente ? ' · ' + escapeHtml(x.ingrediente) : '') + '</option>'; }).join('') + '</select></td>' +
+    '<td style="white-space:nowrap;"><input type="number" class="apl-p-dosis" min="0" step="0.001" style="width:80px;"> <select class="apl-p-tipo" style="width:105px;"></select></td>' +
+    '<td class="num apl-p-total">—</td><td class="num apl-p-tanque">—</td><td class="num apl-p-200">—</td><td><button type="button" class="export-btn apl-p-quitar" style="padding:2px 8px;">✕</button></td>';
+  aplEl_('apl-prods').appendChild(tr);
+  if(p){ tr.querySelector('.apl-p-prod').value = p.agroquimicoId; tr.querySelector('.apl-p-dosis').value = p.dosisValor !== undefined ? p.dosisValor : p.dosisHa; tr.querySelector('.apl-p-funcion').value = p.funcion || ''; }
+  aplUnidadDosis_(tr);
+  if(p) tr.querySelector('.apl-p-tipo').value = p.dosisTipo || 'ha';
+  tr.querySelector('.apl-p-prod').addEventListener('change', function(){ aplUnidadDosis_(tr); aplCalcular_(); });
+  tr.querySelector('.apl-p-tipo').addEventListener('change', aplCalcular_);
+  tr.querySelector('.apl-p-dosis').addEventListener('input', aplCalcular_);
+  tr.querySelector('.apl-p-quitar').addEventListener('click', function(){ tr.remove(); aplRenumerar_(); aplCalcular_(); });
+  tr.querySelector('.apl-p-sube').addEventListener('click', function(){ if(tr.previousElementSibling) tr.parentNode.insertBefore(tr, tr.previousElementSibling); aplRenumerar_(); });
+  tr.querySelector('.apl-p-baja').addEventListener('click', function(){ if(tr.nextElementSibling) tr.parentNode.insertBefore(tr.nextElementSibling, tr); aplRenumerar_(); });
+  aplRenumerar_();
+}
+function aplHaSeleccionadas_(){
+  if(APL.editando) return APL.editando.hectareas;
+  var ha = 0; document.querySelectorAll('#apl-cuadros .apl-cchk:checked').forEach(function(ch){ var c = APL.cuadros.find(function(x){ return String(x.id) === ch.value; }); if(c) ha += aplHaCuadro_(c); });
+  return Math.round(ha * 1000) / 1000;
+}
+function aplCalcular_(){
+  var ha = aplHaSeleccionadas_(), n = APL.editando ? APL.editando.cuadros.length : document.querySelectorAll('#apl-cuadros .apl-cchk:checked').length;
+  aplEl_('apl-cuadros-resumen').textContent = n ? '· ' + n + ' cuadros, ' + aplNum_(ha) + ' ha' : '';
+  var agua = Number(aplEl_('apl-agua').value) || 0, cap = Number(aplEl_('apl-tanque').value) || 0;
+  var aguaTot = agua ? Math.round(ha * agua) : 0, tanques = aguaTot && cap ? Math.ceil(aguaTot / cap - 1e-9) : 0, haTanque = agua && cap ? cap / agua : 0;
+  aplEl_('apl-prods').querySelectorAll('tr').forEach(function(tr){
+    var d = Number(String(tr.querySelector('.apl-p-dosis').value).replace(',', '.')) || 0, tipo = tr.querySelector('.apl-p-tipo').value;
+    var pr = APL.productos.find(function(x){ return String(x.id) === tr.querySelector('.apl-p-prod').value; }), u = pr ? pr.unidad : 'L';
+    var dosisHa = tipo === 'litro' ? (agua ? d * agua / 1000 : null) : d;
+    var porLitro = tipo === 'litro' ? d : (agua ? d * 1000 / agua : null);
+    var total = dosisHa !== null && d && ha ? dosisHa * ha : null;
+    tr.querySelector('.apl-p-total').textContent = total !== null ? aplCant_(total, u) : (tipo === 'litro' && d ? 'falta agua/ha' : '—');
+    tr.querySelector('.apl-p-tanque').textContent = porLitro !== null && d && cap ? aplCant_(porLitro * cap / 1000, u) : '—';
+    tr.querySelector('.apl-p-200').textContent = porLitro !== null && d ? aplCant_(porLitro * 200 / 1000, u) : '—';
+    var aviso = pr && pr.almacenQueda !== null && total !== null && pr.almacenQueda < total;
+    tr.querySelector('.apl-p-total').style.color = aviso ? 'var(--danger)' : '';
+    tr.querySelector('.apl-p-total').title = pr && pr.almacenQueda !== null ? 'En almacén: ' + aplNum_(pr.almacenQueda, 3) + ' ' + u : 'No está ligado al almacén';
+  });
+  if(!ha){ aplEl_('apl-calculo').innerHTML = 'Selecciona los cuadros para calcular hectáreas, agua, tanques y producto.'; return; }
+  aplEl_('apl-calculo').innerHTML = '<b>' + aplNum_(ha) + ' ha</b>' + (aguaTot ? ' · Agua total: <b>' + aplNum_(aguaTot, 0) + ' L</b>' : '') + (tanques ? ' · <b>' + tanques + ' tanque(s)</b> de ' + aplNum_(cap, 0) + ' L (cada tanque cubre ' + aplNum_(haTanque) + ' ha)' : (agua ? ' · Escribe la capacidad del tanque para calcular cuántos tanques' : ' · Escribe el agua por ha y la capacidad del tanque para calcular los tanques'));
+}
+function aplAbrir_(a){
+  APL.editando = a || null;
+  aplStatus_('apl-status', '');
+  aplEl_('apl-titulo').textContent = a ? 'Editar aplicación ' + (a.codigo || a.folio) : 'Programar aplicación';
+  aplEl_('apl-guardar').textContent = a ? 'Guardar cambios' : 'Programar';
+  aplEl_('apl-id').value = a ? a.id : '';
+  aplLlenarHuertas_();
+  if(a && ![].some.call(aplEl_('apl-huerta').options, function(o){ return o.value === a.huerta; })){ var op = document.createElement('option'); op.value = a.huerta; op.textContent = a.huerta; aplEl_('apl-huerta').appendChild(op); }
+  aplEl_('apl-huerta').value = a ? a.huerta : (aplEl_('apl-f-huerta').value || '');
+  aplEl_('apl-huerta').disabled = !!a;
+  aplEl_('apl-fecha').value = a ? a.fecha : new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  aplEl_('apl-tipo').value = a ? a.tipo : 'agroquimicos';
+  if(a && a.tipoFert) aplEl_('apl-tipofert').value = a.tipoFert;
+  aplEl_('apl-tipofert-wrap').style.display = aplEl_('apl-tipo').value === 'fertilizacion' ? '' : 'none';
+  var val = function(id, v){ aplEl_(id).value = v === null || v === undefined ? '' : v; };
+  val('apl-codigo', a ? a.codigo : ''); val('apl-cultivo', a ? a.cultivo : (APL.ultimoCultivo || '')); val('apl-semana-cultivo', a ? a.semanaCultivo : ''); val('apl-justificacion', a ? a.justificacion : '');
+  val('apl-objetivo', a ? a.objetivo : ''); val('apl-responsable', a ? a.responsable : '');
+  aplEl_('apl-equipo-ap').value = a && a.equipoAplicacion ? a.equipoAplicacion : 'turbina';
+  val('apl-aplicadores', a ? a.aplicadores : ''); val('apl-surcos-ap', a && a.surcosPorAplicador ? a.surcosPorAplicador : 1); val('apl-intervalo', a ? a.intervaloSurcos : '');
+  val('apl-agua', a ? a.aguaHa : ''); val('apl-tanque', a ? a.capacidadTanque : 1500);
+  val('apl-obs', a ? a.observaciones : '');
+  aplEl_('apl-solo-nueva').style.display = a ? 'none' : '';
+  aplEl_('apl-cuadros-fijos').style.display = a ? '' : 'none';
+  if(a) aplEl_('apl-cuadros-fijos').innerHTML = '<b>' + escapeHtml(a.trabajo) + '</b> en ' + a.cuadros.length + ' cuadros (' + aplNum_(a.hectareas) + ' ha): ' + a.cuadros.map(function(c){ return escapeHtml(c.nombre); }).join(', ') + '. Los cuadros no se cambian: si son otros, cancela y programa de nuevo.';
+  aplEl_('apl-prods').innerHTML = '';
+  aplSyncEquipoAp_();
+  aplModal_('apl-overlay', true);
+  aplCargarProductos_().then(function(){
+    if(a) a.mezcla.productos.forEach(aplFilaProducto_); else aplFilaProducto_(null);
+    if(!a){ aplCargarRecursos_(); aplCargarHuerta_(aplEl_('apl-huerta').value); }
+    aplCalcular_();
+  });
+}
+aplEl_('apl-btn-nueva').addEventListener('click', function(){ aplAbrir_(null); });
+aplEl_('apl-btn-refrescar').addEventListener('click', aplCargar_);
+aplEl_('apl-cerrar').addEventListener('click', function(){ aplModal_('apl-overlay', false); });
+aplEl_('apl-huerta').addEventListener('change', function(){ aplCargarHuerta_(this.value); });
+aplEl_('apl-tipo').addEventListener('change', function(){ aplEl_('apl-tipofert-wrap').style.display = this.value === 'fertilizacion' ? '' : 'none'; });
+aplEl_('apl-prod-agregar').addEventListener('click', function(){ aplFilaProducto_(null); });
+aplEl_('apl-actividad').addEventListener('change', function(){ if(aplEl_('apl-equipo-ap').value !== 'aguilon'){ var dv = aplIntervaloActividad_(); if(dv !== null && !aplEl_('apl-intervalo').value) aplEl_('apl-intervalo').value = dv; } aplSyncEquipoAp_(); });
+aplEl_('apl-equipo-ap').addEventListener('change', function(){
+  var cap = aplEl_('apl-tanque');
+  if(this.value === 'turbina' && !cap.value) cap.value = 1500;
+  if(this.value === 'mochila' && (!cap.value || cap.value === '1500')) cap.value = 200;
+  aplSyncEquipoAp_(); aplCalcular_();
+});
+['apl-aplicadores', 'apl-surcos-ap'].forEach(function(id){ aplEl_(id).addEventListener('input', aplSyncEquipoAp_); });
+['apl-agua', 'apl-tanque'].forEach(function(id){ aplEl_(id).addEventListener('input', aplCalcular_); });
+(function(){ var dl = document.createElement('datalist'); dl.id = 'apl-funciones'; dl.innerHTML = ['Acidificante', 'Adherente', 'Regulador de pH', 'Antiespumante', 'Coadyuvante'].map(function(x){ return '<option value="' + x + '">'; }).join(''); document.body.appendChild(dl); })();
+aplEl_('apl-guardar').addEventListener('click', function(){
+  var btn = this;
+  var datos = { huerta: aplEl_('apl-huerta').value, fecha: aplEl_('apl-fecha').value, tipo: aplEl_('apl-tipo').value, tipoFert: aplEl_('apl-tipofert').value,
+    codigo: aplEl_('apl-codigo').value.trim(), cultivo: aplEl_('apl-cultivo').value.trim(), semanaCultivo: aplEl_('apl-semana-cultivo').value.trim(), justificacion: aplEl_('apl-justificacion').value.trim(),
+    objetivo: aplEl_('apl-objetivo').value.trim(), responsable: aplEl_('apl-responsable').value.trim(), aguaHa: aplEl_('apl-agua').value, capacidadTanque: aplEl_('apl-tanque').value,
+    equipoAplicacion: aplEl_('apl-equipo-ap').value, aplicadores: aplEl_('apl-aplicadores').value, surcosPorAplicador: aplEl_('apl-surcos-ap').value, intervaloSurcos: aplEl_('apl-intervalo').value,
+    observaciones: aplEl_('apl-obs').value.trim(),
+    productos: [].map.call(aplEl_('apl-prods').querySelectorAll('tr'), function(tr){ return { agroquimicoId: tr.querySelector('.apl-p-prod').value, dosisValor: tr.querySelector('.apl-p-dosis').value, dosisTipo: tr.querySelector('.apl-p-tipo').value, funcion: tr.querySelector('.apl-p-funcion').value }; }) };
+  if(datos.equipoAplicacion === 'aguilon' && !(Number(datos.aplicadores) > 0)){ aplStatus_('apl-status', 'Escribe cuántos aplicadores van en el aguilón.', true); return; }
+  var id = aplEl_('apl-id').value;
+  if(!id){
+    datos.actividadCatalogoId = aplEl_('apl-actividad').value;
+    datos.equipoCodigo = aplEl_('apl-equipo').value; datos.implementoCodigo = aplEl_('apl-implemento').value; datos.operadorNombre = aplEl_('apl-operador').value;
+    datos.cuadros = [].map.call(document.querySelectorAll('#apl-cuadros .apl-cchk:checked'), function(ch){ return Number(ch.value); });
+  }
+  APL.ultimoCultivo = datos.cultivo;
+  btn.disabled = true; aplStatus_('apl-status', 'Guardando…');
+  (id ? aplRun_('editarAplicacion', [ACCESS_CODE, PANEL_USUARIO, Number(id), datos]) : aplRun_('programarAplicacion', [ACCESS_CODE, PANEL_USUARIO, datos])).then(function(r){
+    btn.disabled = false;
+    if(!r || !r.success){ aplStatus_('apl-status', (r && r.error) || 'No se pudo guardar.', true); return; }
+    aplModal_('apl-overlay', false);
+    aplCargar_();
+    if(r.folio) setTimeout(function(){ var a = APL.lista.find(function(x){ return x.id === r.id; }); if(a) aplDetalle_(a); }, 900);
+  }).catch(function(e){ btn.disabled = false; aplStatus_('apl-status', (e && e.message) || 'No se pudo guardar.', true); });
+});
+// --- Detalle / hoja de mezcla ---
+function aplHtmlDetalle_(a, imprimir){
+  var e = APL_ESTADO_[a.estado] || [a.estado, ''], m = a.mezcla;
+  var capTxt = a.capacidadTanque ? aplNum_(a.capacidadTanque, 0) + ' L' : 'tanque';
+  var filasP = m.productos.map(function(p, i){ return '<tr><td>' + (i + 1) + '</td><td>' + escapeHtml(p.funcion || '') + '</td><td><b>' + escapeHtml(p.nombre) + '</b></td><td>' + escapeHtml(p.dosisTexto || '') + '</td><td class="num"><b>' + aplCant_(p.total, p.unidad) + '</b></td><td class="num">' + aplCant_(p.porTanque, p.unidad) + '</td><td class="num">' + aplCant_(p.por200, p.unidad) + '</td></tr>'; }).join('');
+  var filasC = a.cuadros.map(function(c){ return '<tr><td>' + escapeHtml(c.nombre) + '</td><td class="num">' + aplNum_(c.ha) + '</td><td class="num">' + (c.porcentaje === null ? '—' : c.porcentaje + '%') + '</td><td>' + escapeHtml(c.porcentaje === 100 ? 'Completado' + (c.completadoEn ? ' ' + formatFechaAudit(c.completadoEn) : '') : c.estado) + '</td></tr>'; }).join('');
+  var est = imprimir ? 'border-collapse:collapse;width:100%;font-size:12px;' : 'min-width:0;';
+  var tabla = function(cab, filas){ return '<table class="maq-table" style="' + est + '"' + (imprimir ? ' border="1" cellpadding="4"' : '') + '><thead><tr>' + cab.map(function(h){ return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + filas + '</tbody></table>'; };
+  var equipoTxt = a.equipoAplicacion ? (APL_EQUIPO_TXT_[a.equipoAplicacion] || a.equipoAplicacion) + (a.equipoAplicacion === 'aguilon' && a.aplicadores ? ' con ' + a.aplicadores + ' aplicadores' : '') : '';
+  return '<h3 style="margin-top:0;">' + (imprimir ? 'Programa de aplicación · ' : '') + escapeHtml(a.codigo || a.folio) + (a.codigo ? ' <span style="font-weight:400;font-size:13px;">(' + escapeHtml(a.folio) + ')</span>' : '') + ' · ' + escapeHtml(a.huerta) + (imprimir ? '' : ' <span class="status-pill ' + e[1] + '">' + e[0] + '</span>') + '</h3>' +
+    (a.justificacion ? '<div style="margin-bottom:6px;"><b>Justificación:</b> ' + escapeHtml(a.justificacion) + '</div>' : '') +
+    '<div style="margin-bottom:8px;line-height:1.6;">Fecha programada: <b>' + escapeHtml(typeof inoFechaMx_ === 'function' ? inoFechaMx_(a.fecha) : a.fecha) + '</b>' + (a.cultivo ? ' · Cultivo: <b>' + escapeHtml(a.cultivo) + '</b>' : '') + (a.semanaCultivo ? ' · ' + escapeHtml(a.semanaCultivo) : '') +
+    ' · ' + (a.tipo === 'fertilizacion' ? 'Fertilización: <b>' + escapeHtml(a.tipoFert) + '</b>' : 'Aplicación de agroquímicos') + (a.objetivo ? ' · Objetivo: <b>' + escapeHtml(a.objetivo) + '</b>' : '') +
+    '<br>Actividad: <b>' + escapeHtml(a.trabajo) + '</b>' + (equipoTxt ? ' · Equipo: <b>' + escapeHtml(equipoTxt) + '</b>' : '') + (a.intervaloSurcos ? ' · ' + aplNum_(a.intervaloSurcos, 1) + ' surcos por pasada' : '') +
+    (a.equipo ? ' · Tractor: ' + escapeHtml(a.equipo) : '') + (a.implemento ? ' · Implemento: ' + escapeHtml(a.implemento) : '') + (a.operador ? ' · Operador: ' + escapeHtml(a.operador) : '') +
+    (a.responsable ? '<br>Responsable técnico: ' + escapeHtml(a.responsable) : '') + '</div>' +
+    '<div style="margin-bottom:8px;"><b>' + aplNum_(a.hectareas) + ' ha</b>' + (m.aguaTotal ? ' · Agua: ' + aplNum_(a.aguaHa, 0) + ' L/ha = <b>' + aplNum_(m.aguaTotal, 0) + ' L</b>' : '') + (m.tanques ? ' · <b>' + m.tanques + ' tanque(s)</b> de ' + capTxt + ' (' + aplNum_(m.haPorTanque) + ' ha por tanque)' : '') + '</div>' +
+    tabla(['#', 'Función', 'Producto (orden de mezclado)', 'Dosis', 'Total', 'Por tanque de ' + capTxt, 'En 200 L'], filasP) + '<div style="height:10px;"></div>' + tabla(['Cuadro', 'Ha', 'Avance', 'Estado'], filasC) +
+    (a.observaciones ? '<p>Notas: ' + escapeHtml(a.observaciones) + '</p>' : '') +
+    (!imprimir && a.estado === 'realizada' ? '<p class="mnt-subtext">Realizada ' + escapeHtml(formatFechaAudit(a.realizadaEn)) + (a.operadoresReales ? ' · Aplicó: ' + escapeHtml(a.operadoresReales) : '') + (a.equiposReales ? ' · Equipo: ' + escapeHtml(a.equiposReales) : '') + (a.inocuidadId ? ' · Registrada en la bitácora de Inocuidad' : '') + '</p>' + (a.notaAlmacen ? '<p class="mnt-subtext">Almacén: ' + escapeHtml(a.notaAlmacen) + '</p>' : '') : '') +
+    (!imprimir && a.estado === 'cancelada' ? '<p class="mnt-subtext">Cancelada' + (a.motivoCancelacion ? ': ' + escapeHtml(a.motivoCancelacion) : '') + '</p>' : '') +
+    (imprimir ? '<div style="display:flex;gap:40px;margin-top:50px;"><div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;">Aplicador</div><div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;">Responsable técnico</div><div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;">Almacén (entregó producto)</div></div>' : '');
+}
+function aplPintarSeguimiento_(a, d){
+  var cont = aplEl_('apl-det-seg'); if(!cont) return;
+  if(!d || !d.success){ cont.innerHTML = '<span class="mnt-subtext">No se pudo cargar el seguimiento.</span>'; return; }
+  var puede = aplPuede_() && a.estado !== 'cancelada';
+  var litros = d.cargas.reduce(function(s, c){ return s + c.litros; }, 0);
+  var h = '<h4 style="margin:14px 0 6px;">Cargas de agua (' + d.cargas.length + ' · ' + aplNum_(litros, 0) + ' L)' + (a.volumenReal ? ' · Volumen real <b>' + aplNum_(a.volumenReal, 0) + ' L/ha</b>' + (a.aguaHa ? ' (programado ' + aplNum_(a.aguaHa, 0) + ')' : '') + ' sobre ' + aplNum_(a.haAplicadas) + ' ha aplicadas' : '') + '</h4>';
+  h += d.cargas.length ? '<table class="maq-table" style="min-width:0;"><thead><tr><th>Fecha</th><th>Litros</th><th>Operador</th><th>Equipo</th><th>Origen</th><th></th></tr></thead><tbody>' + d.cargas.map(function(c){
+    return '<tr><td>' + escapeHtml(formatFechaAudit(c.fecha)) + '</td><td class="num">' + aplNum_(c.litros, 0) + '</td><td>' + escapeHtml(c.operador) + '</td><td>' + escapeHtml(c.equipo) + '</td><td>' + (c.origen === 'app' ? '📱 App' : 'Panel (' + escapeHtml(c.creadoPor) + ')') + '</td><td>' + (puede ? '<button type="button" class="export-btn apl-cg-del" data-id="' + c.id + '" style="padding:2px 8px;font-size:11px;">Borrar</button>' : '') + '</td></tr>';
+  }).join('') + '</tbody></table>' : '<div class="mnt-subtext">Todavía no hay cargas. El operador las registra en la app (Avance → "+ Carga") mientras hace la aplicación.</div>';
+  if(puede) h += '<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;"><span class="mnt-subtext" style="display:inline;">Agregar carga a mano:</span><input type="number" id="apl-cg-litros" placeholder="Litros" value="' + (a.capacidadTanque || '') + '" style="width:90px;"><input type="datetime-local" id="apl-cg-fecha"><input type="text" id="apl-cg-oper" placeholder="Operador" style="width:150px;"><button type="button" class="export-btn" id="apl-cg-add">+ Carga</button></div>';
+  h += '<h4 style="margin:14px 0 6px;">Avance por día</h4>';
+  h += d.porDia.length ? '<table class="maq-table" style="min-width:0;"><thead><tr><th>Día</th><th>Ha</th><th>Cuadros</th><th>Horas</th><th>Agua cargada</th><th>L/ha real</th><th>Operadores</th><th>Equipos</th></tr></thead><tbody>' + d.porDia.map(function(x){
+    return '<tr><td>' + escapeHtml(typeof inoFechaMx_ === 'function' ? inoFechaMx_(x.dia) : x.dia) + '</td><td class="num">' + aplNum_(x.ha) + '</td><td class="num">' + x.cuadros + '</td><td class="num">' + (x.horas ? aplNum_(x.horas) : '—') + '</td><td class="num">' + (x.litrosAgua ? aplNum_(x.litrosAgua, 0) + ' L' : '—') + '</td><td class="num">' + (x.aguaHa ? aplNum_(x.aguaHa, 0) : '—') + '</td><td>' + escapeHtml(x.operadores.join(', ')) + '</td><td>' + escapeHtml(x.equipos.join(', ')) + '</td></tr>';
+  }).join('') + '</tbody></table>' : '<div class="mnt-subtext">Sin avance todavía.</div>';
+  h += '<h4 style="margin:14px 0 6px;">Consumo de diesel (estimado)' + (d.litrosDiesel ? ': <b>' + aplNum_(d.litrosDiesel, 1) + ' L</b>' + (d.dieselHa ? ' · ' + aplNum_(d.dieselHa) + ' L/ha' : '') : '') + '</h4>';
+  h += d.diesel.length ? '<table class="maq-table" style="min-width:0;"><thead><tr><th>Tractor</th><th>Horas en la aplicación</th><th>L/h promedio</th><th>Diesel</th></tr></thead><tbody>' + d.diesel.map(function(x){ return '<tr><td>' + escapeHtml(x.equipo) + '</td><td class="num">' + aplNum_(x.horas) + '</td><td class="num">' + (x.litrosHora ? aplNum_(x.litrosHora) : 'sin datos') + '</td><td class="num">' + (x.litros !== null ? aplNum_(x.litros, 1) + ' L' : '—') + '</td></tr>'; }).join('') + '</tbody></table><div class="mnt-subtext">Horas de los recorridos GPS que aportaron a la aplicación × litros por hora promedio del tractor (cargas de diesel de los últimos 120 días).</div>'
+    : '<div class="mnt-subtext">Sale cuando haya recorridos GPS de tractores en esta aplicación.</div>';
+  cont.innerHTML = h;
+  cont.querySelectorAll('.apl-cg-del').forEach(function(b){ b.addEventListener('click', function(){
+    if(!confirm('¿Borrar esta carga?')) return;
+    aplRun_('eliminarCargaAplicacion', [ACCESS_CODE, PANEL_USUARIO, Number(b.dataset.id)]).then(function(){ aplRecargarDetalle_(a.id); }).catch(function(e){ alert((e && e.message) || 'No se pudo.'); });
+  }); });
+  var add = aplEl_('apl-cg-add');
+  if(add) add.addEventListener('click', function(){
+    aplRun_('registrarCargaAplicacion', [ACCESS_CODE, PANEL_USUARIO, a.id, { litros: aplEl_('apl-cg-litros').value, fecha: aplEl_('apl-cg-fecha').value, operador: aplEl_('apl-cg-oper').value }])
+      .then(function(r){ if(!r || !r.success) return alert((r && r.error) || 'No se pudo.'); aplRecargarDetalle_(a.id); }).catch(function(e){ alert((e && e.message) || 'No se pudo.'); });
+  });
+}
+function aplRecargarDetalle_(id){
+  aplRun_('getAplicaciones', [ACCESS_CODE, PANEL_USUARIO, { huerta: aplEl_('apl-f-huerta').value, estado: aplEl_('apl-f-estado').value, desde: aplEl_('apl-f-desde').value, hasta: aplEl_('apl-f-hasta').value }])
+    .then(function(r){ APL.lista = (r && r.aplicaciones) || []; aplPintar_(); var a = APL.lista.find(function(x){ return x.id === id; }); if(a) aplDetalle_(a); });
+}
+function aplDetalle_(a){
+  aplEl_('apl-det-cuerpo').innerHTML = aplHtmlDetalle_(a, false) + '<div style="margin-top:10px;"><button type="button" class="export-btn" id="apl-det-imprimir">🖨 Imprimir programa / hoja de mezcla</button></div><div id="apl-det-seg"><span class="mnt-subtext">Cargando cargas, avance por día y diesel…</span></div>';
+  aplEl_('apl-det-imprimir').addEventListener('click', function(){
+    var w = window.open('', '_blank'); if(!w) return alert('Permite las ventanas emergentes para imprimir.');
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escapeHtml(a.codigo || a.folio) + '</title><style>body{font-family:Arial,sans-serif;margin:24px;color:#111;} th{background:#1F5F3F;color:#fff;text-align:left;} td.num{text-align:right;}</style></head><body>' + aplHtmlDetalle_(a, true) + '<script>setTimeout(function(){ window.print(); }, 300);<\/script></body></html>');
+    w.document.close();
+  });
+  aplModal_('apl-det-overlay', true);
+  aplRun_('getDetalleAplicacion', [ACCESS_CODE, PANEL_USUARIO, a.id]).then(function(d){ aplPintarSeguimiento_(a, d); }).catch(function(){ aplPintarSeguimiento_(a, null); });
+}
+aplEl_('apl-det-cerrar').addEventListener('click', function(){ aplModal_('apl-det-overlay', false); });
+// --- Histórico de producto aplicado ---
+var APL_HIST = null;
+aplEl_('apl-btn-historico').addEventListener('click', function(){
+  var sh = aplEl_('apl-hist-huerta'), v = sh.value;
+  sh.innerHTML = '<option value="">Todas las huertas</option>' + dzhHuertasPermitidas_().map(function(h){ return '<option value="' + escapeHtml(h) + '">' + escapeHtml(h) + '</option>'; }).join(''); sh.value = v || aplEl_('apl-f-huerta').value;
+  aplCargarProductos_().then(function(){
+    var sp = aplEl_('apl-hist-producto'), vp = sp.value;
+    sp.innerHTML = '<option value="">Todos los productos</option>' + APL.productos.map(function(p){ return '<option value="' + p.id + '">' + escapeHtml(p.nombre) + '</option>'; }).join(''); sp.value = vp;
+  });
+  aplModal_('apl-hist-overlay', true);
+  aplHistBuscar_();
+});
+aplEl_('apl-hist-cerrar').addEventListener('click', function(){ aplModal_('apl-hist-overlay', false); });
+aplEl_('apl-hist-buscar').addEventListener('click', aplHistBuscar_);
+function aplHistBuscar_(){
+  var cont = aplEl_('apl-hist-cuerpo'); cont.innerHTML = '<span class="mnt-subtext">Cargando…</span>';
+  aplRun_('getHistoricoProductosAplicados', [ACCESS_CODE, PANEL_USUARIO, { huerta: aplEl_('apl-hist-huerta').value, agroquimicoId: aplEl_('apl-hist-producto').value, desde: aplEl_('apl-hist-desde').value, hasta: aplEl_('apl-hist-hasta').value }]).then(function(r){
+    APL_HIST = r;
+    if(!r || !r.success){ cont.innerHTML = '<span class="mnt-subtext">' + escapeHtml((r && r.error) || 'No se pudo.') + '</span>'; return; }
+    if(!r.filas.length){ cont.innerHTML = '<span class="mnt-subtext">No hay aplicaciones realizadas con esos filtros.</span>'; return; }
+    cont.innerHTML = '<h4 style="margin:4px 0 6px;">Total por producto</h4><table class="maq-table" style="min-width:0;"><thead><tr><th>Producto</th><th>Cantidad aplicada</th><th>Aplicaciones</th><th>Ha aplicadas</th></tr></thead><tbody>' +
+      r.totales.map(function(t){ return '<tr><td><b>' + escapeHtml(t.producto) + '</b></td><td class="num"><b>' + aplNum_(t.cantidad, 3) + ' ' + t.unidad + '</b></td><td class="num">' + t.aplicaciones + '</td><td class="num">' + aplNum_(t.ha) + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<h4 style="margin:14px 0 6px;">Detalle</h4><div class="table-wrap" style="max-height:50vh;overflow:auto;"><table class="maq-table" style="min-width:0;"><thead><tr><th>Fecha</th><th>Huerta</th><th>Código / folio</th><th>Cuadros</th><th>Ha</th><th>Producto</th><th>Dosis</th><th>Cantidad</th></tr></thead><tbody>' +
+      r.filas.map(function(x){ return '<tr><td>' + escapeHtml(formatFechaAudit(x.fecha)) + '</td><td>' + escapeHtml(x.huerta) + '</td><td>' + escapeHtml(x.codigo || x.folio) + (x.codigo ? '<span class="mnt-subtext">' + escapeHtml(x.folio) + '</span>' : '') + '</td><td>' + escapeHtml(x.cuadros) + '</td><td class="num">' + aplNum_(x.ha) + '</td><td>' + escapeHtml(x.producto) + (x.ingrediente ? '<span class="mnt-subtext">' + escapeHtml(x.ingrediente) + '</span>' : '') + '</td><td>' + escapeHtml(x.dosis) + '</td><td class="num">' + aplNum_(x.cantidad, 3) + ' ' + x.unidad + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }).catch(function(e){ cont.innerHTML = '<span class="mnt-subtext">' + escapeHtml((e && e.message) || 'No se pudo.') + '</span>'; });
+}
+aplEl_('apl-hist-excel').addEventListener('click', function(){
+  if(!APL_HIST || !APL_HIST.filas || !APL_HIST.filas.length) return alert('Primero busca algo que exportar.');
+  var esc = function(v){ v = String(v === null || v === undefined ? '' : v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var lineas = [['Fecha', 'Huerta', 'Código', 'Folio', 'Cuadros', 'Ha', 'Producto', 'Ingrediente activo', 'Dosis', 'Cantidad', 'Unidad'].join(',')].concat(APL_HIST.filas.map(function(x){
+    return [formatFechaAudit(x.fecha), x.huerta, x.codigo, x.folio, x.cuadros, x.ha, x.producto, x.ingrediente, x.dosis, x.cantidad, x.unidad].map(esc).join(',');
+  }));
+  var blob = new Blob(['\ufeff' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  var aEl = document.createElement('a'); aEl.href = URL.createObjectURL(blob); aEl.download = 'historico_producto_aplicado.csv'; document.body.appendChild(aEl); aEl.click(); aEl.remove();
+});
+// --- Catálogo de productos ---
+function aplCatPintar_(){
+  var puede = aplPuede_();
+  aplEl_('apl-cat-lista').innerHTML = APL.productos.length ? APL.productos.map(function(p){
+    return '<tr' + (p.activo ? '' : ' style="opacity:.5;"') + '><td><b>' + escapeHtml(p.nombre) + '</b>' + (p.registro ? '<span class="mnt-subtext">' + escapeHtml(p.registro) + '</span>' : '') + '</td><td>' + escapeHtml(p.tipo) + '</td><td>' + escapeHtml(p.ingrediente) + '</td><td>' + p.unidad + '</td>' +
+      '<td class="num">' + (p.intervaloSeguridad === null ? '—' : aplNum_(p.intervaloSeguridad, 1)) + '</td><td class="num">' + (p.reentrada === null ? '—' : aplNum_(p.reentrada, 1)) + '</td>' +
+      '<td>' + (p.refaccionId ? escapeHtml(p.refaccion) + '<span class="mnt-subtext">Existencia: ' + aplNum_(p.almacenQueda, 3) + ' ' + p.unidad + '</span>' : '<span class="mnt-subtext">Sin ligar</span>') + '</td>' +
+      '<td>' + (puede ? '<button type="button" class="export-btn apl-cat-ed" data-id="' + p.id + '" style="padding:3px 8px;font-size:11px;">Editar</button>' : '') + '</td></tr>';
+  }).join('') : '<tr><td colspan="8" class="maq-empty">Todavía no hay productos. Da de alta el primero abajo.</td></tr>';
+  aplEl_('apl-cat-lista').querySelectorAll('.apl-cat-ed').forEach(function(b){ b.addEventListener('click', function(){ aplCatForm_(APL.productos.find(function(x){ return String(x.id) === b.dataset.id; })); }); });
+}
+function aplCatForm_(p){
+  aplEl_('apl-cat-form-titulo').textContent = p ? 'Editar ' + p.nombre : 'Nuevo producto';
+  aplEl_('apl-cat-id').value = p ? p.id : '';
+  aplEl_('apl-cat-nombre').value = p ? p.nombre : '';
+  aplEl_('apl-cat-tipo').value = p ? p.tipo : 'fungicida';
+  aplEl_('apl-cat-unidad').value = p ? p.unidad : 'L';
+  aplEl_('apl-cat-ingrediente').value = p ? p.ingrediente : '';
+  aplEl_('apl-cat-registro').value = p ? p.registro : '';
+  aplEl_('apl-cat-is').value = p && p.intervaloSeguridad !== null ? p.intervaloSeguridad : '';
+  aplEl_('apl-cat-re').value = p && p.reentrada !== null ? p.reentrada : '';
+  aplEl_('apl-cat-ref-id').value = p && p.refaccionId ? p.refaccionId : '';
+  aplEl_('apl-cat-ref-sel').textContent = p && p.refaccionId ? 'Ligado a: ' + p.refaccion : 'Sin ligar al almacén';
+  aplEl_('apl-cat-ref-res').innerHTML = ''; aplEl_('apl-cat-ref-buscar').value = '';
+  aplEl_('apl-cat-activo').checked = p ? p.activo : true;
+  aplStatus_('apl-cat-status', '');
+}
+aplEl_('apl-btn-catalogo').addEventListener('click', function(){
+  aplCatForm_(null);
+  var puede = aplPuede_();
+  ['apl-cat-guardar', 'apl-cat-nuevo'].forEach(function(id){ aplEl_(id).style.display = puede ? '' : 'none'; });
+  aplModal_('apl-cat-overlay', true);
+  aplCargarProductos_().then(aplCatPintar_);
+});
+aplEl_('apl-cat-cerrar').addEventListener('click', function(){ aplModal_('apl-cat-overlay', false); });
+aplEl_('apl-cat-nuevo').addEventListener('click', function(){ aplCatForm_(null); });
+aplEl_('apl-cat-ref-quitar').addEventListener('click', function(){ aplEl_('apl-cat-ref-id').value = ''; aplEl_('apl-cat-ref-sel').textContent = 'Sin ligar al almacén'; });
+var APL_REF_T = null;
+aplEl_('apl-cat-ref-buscar').addEventListener('input', function(){
+  var t = this.value; clearTimeout(APL_REF_T);
+  APL_REF_T = setTimeout(function(){
+    aplRun_('buscarRefaccionesAgroquimico', [ACCESS_CODE, PANEL_USUARIO, t]).then(function(l){
+      var res = aplEl_('apl-cat-ref-res');
+      res.innerHTML = (l || []).map(function(r){ return '<div class="apl-ref-op" data-id="' + r.id + '" data-t="' + escapeHtml((r.codigo ? r.codigo + ' · ' : '') + r.descripcion) + '" style="padding:4px 6px;cursor:pointer;border-bottom:1px solid var(--border);font-size:12px;">' + escapeHtml((r.codigo ? r.codigo + ' · ' : '') + r.descripcion) + (r.almacenQueda !== null ? ' <span class="mnt-subtext" style="display:inline;">(almacén: ' + aplNum_(r.almacenQueda, 3) + ')</span>' : '') + '</div>'; }).join('') || '<span class="mnt-subtext">Sin resultados.</span>';
+      res.querySelectorAll('.apl-ref-op').forEach(function(d){ d.addEventListener('click', function(){ aplEl_('apl-cat-ref-id').value = d.dataset.id; aplEl_('apl-cat-ref-sel').textContent = 'Ligado a: ' + d.dataset.t; res.innerHTML = ''; }); });
+    }).catch(function(){});
+  }, 300);
+});
+aplEl_('apl-cat-guardar').addEventListener('click', function(){
+  var btn = this;
+  var d = { id: aplEl_('apl-cat-id').value, nombre: aplEl_('apl-cat-nombre').value, tipo: aplEl_('apl-cat-tipo').value, unidad: aplEl_('apl-cat-unidad').value, ingrediente: aplEl_('apl-cat-ingrediente').value,
+    registro: aplEl_('apl-cat-registro').value, intervaloSeguridad: aplEl_('apl-cat-is').value, reentrada: aplEl_('apl-cat-re').value, refaccionId: aplEl_('apl-cat-ref-id').value, activo: aplEl_('apl-cat-activo').checked };
+  btn.disabled = true;
+  aplRun_('guardarAgroquimico', [ACCESS_CODE, PANEL_USUARIO, d]).then(function(r){
+    btn.disabled = false;
+    if(!r || !r.success){ aplStatus_('apl-cat-status', (r && r.error) || 'No se pudo guardar.', true); return; }
+    aplStatus_('apl-cat-status', 'Guardado.');
+    aplCatForm_(null);
+    aplCargarProductos_().then(aplCatPintar_);
+  }).catch(function(e){ btn.disabled = false; aplStatus_('apl-cat-status', (e && e.message) || 'No se pudo guardar.', true); });
+});
+
 var INO = { tipo: 'actividades', semanas: [], recursos: null, cuadros: [], acts: [], registros: [], notas: {}, ordenes: [], filasAct: [], diasAct: [], editando: null, cargaId: 0 };
 var INO_DEF = {
   agroquimicos: { titulo: 'Aplicación de agroquímicos', campos: [

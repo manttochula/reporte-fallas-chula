@@ -4723,3 +4723,90 @@ SET @ya_tanques = (SELECT COUNT(*) FROM huertas WHERE tanques_depto = 1);
 UPDATE huertas SET tanques_depto = 1
  WHERE @ya_tanques = 0 AND UPPER(TRIM(nombre)) IN ('AURORA', 'PASO LIMON', 'MATA DE GALLO 2', 'RANCHO NUEVO 2', 'SAN JOACHIN', 'SAN CENOVIO');
 -- Lo de antes (cargas y entregas sin tanque) se queda como "Antes de separar": así su saldo sigue cuadrando.
+
+-- e383 (dic-2026, Carlos): aplicaciones de productos y fertilizaciones, ligadas a Avance Huerta.
+CREATE TABLE IF NOT EXISTS agroquimicos (
+  id                  INT AUTO_INCREMENT PRIMARY KEY,
+  nombre              VARCHAR(150) NOT NULL,
+  tipo                VARCHAR(20)  NOT NULL DEFAULT 'otro',
+  ingrediente         VARCHAR(255) DEFAULT NULL,
+  unidad              VARCHAR(5)   NOT NULL DEFAULT 'L',
+  registro_cofepris   VARCHAR(100) DEFAULT NULL,
+  intervalo_seguridad DECIMAL(6,1) DEFAULT NULL,
+  reentrada_horas     DECIMAL(6,1) DEFAULT NULL,
+  refaccion_id        INT DEFAULT NULL,
+  activo              TINYINT(1) NOT NULL DEFAULT 1,
+  creado_por          VARCHAR(255) DEFAULT NULL,
+  creado_en           TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS aplicaciones (
+  id                    INT AUTO_INCREMENT PRIMARY KEY,
+  folio                 VARCHAR(20) NOT NULL,
+  huerta                VARCHAR(255) NOT NULL,
+  tipo                  VARCHAR(20) NOT NULL DEFAULT 'agroquimicos',
+  tipo_fert             VARCHAR(50) DEFAULT NULL,
+  objetivo              VARCHAR(255) DEFAULT NULL,
+  fecha_programada      DATE NOT NULL,
+  actividad_catalogo_id INT DEFAULT NULL,
+  trabajo               VARCHAR(255) DEFAULT NULL,
+  equipo_codigo         VARCHAR(50) DEFAULT NULL,
+  implemento_codigo     VARCHAR(50) DEFAULT NULL,
+  operador_nombre       VARCHAR(255) DEFAULT NULL,
+  agua_ha               DECIMAL(10,2) DEFAULT NULL,
+  capacidad_tanque      DECIMAL(10,2) DEFAULT NULL,
+  hectareas             DECIMAL(10,3) NOT NULL DEFAULT 0,
+  responsable           VARCHAR(255) DEFAULT NULL,
+  observaciones         TEXT,
+  cuadros               TEXT,
+  estado                VARCHAR(20) NOT NULL DEFAULT 'programada',
+  realizada_en          DATETIME DEFAULT NULL,
+  realizada_por         VARCHAR(255) DEFAULT NULL,
+  operadores_reales     VARCHAR(500) DEFAULT NULL,
+  equipos_reales        VARCHAR(500) DEFAULT NULL,
+  inocuidad_id          INT DEFAULT NULL,
+  nota_almacen          TEXT,
+  cancelada_por         VARCHAR(255) DEFAULT NULL,
+  cancelada_en          DATETIME DEFAULT NULL,
+  motivo_cancelacion    VARCHAR(500) DEFAULT NULL,
+  eliminado             TINYINT(1) NOT NULL DEFAULT 0,
+  creado_por            VARCHAR(255) DEFAULT NULL,
+  creado_en             TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_aplicaciones_folio (folio),
+  INDEX idx_aplicaciones_huerta (huerta),
+  INDEX idx_aplicaciones_estado (estado)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS aplicaciones_productos (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  aplicacion_id  INT NOT NULL,
+  agroquimico_id INT NOT NULL,
+  dosis_ha       DECIMAL(12,3) NOT NULL,
+  cantidad_total DECIMAL(12,3) NOT NULL DEFAULT 0,
+  INDEX idx_ap_prod_ap (aplicacion_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'huerta_actividades' AND column_name = 'aplicacion_id');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE huerta_actividades ADD COLUMN aplicacion_id INT DEFAULT NULL, ADD INDEX idx_ha_aplicacion (aplicacion_id)', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e384 (dic-2026, Carlos + gerente técnico): código, justificación, equipo de aplicación, dosis por litro,
+-- orden de mezclado y cargas reales (turbinas) registradas por el operador en la app.
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'aplicaciones' AND column_name = 'codigo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE aplicaciones ADD COLUMN codigo VARCHAR(60) DEFAULT NULL, ADD COLUMN justificacion TEXT, ADD COLUMN cultivo VARCHAR(100) DEFAULT NULL, ADD COLUMN semana_cultivo VARCHAR(40) DEFAULT NULL, ADD COLUMN equipo_aplicacion VARCHAR(20) DEFAULT NULL, ADD COLUMN aplicadores INT DEFAULT NULL, ADD COLUMN surcos_por_aplicador DECIMAL(5,2) DEFAULT NULL, ADD COLUMN intervalo_surcos DECIMAL(5,2) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'aplicaciones_productos' AND column_name = 'dosis_tipo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE aplicaciones_productos ADD COLUMN dosis_tipo VARCHAR(10) NOT NULL DEFAULT ''ha'', ADD COLUMN dosis_valor DECIMAL(12,3) DEFAULT NULL, ADD COLUMN orden INT NOT NULL DEFAULT 0, ADD COLUMN funcion VARCHAR(40) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+UPDATE aplicaciones_productos SET dosis_valor = dosis_ha WHERE dosis_valor IS NULL;
+CREATE TABLE IF NOT EXISTS aplicaciones_cargas (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  aplicacion_id INT NOT NULL,
+  litros        DECIMAL(10,2) NOT NULL,
+  operador      VARCHAR(255) DEFAULT NULL,
+  equipo_codigo VARCHAR(50) DEFAULT NULL,
+  id_local      VARCHAR(64) DEFAULT NULL,
+  origen        VARCHAR(10) NOT NULL DEFAULT 'app',
+  fecha         DATETIME NOT NULL,
+  creado_por    VARCHAR(255) DEFAULT NULL,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_apc_ap (aplicacion_id),
+  UNIQUE KEY uq_apc_local (id_local)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

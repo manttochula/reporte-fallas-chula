@@ -2669,7 +2669,7 @@
           <span class="maq-modal-close" id="sold-cerrar">&times;</span>
           <h3 style="margin-top:0;" id="sold-titulo">Solicitar diesel</h3>
           <div id="sold-captura">
-            <div class="maq-field"><label>Huerta *</label><select id="sold-huerta"><option value="">Selecciona huerta</option></select></div>
+            <div class="maq-field"><label>Huerta *</label><select id="sold-huerta"><option value="">Selecciona huerta</option></select></div><div class="maq-field" id="sold-tanque-wrap" style="display:none;"><label>Tanque * <span class="mnt-subtext" style="display:inline;">(Campo y Cosecha llevan su diesel aparte en esta huerta)</span></label><select id="sold-tanque"><option value="">Elige el tanque</option><option value="CAMPO">Campo</option><option value="COSECHA">Cosecha</option></select></div>
             <div class="maq-field-row">
               <div class="maq-field"><label>Litros *</label><input type="number" id="sold-litros" min="0" step="0.01"></div>
               <div class="maq-field"><label>Para el día</label><input type="date" id="sold-fecha"></div>
@@ -2736,7 +2736,7 @@
             <span class="maq-modal-close" id="ent-reg-cerrar">&times;</span>
             <h3 style="margin-top:0;">Registrar entrega de diesel a huerta</h3>
             <div id="ent-reg-captura">
-              <div class="maq-field"><label>Huerta *</label><select id="ent-huerta"><option value="" disabled selected>Selecciona huerta</option></select></div>
+              <div class="maq-field"><label>Huerta *</label><select id="ent-huerta"><option value="" disabled selected>Selecciona huerta</option></select></div><div class="maq-field" id="ent-tanque-wrap" style="display:none;"><label>Tanque * <span class="mnt-subtext" style="display:inline;">(Campo y Cosecha llevan su diesel aparte en esta huerta)</span></label><select id="ent-tanque"><option value="">Elige el tanque</option><option value="CAMPO">Campo</option><option value="COSECHA">Cosecha</option></select></div>
               <div class="maq-field-row">
                 <div class="maq-field"><label>Litros entregados *</label><input type="number" id="ent-litros" min="0" step="0.01"></div>
                 <div class="maq-field"><label>Precio/L (opcional)</label><input type="number" id="ent-precio-litro" min="0" step="0.01"></div>
@@ -3065,7 +3065,7 @@
         <button class="maq-modal-close" id="dz-modal-close">&times;</button>
         <h3 id="dz-modal-title">Editar carga de diesel</h3>
         <input type="hidden" id="dz-f-id">
-        <div class="maq-field"><label>Huerta *</label><select id="dz-f-huerta"></select></div>
+        <div class="maq-field"><label>Huerta *</label><select id="dz-f-huerta"></select></div><div class="maq-field" id="dz-f-tanque-wrap" style="display:none;"><label>Tanque <span class="mnt-subtext" style="display:inline;">(Campo y Cosecha llevan su diesel aparte en esta huerta)</span></label><select id="dz-f-tanque"><option value="">Según el departamento del tractor</option><option value="CAMPO">Campo</option><option value="COSECHA">Cosecha</option></select></div>
         <div class="maq-field">
           <label>Unidad *</label>
           <div class="buscable-wrap">
@@ -3238,7 +3238,7 @@
         <button class="maq-modal-close" id="ent-modal-close">&times;</button>
         <h3>Editar entrega de diesel</h3>
         <input type="hidden" id="ent-f-id">
-        <div class="maq-field"><label>Huerta *</label><select id="ent-f-huerta"></select></div>
+        <div class="maq-field"><label>Huerta *</label><select id="ent-f-huerta"></select></div><div class="maq-field" id="ent-f-tanque-wrap" style="display:none;"><label>Tanque * <span class="mnt-subtext" style="display:inline;">(Campo y Cosecha llevan su diesel aparte en esta huerta)</span></label><select id="ent-f-tanque"><option value="">Elige el tanque</option><option value="CAMPO">Campo</option><option value="COSECHA">Cosecha</option></select></div>
         <div class="maq-field-row">
           <div class="maq-field"><label>Litros *</label><input type="number" id="ent-f-litros" min="0" step="0.01"></div>
           <div class="maq-field"><label>Fecha *</label><input type="datetime-local" id="ent-f-fecha"></div>
@@ -15618,7 +15618,7 @@ function poblarSelectsDiesel(codigoUnidadAConservar){
   // abrirModalDiesel() justo después de esto, con las opciones ya listas.
 }
 
-function abrirModalDiesel(carga, huertaFija){
+function abrirModalDiesel(carga, huertaFija, tanqueFijo){
   if(ALL_MAQUINARIA.length === 0){ cargarMaquinaria(); }
   poblarSelectsDiesel(carga ? carga.CodigoUnidad : '');
   const titleEl = document.getElementById('dz-modal-title');
@@ -15633,6 +15633,7 @@ function abrirModalDiesel(carga, huertaFija){
     document.getElementById('dz-f-lectura').value = (carga.Lectura !== null && carga.Lectura !== undefined) ? carga.Lectura : '';
     document.getElementById('dz-f-fecha').value = dateTimeInputValue(carga.Fecha);
     document.getElementById('dz-f-operador').value = carga.Operador || '';
+    syncTanque_('dz-f'); document.getElementById('dz-f-tanque').value = carga.Tanque || '';
     if(carga.ModificadoPor){
       document.getElementById('dz-f-audit').textContent = 'Editado por ' + carga.ModificadoPor + ' · ' + formatFechaAudit(carga.ModificadoEn);
       auditWrap.style.display = '';
@@ -15654,6 +15655,7 @@ function abrirModalDiesel(carga, huertaFija){
     document.getElementById('dz-f-lectura').value = '';
     document.getElementById('dz-f-fecha').value = dateTimeInputValue(new Date().toISOString());
     document.getElementById('dz-f-operador').value = '';
+    syncTanque_('dz-f'); document.getElementById('dz-f-tanque').value = tanqueFijo || '';
     auditWrap.style.display = 'none';
   }
   const statusEl = document.getElementById('dz-modal-status');
@@ -15700,6 +15702,7 @@ document.getElementById('dz-btn-save').addEventListener('click', function(){
 
   const datos = {
     huerta: huerta,
+    tanque: document.getElementById('dz-f-tanque').value,
     unidad: unidad,
     unidadLabel: unidadTexto || unidad,
     litros: litros,
@@ -19451,6 +19454,7 @@ function abrirModalEntrega(entrega){
   document.getElementById('ent-f-total').value = (entrega.Total !== null && entrega.Total !== undefined) ? entrega.Total : '';
   entTotalTocado = false;
   document.getElementById('ent-f-comentario').value = entrega.Comentario || '';
+  syncTanque_('ent-f'); document.getElementById('ent-f-tanque').value = entrega.Tanque || '';
   if(entrega.ModificadoPor){
     document.getElementById('ent-f-audit').textContent = 'Editado por ' + entrega.ModificadoPor + ' · ' + formatFechaAudit(entrega.ModificadoEn);
     auditWrap.style.display = '';
@@ -19515,7 +19519,7 @@ document.getElementById('ent-btn-save').addEventListener('click', function(){
       statusEl.textContent = 'No se pudo guardar. Intenta de nuevo.';
       statusEl.className = 'maq-modal-status show err';
     })
-    .editarDieselEntrega(ACCESS_CODE, PANEL_USUARIO, id, {huerta: huerta, litros: litros, fecha: fecha, comentario: comentario, precioLitro: precioLitro, total: total});
+    .editarDieselEntrega(ACCESS_CODE, PANEL_USUARIO, id, {huerta: huerta, tanque: document.getElementById('ent-f-tanque').value, litros: litros, fecha: fecha, comentario: comentario, precioLitro: precioLitro, total: total});
 });
 
 // Autocálculo del Total a partir de Litros × Precio/L, en el formulario
@@ -19600,6 +19604,30 @@ function cargarSemanasTablero_(){
     .withFailureHandler(function(){ DZT_SEM_CARGADAS = false; document.getElementById('dzt-lista').innerHTML = '<div class="empty">No se pudieron cargar las semanas.</div>'; })
     .getSemanas(ACCESS_CODE, PANEL_USUARIO);
 }
+// e381 (dic-2026, Carlos): huertas donde Campo y Cosecha llevan su diesel aparte ("dos tanques").
+var HUERTAS_TANQUES = new Set(), HUERTAS_TANQUES_CARGADAS = false;
+function huertaTieneTanques_(h){ return HUERTAS_TANQUES.has(String(h || '').trim().toUpperCase()); }
+function syncTanque_(pref){
+  const selH = document.getElementById(pref === 'dz-f' ? 'dz-f-huerta' : pref === 'ent-f' ? 'ent-f-huerta' : pref + '-huerta');
+  const wrap = document.getElementById(pref + '-tanque-wrap');
+  if(!selH || !wrap) return;
+  const si = huertaTieneTanques_(selH.value);
+  wrap.style.display = si ? '' : 'none';
+  if(!si) document.getElementById(pref + '-tanque').value = '';
+}
+['sold', 'ent', 'ent-f', 'dz-f'].forEach(function(pref){
+  const selH = document.getElementById(pref === 'dz-f' ? 'dz-f-huerta' : pref === 'ent-f' ? 'ent-f-huerta' : pref + '-huerta');
+  if(selH) selH.addEventListener('change', function(){ syncTanque_(pref); });
+});
+function cargarHuertasTanques_(){
+  google.script.run.withSuccessHandler(function(l){
+    HUERTAS_TANQUES = new Set((l || []).map(function(x){ return String(x).trim().toUpperCase(); }));
+    HUERTAS_TANQUES_CARGADAS = true;
+    ['sold', 'ent', 'ent-f', 'dz-f'].forEach(syncTanque_);
+    tablerosRender_();
+  }).withFailureHandler(function(){}).getHuertasTanquesDepto();
+}
+setTimeout(cargarHuertasTanques_, 1500);
 function tablerosRender_(){
   const cont = document.getElementById('dzt-lista');
   if(!cont) return;
@@ -19613,9 +19641,19 @@ function tablerosRender_(){
   const entregas = (ALL_ENTREGAS || []).filter(function(r){ return !r.Eliminado && r.Fecha; });
   const dias = dztDiasSemana_(sem.inicio, sem.fin);
   const puede = puedeCapturarPestana('diesel');
-  const html = huertas.filter(function(h){ return !soloH || h === soloH; }).map(function(h, idx){
+  // e381: en huertas con dos tanques sale un tablero por tanque (Campo, Cosecha y, si hay, "Sin tanque").
+  const bloques = [];
+  huertas.filter(function(h){ return !soloH || h === soloH; }).forEach(function(h){
+    if(!huertaTieneTanques_(h)){ bloques.push({ h: h, tanque: null }); return; }
     const H = h.toUpperCase();
-    const deH = function(r){ return (r.Huerta || '').toUpperCase() === H; };
+    bloques.push({ h: h, tanque: 'CAMPO' }, { h: h, tanque: 'COSECHA' });
+    const sinT = function(r){ return (r.Huerta || '').toUpperCase() === H && !r.Tanque; };
+    if(cargas.some(sinT) || entregas.some(sinT)) bloques.push({ h: h, tanque: '' });
+  });
+  const html = bloques.map(function(b, idx){
+    const h = b.h;
+    const H = h.toUpperCase();
+    const deH = function(r){ return (r.Huerta || '').toUpperCase() === H && (b.tanque === null || (b.tanque === '' ? !r.Tanque : r.Tanque === b.tanque)); };
     const cH = cargas.filter(deH), eH = entregas.filter(deH);
     let saldoAnt = 0;
     eH.forEach(function(r){ if(dztDia_(r.Fecha) < sem.inicio) saldoAnt += Number(r.Litros) || 0; });
@@ -19624,6 +19662,7 @@ function tablerosRender_(){
     const cS = cH.filter(enSem).sort(function(a, b){ return new Date(a.Fecha) - new Date(b.Fecha); });
     const eS = eH.filter(enSem).sort(function(a, b){ return new Date(a.Fecha) - new Date(b.Fecha); });
     if(!todas && !soloH && !cS.length && !eS.length && Math.abs(saldoAnt) < 0.005) return '';
+    const etTanque = b.tanque === null ? '' : (b.tanque === '' ? ' · <span style="color:var(--text-dim);">Antes de separar tanques</span>' : ' · Tanque ' + (b.tanque === 'CAMPO' ? 'Campo' : 'Cosecha'));
     const totC = cS.reduce(function(a, r){ return a + (Number(r.Litros) || 0); }, 0);
     const totE = eS.reduce(function(a, r){ return a + (Number(r.Litros) || 0); }, 0);
     const porDia = {}; eS.forEach(function(r){ const d = dztDia_(r.Fecha); porDia[d] = (porDia[d] || 0) + (Number(r.Litros) || 0); });
@@ -19650,8 +19689,8 @@ function tablerosRender_(){
     }).join('');
     const saldoFin = saldoAnt + totE - totC;
     return '<div class="dzt-tablero" data-huerta="' + escapeHtml(h) + '">' +
-      '<div class="dzt-cab"><div><b class="dzt-titulo">' + escapeHtml(h) + '</b> <span class="mnt-subtext" style="display:inline;">· Control de diesel · ' + escapeHtml(sem.codigo) + ' (' + dztFechaCorta_(sem.inicio) + ' al ' + dztFechaCorta_(sem.fin) + ')</span></div>' +
-      '<div class="dzt-no-print" style="display:flex;gap:6px;flex-wrap:wrap;">' + (puede ? '<button type="button" class="export-btn dzt-add-carga" data-h="' + escapeHtml(h) + '">+ Carga</button><button type="button" class="export-btn dzt-add-ent" data-h="' + escapeHtml(h) + '">+ Salida de bodega</button>' : '') +
+      '<div class="dzt-cab"><div><b class="dzt-titulo">' + escapeHtml(h) + etTanque + '</b> ' + (b.tanque === '' ? '<span class="mnt-subtext" style="display:block;">Cargas y entregas sin tanque (de antes de separar Campo y Cosecha). Si quieres pasarlas a un tanque, dales Editar y elige Campo o Cosecha.</span>' : '') + '<span class="mnt-subtext" style="display:inline;">· Control de diesel · ' + escapeHtml(sem.codigo) + ' (' + dztFechaCorta_(sem.inicio) + ' al ' + dztFechaCorta_(sem.fin) + ')</span></div>' +
+      '<div class="dzt-no-print" style="display:flex;gap:6px;flex-wrap:wrap;">' + (puede && b.tanque !== '' ? '<button type="button" class="export-btn dzt-add-carga" data-h="' + escapeHtml(h) + '" data-t="' + (b.tanque || '') + '">+ Carga</button><button type="button" class="export-btn dzt-add-ent" data-h="' + escapeHtml(h) + '" data-t="' + (b.tanque || '') + '">+ Salida de bodega</button>' : '') +
       '<button type="button" class="export-btn dzt-imprimir">Imprimir</button></div></div>' +
       '<div class="table-wrap"><table class="dzt-tabla"><thead><tr><th>#</th><th>Implemento agrícola</th><th>Fecha</th><th>Tractor</th><th>Horómetro inicial</th><th>Horómetro final</th><th>Horas de trabajo</th><th>Total litros</th><th>Rendimiento (L/h)</th><th class="dzt-no-print"></th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
       (excedidas ? '<div class="dzt-leyenda">⚠ ' + excedidas + ' carga(s) en rojo pasan el rendimiento aceptable de la unidad (Catálogo → rendimiento máximo).</div>' : '') +
@@ -19663,8 +19702,8 @@ function tablerosRender_(){
       '</div></div>';
   }).join('');
   cont.innerHTML = html || '<div class="empty">Ninguna huerta tuvo movimientos en esta semana. Palomea "Mostrar huertas sin movimiento" para verlas todas.</div>';
-  cont.querySelectorAll('.dzt-add-carga').forEach(function(b){ b.addEventListener('click', function(){ abrirModalDiesel(null, b.dataset.h); }); });
-  cont.querySelectorAll('.dzt-add-ent').forEach(function(b){ b.addEventListener('click', function(){ abrirModalEntregaHuerta_(b.dataset.h); }); });
+  cont.querySelectorAll('.dzt-add-carga').forEach(function(b){ b.addEventListener('click', function(){ abrirModalDiesel(null, b.dataset.h, b.dataset.t); }); });
+  cont.querySelectorAll('.dzt-add-ent').forEach(function(b){ b.addEventListener('click', function(){ abrirModalEntregaHuerta_(b.dataset.h, null, b.dataset.t); }); });
   cont.querySelectorAll('.dzt-ed-carga').forEach(function(b){ b.addEventListener('click', function(){ const r = ALL_DIESEL.find(function(x){ return String(x.Id) === b.dataset.id; }); if(r) abrirModalDiesel(r); }); });
   cont.querySelectorAll('.dzt-ed-ent').forEach(function(b){ b.addEventListener('click', function(){ const r = ALL_ENTREGAS.find(function(x){ return String(x.Id) === b.dataset.id; }); if(r) abrirModalEntrega(r); }); });
   cont.querySelectorAll('.dzt-fmt-ent').forEach(function(b){ b.addEventListener('click', function(){ abrirModalEntregaHuerta_(null, Number(b.dataset.id)); }); });
@@ -19734,7 +19773,7 @@ function pintarSolicitudesDiesel_(){
     return '<tr><td class="folio">' + escapeHtml(r.Folio) + '<span class="mnt-subtext">' + (r.Origen === 'app' ? '📱 App' : 'Panel') + ' · ' + escapeHtml(r.CreadoEn ? new Date(r.CreadoEn).toLocaleDateString('es-MX') : '') + '</span></td>' +
       '<td>' + escapeHtml(r.Huerta) + '</td><td>' + escapeHtml(Number(r.Litros).toLocaleString('es-MX')) + '</td>' +
       '<td>' + escapeHtml(r.FechaRequerida ? fechaOcCorta_(r.FechaRequerida) : '—') + '</td><td>' + escapeHtml(r.Solicito) + '</td>' +
-      '<td><span class="status-pill ' + cls + '">' + SOLD_ESTADO_TXT_[r.Estado] + '</span>' + detalle + '</td>' +
+      '<td><span class="status-pill ' + cls + '">' + SOLD_ESTADO_TXT_[r.Estado] + '</span>' + (r.Tanque ? ' <span class="mnt-subtext" style="display:inline;">· Tanque ' + escapeHtml(r.Tanque === 'CAMPO' ? 'Campo' : 'Cosecha') + '</span>' : '') + detalle + '</td>' +
       '<td>' + (r.FirmaUrl ? '<a href="' + escapeHtml(r.FirmaUrl) + '" target="_blank" rel="noopener"><img src="' + escapeHtml(r.FirmaUrl) + '" alt="Firma" style="height:34px;background:#fff;border-radius:4px;"></a>' : '—') + '</td>' +
       '<td>' + acc + '</td></tr>';
   }).join('');
@@ -19757,6 +19796,14 @@ function solBindAcciones_(tb){
       } else if(b.dataset.acc === 'autorizar'){
         const l = prompt('Autorizar la solicitud ' + r.Folio + ' (' + r.Huerta + ').\nSe registra la entrega a la huerta y sale el formato para la gasolinera.\n\nLitros a entregar:', String(r.Litros));
         if(l === null) return;
+        // e381: solicitud de antes sin tanque en una huerta con dos tanques → se pregunta aquí.
+        let tq = r.Tanque || '';
+        if(!tq && huertaTieneTanques_(r.Huerta)){
+          const t = prompt('En ' + r.Huerta + ' Campo y Cosecha llevan su diesel aparte.\n¿A qué tanque va? Escribe CAMPO o COSECHA:', '');
+          if(t === null) return;
+          tq = t.trim().toUpperCase();
+          if(tq !== 'CAMPO' && tq !== 'COSECHA'){ alert('Escribe CAMPO o COSECHA.'); return; }
+        }
         b.disabled = true;
         google.script.run.withSuccessHandler(function(x){
             if(!x || !x.success){ b.disabled = false; alert((x && x.error) || 'No se pudo.'); return; }
@@ -19766,7 +19813,7 @@ function solBindAcciones_(tb){
             abrirModalEntregaHuerta_(null, x.entregaId);
           })
           .withFailureHandler(function(e){ b.disabled = false; alert((e && e.message) || 'No se pudo.'); })
-          .autorizarSolicitudDiesel(ACCESS_CODE, PANEL_USUARIO, r.Id, { litros: l });
+          .autorizarSolicitudDiesel(ACCESS_CODE, PANEL_USUARIO, r.Id, { litros: l, tanque: tq });
       }
     });
   });
@@ -19813,8 +19860,9 @@ document.getElementById('sold-guardar').addEventListener('click', function(){
       .firmarSolicitudDiesel(ACCESS_CODE, PANEL_USUARIO, SOLD_MODO.r.Id, firma, SOLD_MODO.r.Solicito);
     return;
   }
-  const datos = { huerta: document.getElementById('sold-huerta').value, litros: document.getElementById('sold-litros').value, fechaRequerida: document.getElementById('sold-fecha').value, encargado: document.getElementById('sold-encargado').value.trim(), firma: firma };
+  const datos = { huerta: document.getElementById('sold-huerta').value, tanque: document.getElementById('sold-tanque').value, litros: document.getElementById('sold-litros').value, fechaRequerida: document.getElementById('sold-fecha').value, encargado: document.getElementById('sold-encargado').value.trim(), firma: firma };
   if(!datos.huerta || !datos.litros || !datos.encargado) return falla('Captura huerta, litros y el encargado que solicita.');
+  if(huertaTieneTanques_(datos.huerta) && !datos.tanque) return falla('Elige para qué tanque es (Campo o Cosecha).');
   btn.disabled = true;
   google.script.run.withSuccessHandler(listo).withFailureHandler(function(e){ falla(e && e.message); })
     .crearSolicitudDiesel(ACCESS_CODE, PANEL_USUARIO, datos);
@@ -19871,7 +19919,7 @@ document.getElementById('catsimple-f-correos-agregar').addEventListener('click',
 });
 
 // ---- Nov-2026: ventana "Registrar entrega a huerta" + formato para la gasolinera ----
-function abrirModalEntregaHuerta_(huerta, idFormato){
+function abrirModalEntregaHuerta_(huerta, idFormato, tanqueFijo){
   const ov = document.getElementById('ent-reg-overlay');
   // La ventana vive dentro de la sección de entregas; si esa sección está oculta (o
   // dentro de algo con transform/overflow), no se ve. Se mueve al body (nov-2026).
@@ -19885,6 +19933,7 @@ function abrirModalEntregaHuerta_(huerta, idFormato){
     if(![].some.call(sel.options, function(o){ return o.value === huerta; })){ const op = document.createElement('option'); op.value = huerta; op.textContent = huerta; sel.appendChild(op); }
     sel.value = huerta;
   }
+  syncTanque_('ent'); document.getElementById('ent-tanque').value = tanqueFijo || '';
   ov.classList.add('open');
   if(idFormato) mostrarFormatoEntrega_(idFormato);
 }
@@ -19970,6 +20019,11 @@ document.getElementById('ent-submit').addEventListener('click', function(){
     statusEl.className = 'dz-entregas-status show err';
     return;
   }
+  if(huertaTieneTanques_(huerta) && !document.getElementById('ent-tanque').value){
+    statusEl.textContent = 'Elige a qué tanque va la entrega (Campo o Cosecha).';
+    statusEl.className = 'dz-entregas-status show err';
+    return;
+  }
 
   btn.disabled = true;
   btn.textContent = 'Guardando...';
@@ -20003,7 +20057,7 @@ document.getElementById('ent-submit').addEventListener('click', function(){
       statusEl.textContent = 'No se pudo registrar. Intenta de nuevo.';
       statusEl.className = 'dz-entregas-status show err';
     })
-    .submitDieselEntrega(ACCESS_CODE, PANEL_USUARIO, {huerta: huerta, litros: litros, nombre: nombre, comentario: comentario, precioLitro: precioLitro, total: total});
+    .submitDieselEntrega(ACCESS_CODE, PANEL_USUARIO, {huerta: huerta, tanque: document.getElementById('ent-tanque').value, litros: litros, nombre: nombre, comentario: comentario, precioLitro: precioLitro, total: total});
 });
 
 // --- Diesel por huerta (acordeón) ---

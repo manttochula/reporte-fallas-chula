@@ -4704,3 +4704,22 @@ UPDATE reportes r SET r.odometro_orden = (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'llantas_eventos' AND column_name = 'mano_obra');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE llantas_eventos ADD COLUMN mano_obra DECIMAL(12,2) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e381 (dic-2026, Carlos): huertas donde Campo y Cosecha llevan su diesel aparte ("dos tanques").
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'huertas' AND column_name = 'tanques_depto');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE huertas ADD COLUMN tanques_depto TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'diesel' AND column_name = 'tanque');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE diesel ADD COLUMN tanque VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'diesel_entregas' AND column_name = 'tanque');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE diesel_entregas ADD COLUMN tanque VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'solicitudes_diesel' AND column_name = 'tanque');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE solicitudes_diesel ADD COLUMN tanque VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+-- Las 6 huertas que ya trabajan así (una sola vez: solo si ninguna huerta tiene todavía dos tanques).
+SET @ya_tanques = (SELECT COUNT(*) FROM huertas WHERE tanques_depto = 1);
+UPDATE huertas SET tanques_depto = 1
+ WHERE @ya_tanques = 0 AND UPPER(TRIM(nombre)) IN ('AURORA', 'PASO LIMON', 'MATA DE GALLO 2', 'RANCHO NUEVO 2', 'SAN JOACHIN', 'SAN CENOVIO');
+-- Lo de antes (cargas y entregas sin tanque) se queda como "Antes de separar": así su saldo sigue cuadrando.

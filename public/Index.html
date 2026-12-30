@@ -952,6 +952,10 @@
         <label>Huerta <span class="req">*</span></label>
         <select id="sol-huerta"><option value="" disabled selected>Selecciona una huerta</option></select>
       </div>
+      <div class="field" id="sol-tanque-wrap" style="display:none;">
+        <label>¿Para qué tanque? <span class="req">*</span></label>
+        <select id="sol-tanque"><option value="">Elige Campo o Cosecha</option><option value="CAMPO">Campo</option><option value="COSECHA">Cosecha</option></select>
+      </div>
       <div class="field">
         <label>Litros que se necesitan <span class="req">*</span></label>
         <input type="number" id="sol-litros" inputmode="decimal" step="0.1" min="0" placeholder="Ej. 2000">
@@ -2242,6 +2246,19 @@ tabSolicitud.addEventListener('click', function(){
   SOL_PAD.limpiar();
   solCargarLista_();
 });
+// e381: huertas donde Campo y Cosecha llevan su diesel aparte → hay que decir para qué tanque es.
+var SOL_TANQUES = null;
+function solSyncTanque_(){
+  var h = (document.getElementById('sol-huerta').value || '').trim().toUpperCase();
+  var si = !!(SOL_TANQUES && SOL_TANQUES.indexOf(h) !== -1);
+  document.getElementById('sol-tanque-wrap').style.display = si ? '' : 'none';
+  if(!si) document.getElementById('sol-tanque').value = '';
+}
+document.getElementById('sol-huerta').addEventListener('change', solSyncTanque_);
+tabSolicitud.addEventListener('click', function(){
+  if(SOL_TANQUES) { solSyncTanque_(); return; }
+  google.script.run.withSuccessHandler(function(l){ SOL_TANQUES = (l || []).map(function(x){ return String(x).trim().toUpperCase(); }); solSyncTanque_(); }).withFailureHandler(function(){}).getHuertasTanquesDepto();
+});
 document.getElementById('sol-firma-limpiar').addEventListener('click', function(){ if(SOL_PAD) SOL_PAD.limpiar(); });
 document.getElementById('btn-submit-solicitud').addEventListener('click', function(){
   var btn = this, st = document.getElementById('status-solicitud');
@@ -2250,9 +2267,11 @@ document.getElementById('btn-submit-solicitud').addEventListener('click', functi
     nombre: localStorage.getItem('reporte_usuario') || document.getElementById('f-nombre').value.trim(),
     huerta: document.getElementById('sol-huerta').value,
     litros: document.getElementById('sol-litros').value,
-    fechaRequerida: document.getElementById('sol-fecha').value
+    fechaRequerida: document.getElementById('sol-fecha').value,
+    tanque: document.getElementById('sol-tanque').value
   };
   if(!datos.huerta || !datos.litros){ msg('Elige la huerta y escribe los litros.', false); return; }
+  if(document.getElementById('sol-tanque-wrap').style.display !== 'none' && !datos.tanque){ msg('Elige si es para el tanque de Campo o de Cosecha.', false); return; }
   if(!SOL_PAD || SOL_PAD.vacio()){ msg('Firma la solicitud en el recuadro blanco.', false); return; }
   if(navigator.onLine === false){ msg('Sin señal: la solicitud se manda cuando tengas internet.', false); return; }
   datos.firma = SOL_PAD.dataUrl();
@@ -4471,6 +4490,20 @@ function avanceReanudarSiHayAbierto_(){
     if(sesion.huerta !== huerta){
       return avanceCerrarSesion_(sesion).then(function(){ return false; });
     }
+    // e380 (dic-2026, Carlos): un avance que quedó abierto de OTRO día (p. ej. no le dieron
+    // "Terminar" el 26/12) ya no se retoma: se da por terminado y se pide iniciar uno nuevo con
+    // su equipo y actividad. Antes se seguía sumando al del día viejo y en la plataforma no se
+    // veía el trabajo de hoy.
+    var diaMx = function(t){ return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }); };
+    if(sesion.fechaInicio && diaMx(sesion.fechaInicio) !== diaMx(Date.now())){
+      var ini = new Date(sesion.fechaInicio).toLocaleString('es-MX');
+      var cerrar = avanceEsAppNativa_() ? avanceDetenerRastreoNativo_().catch(function(){}) : Promise.resolve();
+      return cerrar.then(function(){ return avanceCerrarSesion_(sesion); }).then(function(){
+        var st = document.getElementById('avance-rastreo-status');
+        if(st){ st.textContent = 'Tenías un avance abierto desde el ' + ini + ' sin terminar: ya lo terminamos. Elige el equipo y la actividad de hoy y toca Iniciar.'; st.className = 'status show warn'; }
+        return false;
+      });
+    }
     AVANCE_SESION_ACTUAL = sesion;
     AVANCE_SESION_ID = sesion.idLocal;
     AVANCE_SIGUIENTE_SEQ = 1;
@@ -4488,6 +4521,20 @@ function avanceReanudarSiHayAbierto_(){
 
 // Pone la pantalla en modo "registrando" (botón Terminar, selects bloqueados).
 function avanceMostrarSesionActiva_(sesion){
+  // e380: que se vea con qué equipo y actividad se está registrando (al retomar salían vacíos).
+  try {
+    var selEq = document.getElementById('avance-f-equipo');
+    if(sesion && sesion.codigoUnidad && selEq && !selEq.value){
+      var opEq = Array.prototype.find.call(selEq.options, function(o){ return String(o.value) === String(sesion.codigoUnidad); });
+      if(opEq) selEq.value = opEq.value;
+    }
+    var selTr = document.getElementById('avance-f-trabajo');
+    if(sesion && sesion.trabajo && selTr && !selTr.value){
+      var opTr = Array.prototype.find.call(selTr.options, function(o){ return o.value === sesion.trabajo || o.textContent === sesion.trabajo; });
+      if(!opTr){ opTr = document.createElement('option'); opTr.value = sesion.trabajo; opTr.textContent = sesion.trabajo; selTr.appendChild(opTr); }
+      selTr.value = opTr.value;
+    }
+  } catch(e){}
   document.getElementById('avance-btn-iniciar').style.display = 'none';
   document.getElementById('avance-btn-terminar').style.display = '';
   document.getElementById('avance-f-equipo').disabled = true;

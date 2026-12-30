@@ -322,6 +322,7 @@ const DIESEL_SELECT = `
     d.fecha             AS Fecha,
     d.codigo_implemento AS CodigoImplemento,
     d.implemento        AS Implemento,
+    d.tanque            AS Tanque,
     d.modificado_por    AS ModificadoPor,
     d.modificado_en     AS ModificadoEn,
     d.eliminado         AS Eliminado,
@@ -3306,16 +3307,38 @@ async function restaurarOrdenEliminada(code, nombreUsuario, id) {
 // Diesel
 // ---------------------------------------------------------------
 
+// e381 (dic-2026, Carlos): huertas donde Campo y Cosecha llevan su diesel aparte ("dos tanques").
+// huertas.tanques_depto = 1. Cada entrega y cada carga va a un tanque ('CAMPO' o 'COSECHA');
+// la carga, si no se elige, toma el departamento del tractor.
+const TANQUES_DEPTO_ = ['CAMPO', 'COSECHA'];
+function normTanque_(t) { const v = (t || '').toString().trim().toUpperCase(); return TANQUES_DEPTO_.indexOf(v) !== -1 ? v : null; }
+async function huertaConTanques_(huerta) {
+  const [r] = await pool.query('SELECT tanques_depto FROM huertas WHERE UPPER(TRIM(nombre)) = UPPER(TRIM(?)) LIMIT 1', [(huerta || '').toString()]);
+  return !!(r.length && Number(r[0].tanques_depto));
+}
+async function tanqueDeCarga_(huerta, codigoUnidad, pedido) {
+  if (!(await huertaConTanques_(huerta))) return null;
+  const t = normTanque_(pedido);
+  if (t) return t;
+  const [m] = await pool.query('SELECT departamento FROM maquinaria WHERE codigo_unidad = ?', [(codigoUnidad || '').toString()]);
+  return m.length ? normTanque_(m[0].departamento) : null;
+}
+async function getHuertasTanquesDepto() {
+  const [r] = await pool.query('SELECT nombre FROM huertas WHERE tanques_depto = 1 ORDER BY nombre');
+  return r.map((x) => x.nombre);
+}
+
 async function submitDiesel(data) {
   data = data || {};
   try {
     data.unidadLabel = await nombreUnidadCatalogo_(data.unidad, data.unidadLabel);
     if (data.implemento) data.implementoLabel = await nombreUnidadCatalogo_(data.implemento, data.implementoLabel);
     const folio = await siguienteFolio_(pool, 'diesel', 'DSL', 5);
+    const tanqueCarga = await tanqueDeCarga_(data.huerta, data.unidad, data.tanque);
     await pool.query(
       `INSERT INTO diesel
-        (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, fecha, codigo_implemento, implemento)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?)`,
+        (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, fecha, codigo_implemento, implemento, tanque)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)`,
       [
         folio,
         data.unidad || '',
@@ -3326,6 +3349,7 @@ async function submitDiesel(data) {
         data.nombre || '',
         data.implemento || null,
         data.implementoLabel || null,
+        tanqueCarga,
       ]
     );
     return { success: true, folio };
@@ -3456,11 +3480,12 @@ async function crearCargaDieselPanel(code, nombreUsuario, data) {
     }
 
     const folio = await siguienteFolio_(pool, 'diesel', 'DSL', 5);
+    const tanqueCarga = await tanqueDeCarga_(huerta, codigoUnidad, data.tanque);
     const [result] = await pool.query(
       `INSERT INTO diesel
-        (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, operador, fecha, codigo_implemento, implemento)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [folio, codigoUnidad, unidadLabel, huerta, litros, lectura, nombre, operador, fecha, codigoImplemento, implementoLabel]
+        (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, operador, fecha, codigo_implemento, implemento, tanque)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [folio, codigoUnidad, unidadLabel, huerta, litros, lectura, nombre, operador, fecha, codigoImplemento, implementoLabel, tanqueCarga]
     );
     await registrarAuditoria_('diesel', result.insertId, 'crear', nombreUsuario, unidadLabel + ' — ' + litros + ' L');
     return { success: true, id: result.insertId, folio };
@@ -3513,6 +3538,8 @@ async function editarCargaDiesel(code, nombreUsuario, id, data) {
        WHERE id = ?`,
       [codigoUnidad, unidadLabel, huerta, litros, lectura, operador, fecha, codigoImplemento, implementoLabel, modificadoPor, idNum]
     );
+    // e381: tanque (Campo/Cosecha) en huertas con dos tanques.
+    await pool.query('UPDATE diesel SET tanque = ? WHERE id = ?', [await tanqueDeCarga_(huerta, codigoUnidad, data.tanque), idNum]);
     await registrarAuditoria_('diesel', idNum, 'editar', nombreUsuario, unidadLabel + ' — ' + litros + ' L');
     // Si esta carga traía la lectura que se estaba usando como "lectura
     // actual" de algún preventivo (p. ej. se había capturado mal y disparó
@@ -3810,9 +3837,9 @@ async function guardarCargasDieselLote(code, nombreUsuario, cargas) {
 
       const folio = await siguienteFolio_(pool, 'diesel', 'DSL', 5);
       const [result] = await pool.query(
-        `INSERT INTO diesel (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, fecha, codigo_implemento, implemento)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [folio, codigoUnidad, unidadLabel, huerta, litros, lectura, nombre, fecha, codigoImplemento, implementoLabel]
+        `INSERT INTO diesel (folio, codigo_unidad, unidad, huerta, litros, lectura, nombre, fecha, codigo_implemento, implemento, tanque)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [folio, codigoUnidad, unidadLabel, huerta, litros, lectura, nombre, fecha, codigoImplemento, implementoLabel, await tanqueDeCarga_(huerta, codigoUnidad, null)]
       );
       await registrarAuditoria_('diesel', result.insertId, 'crear', nombreUsuario, unidadLabel + ' — ' + litros + ' L (bitácora foto)');
       guardadas.push({ index: i, id: result.insertId, folio });
@@ -5224,13 +5251,17 @@ async function submitDieselEntrega(code, nombreUsuario, data) {
     if (!huertaPermitida_(huertasRestringidas, data.huerta)) {
       return { success: false, error: 'Tu usuario no tiene acceso a registrar entregas en la huerta ' + data.huerta + '.' };
     }
+    // e381: en huertas con dos tanques hay que decir a cuál va (Campo o Cosecha).
+    const conTanques = await huertaConTanques_(data.huerta);
+    const tanque = conTanques ? normTanque_(data.tanque) : null;
+    if (conTanques && !tanque) return { success: false, error: 'En ' + data.huerta + ' Campo y Cosecha llevan su diesel aparte: elige a qué tanque va la entrega.' };
     const { precioLitro, total } = derivarCostoEntrega_(data, Number(data.litros));
     const folio = await siguienteFolio_(pool, 'entrega', 'ENT', 5);
     const token = require('crypto').randomBytes(16).toString('hex');
     const [ins] = await pool.query(
-      `INSERT INTO diesel_entregas (folio, huerta, litros, nombre, fecha, comentario, precio_litro, total, token)
-       VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?)`,
-      [folio, data.huerta, data.litros, data.nombre || '', data.comentario || null, precioLitro, total, token]
+      `INSERT INTO diesel_entregas (folio, huerta, litros, nombre, fecha, comentario, precio_litro, total, token, tanque)
+       VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)`,
+      [folio, data.huerta, data.litros, data.nombre || '', data.comentario || null, precioLitro, total, token, tanque]
     );
     return { success: true, folio, id: ins.insertId };
   } catch (err) {
@@ -5247,7 +5278,7 @@ function filaSolicitudDiesel_(r) {
     Id: r.id, Folio: r.folio, Huerta: r.huerta, Litros: Number(r.litros), FechaRequerida: fechaSoloOrNull(r.fecha_requerida),
     Solicito: r.solicito_nombre || r.solicito || '', Origen: r.origen, Estado: r.estado, FirmaUrl: r.firma_url || '', FirmadaPor: r.firmada_por || '', FirmadaEn: isoOrNull(r.firmada_en),
     AutorizadaPor: r.autorizada_por || '', AutorizadaEn: isoOrNull(r.autorizada_en), RechazoMotivo: r.rechazo_motivo || '',
-    EntregaId: r.entrega_id || null, EntregaFolio: r.entrega_folio || '', CreadoEn: isoOrNull(r.creado_en),
+    EntregaId: r.entrega_id || null, EntregaFolio: r.entrega_folio || '', CreadoEn: isoOrNull(r.creado_en), Tanque: r.tanque || '',
   };
 }
 function validarDatosSolicitudDiesel_(data) {
@@ -5257,7 +5288,7 @@ function validarDatosSolicitudDiesel_(data) {
   if (!huerta) return { error: 'Elige la huerta.' };
   if (!(litros > 0) || litros > 100000) return { error: 'Escribe los litros que se necesitan.' };
   if (fecha && !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: 'La fecha no es válida.' };
-  return { huerta, litros: Math.round(litros * 100) / 100, fecha: fecha || null };
+  return { huerta, litros: Math.round(litros * 100) / 100, fecha: fecha || null, tanque: normTanque_(data.tanque) };
 }
 function firmaValida_(firma) { return /^data:image\/(png|jpeg);base64,/.test((firma || '').toString()) && firma.length < 3 * 1024 * 1024; }
 // Nombre completo del usuario (Usuarios → "Nombre completo"); si no tiene, el nombre corto.
@@ -5266,15 +5297,16 @@ async function nombreCompletoUsuario_(nombre) {
   return u ? (u.nombre_completo || u.nombre) : (nombre || '').toString().trim();
 }
 async function insertarSolicitudDiesel_(v, solicito, origen, firma, firmante) {
+  if ((await huertaConTanques_(v.huerta)) && !v.tanque) return { success: false, error: 'En ' + v.huerta + ' Campo y Cosecha llevan su diesel aparte: elige para qué tanque es.' };
   const completo = await nombreCompletoUsuario_(solicito);
   firmante = await nombreCompletoUsuario_(firmante || solicito);
   const folio = await siguienteFolio_(pool, 'solicitud_diesel', 'SD', 5);
   let firmaUrl = null;
   if (firma) firmaUrl = await guardarArchivo_(firma);
   const [ins] = await pool.query(
-    `INSERT INTO solicitudes_diesel (folio, huerta, litros, fecha_requerida, solicito, solicito_nombre, origen, estado, firma_url, firmada_por, firmada_en)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [folio, v.huerta, v.litros, v.fecha, solicito.slice(0, 255), completo.slice(0, 255), origen, firmaUrl ? 'por_autorizar' : 'por_firmar', firmaUrl, firmaUrl ? firmante.slice(0, 255) : null, firmaUrl ? new Date() : null]);
+    `INSERT INTO solicitudes_diesel (folio, huerta, litros, fecha_requerida, solicito, solicito_nombre, origen, estado, firma_url, firmada_por, firmada_en, tanque)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [folio, v.huerta, v.litros, v.fecha, solicito.slice(0, 255), completo.slice(0, 255), origen, firmaUrl ? 'por_autorizar' : 'por_firmar', firmaUrl, firmaUrl ? firmante.slice(0, 255) : null, firmaUrl ? new Date() : null, (await huertaConTanques_(v.huerta)) ? v.tanque : null]);
   return { success: true, id: ins.insertId, folio, estado: firmaUrl ? 'por_autorizar' : 'por_firmar' };
 }
 // App (Index.html): el encargado pide y firma en el celular.
@@ -5341,7 +5373,7 @@ async function autorizarSolicitudDiesel(code, nombreUsuario, id, data) {
   if (!(litros > 0)) return { success: false, error: 'Escribe los litros que se autorizan.' };
   const quien = (nombreUsuario || '').toString().trim();
   const comentario = ['Solicitud ' + s.folio + ' de ' + (s.solicito_nombre || s.solicito), (data.comentario || '').toString().trim()].filter(Boolean).join(' · ');
-  const r = await submitDieselEntrega(code, nombreUsuario, { huerta: s.huerta, litros, nombre: (data.nombre || '').toString().trim() || await nombreCompletoUsuario_(quien), comentario, precioLitro: data.precioLitro, total: data.total });
+  const r = await submitDieselEntrega(code, nombreUsuario, { huerta: s.huerta, tanque: data.tanque || s.tanque, litros, nombre: (data.nombre || '').toString().trim() || await nombreCompletoUsuario_(quien), comentario, precioLitro: data.precioLitro, total: data.total });
   if (!r.success) return r;
   await pool.query('UPDATE diesel_entregas SET solicitud_id = ? WHERE id = ?', [s.id, r.id]);
   const [u] = await pool.query("UPDATE solicitudes_diesel SET estado = 'autorizada', autorizada_por = ?, autorizada_en = NOW(), entrega_id = ? WHERE id = ? AND estado = 'por_autorizar'", [quien, r.id, s.id]);
@@ -5373,6 +5405,8 @@ async function datosFormatoEntrega_(where, valor) {
        LEFT JOIN empresas e ON e.id = h.empresa_id
        LEFT JOIN solicitudes_diesel sd ON sd.id = d.solicitud_id
       WHERE d.${where} = ? AND d.eliminado = 0`, [valor]);
+  // e381: en huertas con dos tanques, el formato dice a cuál va (p. ej. "SAN JOACHIN · Tanque COSECHA").
+  if (e) { const [[t]] = await pool.query('SELECT tanque FROM diesel_entregas WHERE id = ?', [e.id]); if (t && t.tanque) { e.tanque = t.tanque; e.huerta = e.huerta + ' · Tanque ' + t.tanque; } }
   return e || null;
 }
 async function getFormatoEntregaDiesel(code, nombreUsuario, id) {
@@ -5451,7 +5485,7 @@ async function getDieselEntregas(code, nombreUsuario, incluirEliminados) {
            fecha AS Fecha, comentario AS Comentario, precio_litro AS PrecioLitro, total AS Total,
            modificado_por AS ModificadoPor, modificado_en AS ModificadoEn,
            eliminado AS Eliminado, eliminado_por AS EliminadoPor, eliminado_en AS EliminadoEn,
-           confirmada_en AS ConfirmadaEn, confirmada_por AS ConfirmadaPor, ticket_url AS TicketUrl,
+           confirmada_en AS ConfirmadaEn, confirmada_por AS ConfirmadaPor, ticket_url AS TicketUrl, tanque AS Tanque,
            (SELECT sd.folio FROM solicitudes_diesel sd WHERE sd.id = diesel_entregas.solicitud_id) AS SolicitudFolio,
            (SELECT COALESCE(sd.solicito_nombre, sd.solicito) FROM solicitudes_diesel sd WHERE sd.id = diesel_entregas.solicitud_id) AS SolicitudPor,
            (SELECT sd.firma_url FROM solicitudes_diesel sd WHERE sd.id = diesel_entregas.solicitud_id) AS SolicitudFirma
@@ -5499,6 +5533,10 @@ async function editarDieselEntrega(code, nombreUsuario, id, data) {
        WHERE id = ?`,
       [huerta, litros, fecha, comentario, precioLitro, total, modificadoPor, idNum]
     );
+    // e381: tanque (solo si viene; en huertas sin dos tanques se limpia).
+    if (Object.prototype.hasOwnProperty.call(data, 'tanque') || !(await huertaConTanques_(huerta))) {
+      await pool.query('UPDATE diesel_entregas SET tanque = ? WHERE id = ?', [(await huertaConTanques_(huerta)) ? normTanque_(data.tanque) : null, idNum]);
+    }
     await registrarAuditoria_('diesel_entregas', idNum, 'editar', nombreUsuario, huerta + ' — ' + litros + ' L');
     return { success: true };
   } catch (err) {
@@ -8992,7 +9030,7 @@ async function getHuertasCatalogo(code, nombreUsuario) {
   const [rows] = await pool.query(`
     SELECT h.id AS Id, h.nombre AS Nombre, h.empresa_id AS EmpresaId, e.nombre AS EmpresaNombre,
            h.proveedor_id AS ProveedorId, p.nombre AS ProveedorNombre, h.mapa_url AS MapaUrl,
-           h.huerta_contable AS HuertaContable, h.segmento AS Segmento, h.autorizados_cargar AS Autorizados
+           h.huerta_contable AS HuertaContable, h.segmento AS Segmento, h.autorizados_cargar AS Autorizados, h.tanques_depto AS TanquesDepto
     FROM huertas h
     LEFT JOIN empresas e ON e.id = h.empresa_id
     LEFT JOIN proveedores_combustible p ON p.id = h.proveedor_id
@@ -9009,6 +9047,7 @@ async function getHuertasCatalogo(code, nombreUsuario) {
     HuertaContable: r.HuertaContable || '',
     Segmento: r.Segmento || '',
     Autorizados: parseHuertasJson_(r.Autorizados),
+    TanquesDepto: !!Number(r.TanquesDepto),
   }));
 }
 // Nov-2026: personas autorizadas para cargar/recibir el diesel de la huerta (salen en el formato de entrega).
@@ -9038,6 +9077,7 @@ async function guardarHuerta(code, nombreUsuario, id, data) {
       await pool.query('UPDATE huertas SET nombre=?, empresa_id=?, proveedor_id=? WHERE id=?', [nombre, empresaId, proveedorId, id]);
       if (conContable) await pool.query('UPDATE huertas SET huerta_contable=?, segmento=? WHERE id=?', [hc, seg, id]);
       if (autStr !== undefined) await pool.query('UPDATE huertas SET autorizados_cargar=? WHERE id=?', [autStr, id]);
+      if ('tanquesDepto' in data) await pool.query('UPDATE huertas SET tanques_depto=? WHERE id=?', [data.tanquesDepto ? 1 : 0, id]); // e381
       return { success: true, id: Number(id) };
     }
     const [result] = await pool.query(
@@ -18149,6 +18189,7 @@ module.exports = {
   getReportes,
   guardarManoObraMontajeLlantas,
   unirModelos,
+  getHuertasTanquesDepto,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

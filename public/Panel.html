@@ -500,6 +500,10 @@
   .ino-banda{ background:#1F5F3F; color:#fff; font-weight:700; font-size:17px; padding:8px 12px; border-radius:8px 8px 0 0; margin-top:6px; }
   .ino-sub{ font-style:italic; color:var(--text-dim); font-size:12.5px; padding:4px 2px 8px; }
   .ino-sec{ color:#7fd1a4; font-weight:700; font-size:13.5px; margin:12px 0 6px; }
+  /* e389: tablas de Aplicaciones dentro de ventanas blancas (antes salían con renglones oscuros) */
+  #apl-cat-overlay .table-wrap, #apl-hist-overlay .table-wrap, #apl-com-res{ background:#fff; }
+  #apl-cat-overlay table.maq-table tbody td, #apl-hist-overlay table.maq-table tbody td, #apl-det-overlay table.maq-table tbody td, #apl-overlay table.maq-table tbody td{ background:#fff; color:#1c1e1f; border-bottom:1px solid #e3e3e3; }
+  #apl-cat-overlay table.maq-table tbody tr:hover td, #apl-hist-overlay table.maq-table tbody tr:hover td{ background:#f3f7f3; }
   #pview-inocuidad table.ino-tabla{ min-width:0; width:100%; font-size:12.5px; }
   #pview-inocuidad table.ino-tabla thead th{ background:#1F5F3F; color:#fff; padding:7px 8px; font-size:10.5px; cursor:default; white-space:normal; }
   #pview-inocuidad table.ino-tabla tbody td{ padding:6px 8px; font-size:12.5px; vertical-align:top; }
@@ -5673,6 +5677,17 @@
           <span class="maq-modal-close" id="apl-cat-cerrar">&times;</span>
           <h3 style="margin-top:0;">Catálogo de productos (agroquímicos y fertilizantes)</h3>
           <div class="table-wrap" style="max-height:300px;overflow:auto;"><table class="maq-table" style="min-width:0;"><thead><tr><th>Producto</th><th>Tipo</th><th>Ingrediente activo</th><th>Unidad</th><th>IS (días)</th><th>Reentrada (h)</th><th>Almacén</th><th></th></tr></thead><tbody id="apl-cat-lista"></tbody></table></div>
+          <div style="margin:10px 0 0;"><button type="button" class="export-btn" id="apl-com-abrir">⬇ Traer productos del inventario de Comercial</button></div>
+          <div id="apl-com" style="display:none;margin-top:8px;padding:10px;border:1px solid #c8dccb;border-radius:6px;background:#f6faf6;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+              <input type="text" id="apl-com-texto" placeholder="Buscar en Comercial (nombre, código o clasificación)…" style="flex:1;min-width:220px;">
+              <select id="apl-com-empresa"><option value="">Todas las empresas</option></select>
+              <button type="button" class="export-btn" id="apl-com-buscar">Buscar</button>
+            </div>
+            <div id="apl-com-info" class="mnt-subtext"></div>
+            <div id="apl-com-res" style="max-height:260px;overflow:auto;"></div>
+            <div style="display:flex;gap:6px;align-items:center;margin-top:6px;"><button type="button" class="maq-save-btn" id="apl-com-importar" style="padding:6px 14px;">Agregar seleccionados al catálogo</button><span class="mnt-subtext" id="apl-com-st"></span></div>
+          </div>
           <h4 id="apl-cat-form-titulo" style="margin:14px 0 6px;">Nuevo producto</h4>
           <input type="hidden" id="apl-cat-id">
           <div class="maq-field-row">
@@ -12406,7 +12421,8 @@ function aplProdBuscable_(tr){
     var texto = inp.value.trim(), pal = aplNormTxt_(texto).split(/\s+/).filter(Boolean);
     actuales = APL.productos.filter(function(x){ return x.activo; }).map(function(x){ return { v: String(x.id), t: aplTextoProd_(x), n: aplNormTxt_(aplTextoProd_(x) + ' ' + x.tipo) }; })
       .filter(function(o){ return pal.every(function(w){ return o.n.indexOf(w) !== -1; }); }).slice(0, 30);
-    var exacto = APL.productos.some(function(x){ return aplNormTxt_(x.nombre) === aplNormTxt_(texto); });
+    var tn = aplNormTxt_(texto).replace(/\s*\((L|KG)\).*$/, '').trim();
+    var exacto = APL.productos.some(function(x){ return aplNormTxt_(x.nombre) === tn || aplNormTxt_(aplTextoProd_(x)) === aplNormTxt_(texto); });
     if(texto && !exacto && aplPuede_()) actuales.push({ nuevo: true, texto: texto, t: '+ Dar de alta "' + texto + '"' });
     marcado = actuales.length ? 0 : -1;
     pintar();
@@ -12693,7 +12709,7 @@ aplEl_('apl-hist-excel').addEventListener('click', function(){
 function aplCatPintar_(){
   var puede = aplPuede_();
   aplEl_('apl-cat-lista').innerHTML = APL.productos.length ? APL.productos.map(function(p){
-    return '<tr' + (p.activo ? '' : ' style="opacity:.5;"') + '><td><b>' + escapeHtml(p.nombre) + '</b>' + (p.registro ? '<span class="mnt-subtext">' + escapeHtml(p.registro) + '</span>' : '') + '</td><td>' + escapeHtml(p.tipo) + '</td><td>' + escapeHtml(p.ingrediente) + '</td><td>' + p.unidad + '</td>' +
+    return '<tr' + (p.activo ? '' : ' style="opacity:.5;"') + '><td><b>' + escapeHtml(p.nombre) + '</b>' + (p.codigoComercial ? '<span class="mnt-subtext">Comercial: ' + escapeHtml(p.codigoComercial) + (p.empresaComercial ? ' (' + escapeHtml(p.empresaComercial) + ')' : '') + '</span>' : '') + (p.registro ? '<span class="mnt-subtext">' + escapeHtml(p.registro) + '</span>' : '') + '</td><td>' + escapeHtml(p.tipo) + '</td><td>' + escapeHtml(p.ingrediente) + '</td><td>' + p.unidad + '</td>' +
       '<td class="num">' + (p.intervaloSeguridad === null ? '—' : aplNum_(p.intervaloSeguridad, 1)) + '</td><td class="num">' + (p.reentrada === null ? '—' : aplNum_(p.reentrada, 1)) + '</td>' +
       '<td>' + (p.refaccionId ? escapeHtml(p.refaccion) + '<span class="mnt-subtext">Existencia: ' + aplNum_(p.almacenQueda, 3) + ' ' + p.unidad + '</span>' : '<span class="mnt-subtext">Sin ligar</span>') + '</td>' +
       '<td>' + (puede ? '<button type="button" class="export-btn apl-cat-ed" data-id="' + p.id + '" style="padding:3px 8px;font-size:11px;">Editar</button>' : '') + '</td></tr>';
@@ -12721,6 +12737,7 @@ aplEl_('apl-btn-catalogo').addEventListener('click', function(){
   var puede = aplPuede_();
   ['apl-cat-guardar', 'apl-cat-nuevo'].forEach(function(id){ aplEl_(id).style.display = puede ? '' : 'none'; });
   aplModal_('apl-cat-overlay', true);
+  aplEl_('apl-com-abrir').style.display = puede ? '' : 'none'; aplEl_('apl-com').style.display = 'none';
   aplCargarProductos_().then(aplCatPintar_);
 });
 aplEl_('apl-cat-cerrar').addEventListener('click', function(){ aplModal_('apl-cat-overlay', false); });
@@ -12736,6 +12753,38 @@ aplEl_('apl-cat-ref-buscar').addEventListener('input', function(){
       res.querySelectorAll('.apl-ref-op').forEach(function(d){ d.addEventListener('click', function(){ aplEl_('apl-cat-ref-id').value = d.dataset.id; aplEl_('apl-cat-ref-sel').textContent = 'Ligado a: ' + d.dataset.t; res.innerHTML = ''; }); });
     }).catch(function(){});
   }, 300);
+});
+// e389: traer productos del inventario de Comercial (conector).
+var APL_COM = [];
+aplEl_('apl-com-abrir').addEventListener('click', function(){ var c = aplEl_('apl-com'); c.style.display = c.style.display === 'none' ? '' : 'none'; if(c.style.display === '') aplComBuscar_(); });
+aplEl_('apl-com-buscar').addEventListener('click', aplComBuscar_);
+aplEl_('apl-com-texto').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); aplComBuscar_(); } });
+function aplComBuscar_(){
+  var info = aplEl_('apl-com-info'), res = aplEl_('apl-com-res');
+  info.textContent = 'Buscando en lo que mandó el conector…'; res.innerHTML = '';
+  aplRun_('getProductosComercial', [ACCESS_CODE, PANEL_USUARIO, { texto: aplEl_('apl-com-texto').value, empresa: aplEl_('apl-com-empresa').value }]).then(function(r){
+    if(!r || !r.success){ info.textContent = (r && r.error) || 'No se pudo.'; return; }
+    if(r.sinDatos){ info.textContent = 'El conector todavía no ha mandado el inventario de Comercial.'; return; }
+    var se = aplEl_('apl-com-empresa'), v = se.value;
+    se.innerHTML = '<option value="">Todas las empresas</option>' + r.empresas.map(function(e){ return '<option>' + escapeHtml(e) + '</option>'; }).join(''); se.value = v;
+    APL_COM = r.productos;
+    info.textContent = r.total ? ('El conector mandó ' + aplNum_(r.total, 0) + ' productos. ' + (APL_COM.length ? 'Coinciden ' + APL_COM.length + (APL_COM.length >= 300 ? ' (se muestran los primeros 300; afina la búsqueda)' : '') + '.' : 'Ninguno coincide con la búsqueda.')) : 'Los paquetes de inventario del conector vienen vacíos.';
+    res.innerHTML = APL_COM.length ? '<table class="maq-table" style="min-width:0;"><thead><tr><th style="width:30px;"><input type="checkbox" id="apl-com-todos"></th><th>Empresa</th><th>Código</th><th>Producto</th><th>Unidad</th><th>Clasificación</th><th>Existencia</th></tr></thead><tbody>' + APL_COM.map(function(p, i){
+      return '<tr' + (p.yaEsta ? ' style="opacity:.5;"' : '') + '><td>' + (p.yaEsta ? '✓' : '<input type="checkbox" class="apl-com-chk" data-i="' + i + '">') + '</td><td>' + escapeHtml(p.empresa) + '</td><td>' + escapeHtml(p.codigo) + '</td><td>' + escapeHtml(p.nombre) + (p.yaEsta ? ' <span class="mnt-subtext" style="display:inline;">(ya está)</span>' : '') + '</td><td>' + escapeHtml(p.unidad) + '</td><td>' + escapeHtml(p.clasificacion) + '</td><td class="num">' + (p.existencia === null ? '—' : aplNum_(p.existencia, 2)) + '</td></tr>';
+    }).join('') + '</tbody></table>' : '';
+    var t = aplEl_('apl-com-todos'); if(t) t.addEventListener('change', function(){ res.querySelectorAll('.apl-com-chk').forEach(function(c){ c.checked = t.checked; }); });
+  }).catch(function(e){ info.textContent = (e && e.message) || 'No se pudo.'; });
+}
+aplEl_('apl-com-importar').addEventListener('click', function(){
+  var sel = [].map.call(document.querySelectorAll('#apl-com-res .apl-com-chk:checked'), function(c){ return APL_COM[Number(c.dataset.i)]; });
+  var st = aplEl_('apl-com-st');
+  if(!sel.length){ st.textContent = 'Marca los productos que quieres agregar.'; return; }
+  this.disabled = true; var b = this;
+  aplRun_('importarProductosComercial', [ACCESS_CODE, PANEL_USUARIO, sel]).then(function(r){
+    b.disabled = false;
+    st.textContent = r && r.success ? ('Se agregaron ' + r.creados + (r.existentes ? ' · ' + r.existentes + ' ya estaban' : '') + '. Revisa el tipo, el intervalo de seguridad y la reentrada de cada uno.') : ((r && r.error) || 'No se pudo.');
+    aplCargarProductos_().then(function(){ aplCatPintar_(); aplComBuscar_(); });
+  }).catch(function(e){ b.disabled = false; st.textContent = (e && e.message) || 'No se pudo.'; });
 });
 aplEl_('apl-cat-guardar').addEventListener('click', function(){
   var btn = this;

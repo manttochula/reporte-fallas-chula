@@ -4815,3 +4815,8 @@ CREATE TABLE IF NOT EXISTS aplicaciones_cargas (
 SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'usuarios' AND column_name = 'cultivo');
 SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN cultivo VARCHAR(100) DEFAULT NULL', 'SELECT 1');
 PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;
+
+-- e389 (dic-2026, Carlos): productos traídos del inventario de Comercial (conector).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'agroquimicos' AND column_name = 'codigo_comercial');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE agroquimicos ADD COLUMN codigo_comercial VARCHAR(40) DEFAULT NULL, ADD COLUMN empresa_comercial VARCHAR(20) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

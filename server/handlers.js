@@ -18188,7 +18188,8 @@ async function getAgroquimicos(code, nombreUsuario, incluirInactivos) {
   return rows.map((r) => ({ id: r.id, nombre: r.nombre, tipo: r.tipo || 'otro', ingrediente: r.ingrediente || '', unidad: r.unidad || 'L', registro: r.registro_cofepris || '',
     intervaloSeguridad: r.intervalo_seguridad === null ? null : Number(r.intervalo_seguridad), reentrada: r.reentrada_horas === null ? null : Number(r.reentrada_horas),
     refaccionId: r.refaccion_id || null, refaccion: r.refaccion_id ? ((r.ref_codigo ? r.ref_codigo + ' · ' : '') + (r.ref_descripcion || '')) : '',
-    almacenQueda: r.refaccion_id ? (queda[r.refaccion_id] !== undefined ? queda[r.refaccion_id] : 0) : null, activo: !!Number(r.activo) }));
+    almacenQueda: r.refaccion_id ? (queda[r.refaccion_id] !== undefined ? queda[r.refaccion_id] : 0) : null, activo: !!Number(r.activo),
+    codigoComercial: r.codigo_comercial || '', empresaComercial: r.empresa_comercial || '' }));
 }
 async function guardarAgroquimico(code, nombreUsuario, data) {
   await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
@@ -18689,6 +18690,71 @@ async function getHistoricoProductosAplicados(code, nombreUsuario, filtro) {
   return { success: true, filas, totales: Object.values(tot).sort((a, b) => a.producto.localeCompare(b.producto, 'es')) };
 }
 
+// e389 (Carlos): traer productos del inventario de Comercial (paquetes "existencias" del conector de
+// Mantenimientos) al catálogo de agroquímicos. El formato de las filas se detecta por el nombre de los campos.
+function campoProductoComercial_(fila, re) {
+  const k = Object.keys(fila || {}).find((x) => re.test(x));
+  return k ? fila[k] : undefined;
+}
+function normalizarProductoComercial_(f, empresa) {
+  if (!f || typeof f !== 'object') return null;
+  const codigo = campoProductoComercial_(f, /^(c?codigo(_?producto)?|clave(_?producto)?|codigoProducto|producto|sku)$/i);
+  const nombre = campoProductoComercial_(f, /^(c?nombre(_?producto)?|descripcion|nombreProducto|producto_?nombre)$/i) || campoProductoComercial_(f, /nombre|descrip/i);
+  if (!nombre && !codigo) return null;
+  const unidad = campoProductoComercial_(f, /unidad/i);
+  const exist = campoProductoComercial_(f, /existencia|^cantidad$|stock|saldo/i);
+  const clasif = Object.keys(f).filter((k) => /clasif/i.test(k)).map((k) => (f[k] && typeof f[k] === 'object' ? (f[k].nombre || f[k].valor || '') : f[k])).filter((x) => x !== null && x !== undefined && String(x).trim()).join(' · ');
+  return { empresa, codigo: String(codigo === undefined || codigo === null ? '' : codigo).trim(), nombre: String(nombre || '').trim(), unidad: String(unidad || '').trim(),
+    existencia: exist === undefined || exist === null || exist === '' ? null : Number(exist), clasificacion: clasif };
+}
+async function getProductosComercial(code, nombreUsuario, filtro) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const f = filtro || {};
+  const [paqs] = await pool.query("SELECT clave, payload, tomada_en FROM conector_paquetes WHERE clave = 'existencias' OR clave LIKE 'existencias:%'");
+  const todos = [], empresas = new Set(); let campos = [];
+  for (const p of paqs) {
+    const emp = p.clave.split(':')[1] || '';
+    let filas = []; try { filas = conMtto.leerPayload(p.payload); } catch (e) { filas = []; }
+    if (filas && !Array.isArray(filas) && Array.isArray(filas.productos)) filas = filas.productos;
+    if (!Array.isArray(filas)) continue;
+    if (!campos.length && filas[0] && typeof filas[0] === 'object') campos = Object.keys(filas[0]).slice(0, 30);
+    filas.forEach((x) => { const n = normalizarProductoComercial_(x, x.empresa || emp); if (n) { todos.push(n); if (n.empresa) empresas.add(n.empresa); } });
+  }
+  if (!paqs.length) return { success: true, sinDatos: true, productos: [], empresas: [], total: 0, campos };
+  const norm = (x) => String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const pal = norm(f.texto).split(/\s+/).filter(Boolean);
+  const [ya] = await pool.query("SELECT codigo_comercial, LOWER(TRIM(nombre)) AS n FROM agroquimicos");
+  const yaCod = new Set(ya.map((x) => String(x.codigo_comercial || '').toUpperCase()).filter(Boolean)), yaNom = new Set(ya.map((x) => x.n));
+  const lista = todos.filter((x) => (!f.empresa || x.empresa === f.empresa) && pal.every((w) => norm(x.codigo + ' ' + x.nombre + ' ' + x.clasificacion).indexOf(w) !== -1))
+    .slice(0, 300).map((x) => ({ ...x, yaEsta: yaCod.has(x.codigo.toUpperCase()) || yaNom.has(x.nombre.toLowerCase()) }));
+  return { success: true, productos: lista, empresas: Array.from(empresas).sort(), total: todos.length, campos };
+}
+// Da de alta en el catálogo los productos elegidos de Comercial (liga la refacción con ese folio comercial si existe).
+async function importarProductosComercial(code, nombreUsuario, productos) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');
+  const lista = Array.isArray(productos) ? productos.slice(0, 300) : [];
+  let creados = 0, existentes = 0; const errores = [];
+  for (const p of lista) {
+    const nombre = String(p.nombre || '').trim().slice(0, 150), codigo = String(p.codigo || '').trim().slice(0, 40);
+    if (!nombre) continue;
+    const [ya] = await pool.query('SELECT id FROM agroquimicos WHERE (codigo_comercial IS NOT NULL AND codigo_comercial = ?) OR LOWER(TRIM(nombre)) = LOWER(?)', [codigo || '__sin__', nombre]);
+    if (ya.length) { existentes++; if (codigo) await pool.query('UPDATE agroquimicos SET codigo_comercial = COALESCE(codigo_comercial, ?) WHERE id = ?', [codigo, ya[0].id]); continue; }
+    const u = String(p.unidad || '').toUpperCase();
+    const unidad = /KG|KILO|GR|GRAMO/.test(u) ? 'kg' : 'L';
+    const c = String(p.clasificacion || '') + ' ' + nombre;
+    const tipo = /FUNGIC/i.test(c) ? 'fungicida' : /INSECT/i.test(c) ? 'insecticida' : /ACARIC/i.test(c) ? 'acaricida' : /HERBIC/i.test(c) ? 'herbicida' : /FERTIL/i.test(c) ? 'fertilizante' : /ADHER|COADY|ACIDIF/i.test(c) ? 'coadyuvante' : /FOLIAR|NUTRI|BIOEST/i.test(c) ? 'foliar' : 'otro';
+    let refId = null;
+    if (codigo) { const [[r]] = await pool.query('SELECT id FROM refacciones WHERE folio_comercial = ?', [codigo]); if (r) refId = r.id; }
+    try {
+      await pool.query('INSERT INTO agroquimicos (nombre, tipo, unidad, codigo_comercial, empresa_comercial, refaccion_id, creado_por) VALUES (?,?,?,?,?,?,?)',
+        [nombre, tipo, unidad, codigo || null, String(p.empresa || '').slice(0, 20) || null, refId, String(nombreUsuario || '').slice(0, 255)]);
+      creados++;
+    } catch (e) { errores.push(nombre + ': ' + e.message); }
+  }
+  await registrarAuditoria_('agroquimicos', 'comercial', 'importar', nombreUsuario, creados + ' nuevos de Comercial');
+  return { success: true, creados, existentes, errores };
+}
+
 module.exports = {
   getConciliacionContable, getEstadoConectorMtto, generarLlaveConectorMtto, solicitarLecturaConectorMtto, claveEmpresaConector_,
   getActividadesCaminosHuerta,
@@ -18792,6 +18858,8 @@ module.exports = {
   eliminarCargaAplicacion,
   getHistoricoProductosAplicados,
   getPerfilAplicaciones,
+  getProductosComercial,
+  importarProductosComercial,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

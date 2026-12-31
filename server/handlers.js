@@ -18302,10 +18302,8 @@ async function programarAplicacion(code, nombreUsuario, data) {
   const d = data || {};
   const v = await validarAplicacion_(nombreUsuario, d);
   if (v.error) return { success: false, error: v.error };
-  const catId = Number(d.actividadCatalogoId);
-  if (!catId) return { success: false, error: 'Elige la actividad de Avance Huerta con la que se aplica (ej. "Aplicación foliar").' };
-  const [[cat]] = await pool.query('SELECT trabajo, intervalo_surcos FROM actividades_catalogo WHERE id = ?', [catId]);
-  if (!cat) return { success: false, error: 'Esa actividad ya no existe en el catálogo.' };
+  // e386 (Carlos): la actividad la genera la aplicación (ya no se elige del catálogo de Avance Huerta):
+  // "CÓDIGO · APL-00001", única por aplicación para que el GPS no mezcle dos aplicaciones con el mismo código.
   const ids = Array.from(new Set((Array.isArray(d.cuadros) ? d.cuadros : []).map(Number).filter(Boolean)));
   if (!ids.length) return { success: false, error: 'Selecciona los cuadros a aplicar.' };
   const [cuadros] = await pool.query('SELECT id, nombre, poligono, hectareas FROM huerta_cuadros WHERE id IN (?) AND LOWER(TRIM(huerta)) = LOWER(TRIM(?))', [ids, v.huerta]);
@@ -18313,8 +18311,10 @@ async function programarAplicacion(code, nombreUsuario, data) {
   const ha = cuadros.reduce((a, c) => a + haCuadro_(c), 0);
   const mezcla = calcularMezclaAplicacion_(ha, v.aguaHa, v.cap, v.prods);
   const equipo = String(d.equipoCodigo || '').trim() || null, implemento = String(d.implementoCodigo || '').trim() || null, operador = String(d.operadorNombre || '').trim() || null;
-  const intervalo = intervaloSurcosValido_(v.intervalo !== null ? v.intervalo : cat.intervalo_surcos);
+  const intervalo = intervaloSurcosValido_(v.intervalo !== null ? v.intervalo : 1);
   const folio = await siguienteFolio_(pool, 'aplicacion', 'APL', 5);
+  const cat = { trabajo: ((v.codigo || 'APLICACIÓN') + ' · ' + folio).slice(0, 255) };
+  const catId = null;
   const usuario = String(nombreUsuario || '').slice(0, 255);
   const [ins] = await pool.query(
     `INSERT INTO aplicaciones (folio, huerta, tipo, tipo_fert, objetivo, fecha_programada, actividad_catalogo_id, trabajo, equipo_codigo, implemento_codigo, operador_nombre,
@@ -18332,7 +18332,7 @@ async function programarAplicacion(code, nombreUsuario, data) {
   await registrarAuditoria_('aplicaciones', apId, 'programar', nombreUsuario, folio + (v.codigo ? ' ' + v.codigo : '') + ' · ' + v.huerta + ' · ' + mezcla.hectareas + ' ha');
   recalcularAvanceActividadesHuerta_(true, { huerta: v.huerta, trabajos: [cat.trabajo] })
     .catch((e) => console.error('[programarAplicacion] recálculo:', e && e.message));
-  return { success: true, id: apId, folio, mezcla };
+  return { success: true, id: apId, folio, trabajo: cat.trabajo, mezcla };
 }
 async function editarAplicacion(code, nombreUsuario, id, data) {
   await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'capturar');

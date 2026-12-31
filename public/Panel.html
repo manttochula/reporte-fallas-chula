@@ -5597,7 +5597,7 @@
 
     <!-- e383 (dic-2026, Carlos): Aplicaciones de productos y fertilizaciones. Ver aplIniciar_ y handlers.js (programarAplicacion...). -->
     <div id="pview-aplicaciones" style="display:none;">
-      <div class="mnt-subtext" style="margin-bottom:10px;">Programa aplicaciones de productos y fertilizaciones por hectárea. Al programarla se crea la actividad en los cuadros de <b>Avance Huerta</b>; cuando el GPS completa todos los cuadros queda <b>Realizada</b> sola, se registra en la bitácora de <b>Inocuidad</b> y el producto sale del <b>almacén</b>.</div>
+      <div class="mnt-subtext" style="margin-bottom:10px;">Programa aplicaciones de productos y fertilizaciones por hectárea. Al programarla, la aplicación genera su propia actividad en los cuadros de <b>Avance Huerta</b> (y en la app del operador); cuando el GPS completa todos los cuadros queda <b>Realizada</b> sola, se registra en la bitácora de <b>Inocuidad</b> y el producto sale del <b>almacén</b>.</div>
       <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <select id="apl-f-huerta"><option value="">Todas las huertas</option></select>
         <select id="apl-f-estado"><option value="">Todos los estados</option><option value="programada">Programada</option><option value="en_proceso">En proceso</option><option value="realizada">Realizada</option><option value="cancelada">Cancelada</option></select>
@@ -5634,15 +5634,15 @@
             <div class="maq-field"><label>Equipo de aplicación</label><select id="apl-equipo-ap"><option value="turbina">Turbina</option><option value="aguilon">Aguilón (semimecanizada)</option><option value="mochila">Mochilas</option><option value="otro">Otro</option></select></div>
             <div class="maq-field apl-aguilon"><label>Aplicadores en el aguilón</label><input type="number" id="apl-aplicadores" min="1" step="1"></div>
             <div class="maq-field apl-aguilon"><label>Surcos por aplicador</label><input type="number" id="apl-surcos-ap" min="0.5" step="0.5" value="1"></div>
-            <div class="maq-field"><label>Surcos por pasada <span class="mnt-subtext" style="display:inline;" id="apl-intervalo-ayuda"></span></label><input type="number" id="apl-intervalo" min="0.5" step="0.5"></div>
+            <div class="maq-field"><label>Surcos por pasada <span class="mnt-subtext" style="display:inline;" id="apl-intervalo-ayuda"></span></label><input type="number" id="apl-intervalo" min="0.5" step="0.5" value="1"></div>
           </div>
           <div id="apl-solo-nueva">
             <div class="maq-field-row">
-              <div class="maq-field"><label>Actividad de Avance Huerta *</label><select id="apl-actividad"><option value="">Selecciona actividad</option></select></div>
               <div class="maq-field"><label>Tractor (opcional)</label><select id="apl-equipo"><option value="">Cualquiera</option></select></div>
               <div class="maq-field"><label>Implemento (opcional)</label><select id="apl-implemento"><option value="">Cualquiera</option></select></div>
               <div class="maq-field"><label>Operador (opcional)</label><select id="apl-operador"><option value="">Cualquiera</option></select></div>
             </div>
+            <div class="mnt-subtext" id="apl-actividad-aviso" style="margin:-4px 0 8px;"></div>
             <div class="maq-field"><label>Cuadros * <span class="mnt-subtext" style="display:inline;" id="apl-cuadros-resumen"></span></label>
               <div id="apl-secciones" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;"></div>
               <div id="apl-cuadros" style="display:flex;flex-wrap:wrap;gap:4px 12px;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px;"><span class="mnt-subtext">Elige la huerta.</span></div>
@@ -12263,7 +12263,11 @@ function aplCargarRecursos_(){
   }).catch(function(){ APL.recursos = { equipos: [], implementos: [], operadores: [] }; return APL.recursos; });
 }
 function aplHaCuadro_(c){ return typeof ahHaCuadro_ === 'function' ? ahHaCuadro_(c) : (Number(c.hectareas) || 0); }
-function aplIntervaloActividad_(){ var a = APL.acts.find(function(x){ return String(x.id) === aplEl_('apl-actividad').value; }); return a ? Number(a.intervaloSurcos) || 1 : null; }
+function aplAvisoActividad_(){
+  var el = aplEl_('apl-actividad-aviso'); if(!el) return;
+  var cod = aplEl_('apl-codigo').value.trim() || 'APLICACIÓN';
+  el.innerHTML = 'Al programar se crea en Avance Huerta (y en la app del operador) la actividad <b>' + escapeHtml(cod) + ' · APL-#####</b> en los cuadros que marques.';
+}
 function aplSyncEquipoAp_(){
   var eq = aplEl_('apl-equipo-ap').value, ag = eq === 'aguilon';
   document.querySelectorAll('#apl-overlay .apl-aguilon').forEach(function(x){ x.style.display = ag ? '' : 'none'; });
@@ -12274,8 +12278,7 @@ function aplSyncEquipoAp_(){
     ayuda.textContent = n ? '(' + n + ' aplicadores × ' + s + ')' : '(escribe los aplicadores)';
   } else {
     inp.readOnly = false;
-    var def = aplIntervaloActividad_();
-    ayuda.textContent = def !== null ? '(la actividad usa ' + def + '; turbina "cada dos calles" = 2)' : '';
+    ayuda.textContent = '(1 = calle seguida, 2 = cada dos calles)';
   }
 }
 function aplCargarHuerta_(huerta, cb){
@@ -12287,16 +12290,9 @@ function aplCargarHuerta_(huerta, cb){
   Promise.all([
     fetch('/api/getCuadrosHuerta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ args: [huerta] }) }).then(function(r){ return r.json(); }).then(function(j){ return (j && j.result !== undefined) ? j.result : j; }),
     aplRun_('getSeccionesHuerta', [ACCESS_CODE, PANEL_USUARIO, huerta]).catch(function(){ return []; }),
-    aplRun_('getActividadesCatalogo', [ACCESS_CODE, PANEL_USUARIO, huerta]).catch(function(){ return []; }),
   ]).then(function(res){
     APL.cuadros = (Array.isArray(res[0]) ? res[0] : []).slice().sort(function(a, b){ return String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }); });
     APL.secciones = Array.isArray(res[1]) ? res[1] : ((res[1] && res[1].secciones) || []);
-    APL.acts = Array.isArray(res[2]) ? res[2] : [];
-    var actSel = aplEl_('apl-actividad'), prev = actSel.value;
-    aplOpciones_('apl-actividad', APL.acts.map(function(a){ return { v: a.id, t: a.trabajo }; }), 'Selecciona actividad');
-    var sug = APL.acts.find(function(a){ return /aplic|fumig|asperj|fertil|foliar/i.test(a.trabajo); });
-    actSel.value = prev && APL.acts.some(function(a){ return String(a.id) === prev; }) ? prev : (sug ? sug.id : '');
-    if(!aplEl_('apl-intervalo').value && aplEl_('apl-equipo-ap').value !== 'aguilon'){ var dv = aplIntervaloActividad_(); if(dv !== null) aplEl_('apl-intervalo').value = dv; }
     aplSyncEquipoAp_();
     cont.innerHTML = APL.cuadros.length ? APL.cuadros.map(function(c){
       return '<label style="display:flex;gap:4px;align-items:center;font-size:12px;"><input type="checkbox" class="apl-cchk" value="' + c.id + '"> ' + escapeHtml(c.nombre) + ' <span class="mnt-subtext" style="display:inline;">' + aplNum_(aplHaCuadro_(c)) + ' ha</span></label>';
@@ -12400,7 +12396,8 @@ function aplAbrir_(a){
     }).catch(function(){});
   }
   aplEl_('apl-equipo-ap').value = a && a.equipoAplicacion ? a.equipoAplicacion : 'turbina';
-  val('apl-aplicadores', a ? a.aplicadores : ''); val('apl-surcos-ap', a && a.surcosPorAplicador ? a.surcosPorAplicador : 1); val('apl-intervalo', a ? a.intervaloSurcos : '');
+  val('apl-aplicadores', a ? a.aplicadores : ''); val('apl-surcos-ap', a && a.surcosPorAplicador ? a.surcosPorAplicador : 1); val('apl-intervalo', a ? a.intervaloSurcos : 1);
+  aplAvisoActividad_();
   val('apl-agua', a ? a.aguaHa : ''); val('apl-tanque', a ? a.capacidadTanque : 1500);
   val('apl-obs', a ? a.observaciones : '');
   aplEl_('apl-solo-nueva').style.display = a ? 'none' : '';
@@ -12421,7 +12418,7 @@ aplEl_('apl-cerrar').addEventListener('click', function(){ aplModal_('apl-overla
 aplEl_('apl-huerta').addEventListener('change', function(){ aplCargarHuerta_(this.value); });
 aplEl_('apl-tipo').addEventListener('change', function(){ aplEl_('apl-tipofert-wrap').style.display = this.value === 'fertilizacion' ? '' : 'none'; });
 aplEl_('apl-prod-agregar').addEventListener('click', function(){ aplFilaProducto_(null); });
-aplEl_('apl-actividad').addEventListener('change', function(){ if(aplEl_('apl-equipo-ap').value !== 'aguilon'){ var dv = aplIntervaloActividad_(); if(dv !== null && !aplEl_('apl-intervalo').value) aplEl_('apl-intervalo').value = dv; } aplSyncEquipoAp_(); });
+aplEl_('apl-codigo').addEventListener('input', aplAvisoActividad_);
 aplEl_('apl-equipo-ap').addEventListener('change', function(){
   var cap = aplEl_('apl-tanque');
   if(this.value === 'turbina' && !cap.value) cap.value = 1500;
@@ -12442,7 +12439,6 @@ aplEl_('apl-guardar').addEventListener('click', function(){
   if(datos.equipoAplicacion === 'aguilon' && !(Number(datos.aplicadores) > 0)){ aplStatus_('apl-status', 'Escribe cuántos aplicadores van en el aguilón.', true); return; }
   var id = aplEl_('apl-id').value;
   if(!id){
-    datos.actividadCatalogoId = aplEl_('apl-actividad').value;
     datos.equipoCodigo = aplEl_('apl-equipo').value; datos.implementoCodigo = aplEl_('apl-implemento').value; datos.operadorNombre = aplEl_('apl-operador').value;
     datos.cuadros = [].map.call(document.querySelectorAll('#apl-cuadros .apl-cchk:checked'), function(ch){ return Number(ch.value); });
   }

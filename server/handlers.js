@@ -4424,12 +4424,13 @@ function limpiarPanelPermisos_(panelPermisos) {
 
 async function getUsuarios(code, nombreUsuario) {
   await requierePermisoPanel_(code, nombreUsuario, 'usuarios', 'visualizar');
-  const [rows] = await pool.query('SELECT nombre, nombre_completo, huerta, huertas_adicionales, password_hash, modulos, panel_permisos, huertas_ordenes, ver_letrero_ord_pend, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, diesel_cuadros_ocultos, pestanas_celular_ocultas FROM usuarios ORDER BY nombre');
+  const [rows] = await pool.query('SELECT nombre, nombre_completo, cultivo, huerta, huertas_adicionales, password_hash, modulos, panel_permisos, huertas_ordenes, ver_letrero_ord_pend, huertas_reportar, ve_casilla_soldadura, ve_casilla_automotriz, diesel_cuadros_ocultos, pestanas_celular_ocultas FROM usuarios ORDER BY nombre');
   return rows
     .filter((r) => r.nombre)
     .map((r) => ({
       Nombre: r.nombre,
       NombreCompleto: r.nombre_completo || '',
+      Cultivo: r.cultivo || '',
       Huerta: r.huerta || '',
       HuertasAdicionales: parseHuertasJson_(r.huertas_adicionales),
       TieneClave: !!(r.password_hash && r.password_hash.trim()),
@@ -4494,7 +4495,7 @@ async function getUsuarios(code, nombreUsuario) {
 // celular (ver PESTANAS_CELULAR en Panel.html / pestanas_celular_ocultas
 // en db/schema.sql) que esta persona NO debe ver en Index.html.
 // Vacío/ausente guarda NULL — las ve todas, igual que siempre.
-async function guardarUsuario(code, nombreUsuario, nombre, huerta, password, modulos, panelPermisos, huertasOrdenes, veLetreroOrdPend, huertasReportar, veCasillaSoldadura, veCasillaAutomotriz, dieselCuadrosOcultos, huertasAdicionales, pestanasCelularOcultas, nombreCompleto) {
+async function guardarUsuario(code, nombreUsuario, nombre, huerta, password, modulos, panelPermisos, huertasOrdenes, veLetreroOrdPend, huertasReportar, veCasillaSoldadura, veCasillaAutomotriz, dieselCuadrosOcultos, huertasAdicionales, pestanasCelularOcultas, nombreCompleto, cultivo) {
   await requierePermisoPanel_(code, nombreUsuario, 'usuarios', 'capturar');
   if (!nombre) return { success: false, error: 'Falta el nombre.' };
   const modulosStr = Array.isArray(modulos) ? modulos.join(',') : (modulos || '').toString();
@@ -4548,6 +4549,10 @@ async function guardarUsuario(code, nombreUsuario, nombre, huerta, password, mod
     // Nov-2026: nombre completo (sale en los formatos, p. ej. la solicitud de diesel).
     if (nombreCompleto !== undefined && nombreCompleto !== null) {
       await pool.query('UPDATE usuarios SET nombre_completo = ? WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [(nombreCompleto || '').toString().trim().replace(/\s+/g, ' ').slice(0, 255) || null, nombre]);
+    }
+    // e385: cultivo del usuario (se pone solo al programar aplicaciones).
+    if (cultivo !== undefined && cultivo !== null) {
+      await pool.query('UPDATE usuarios SET cultivo = ? WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [(cultivo || '').toString().trim().toUpperCase().slice(0, 100) || null, nombre]);
     }
     return { success: true };
   } catch (err) {
@@ -18166,6 +18171,12 @@ function haCuadro_(c) {
 const r3_ = (n) => Math.round(Number(n) * 1000) / 1000;
 const numO_ = (v) => { if (v === '' || v === null || v === undefined) return null; const n = Number(String(v).replace(',', '.')); return isFinite(n) ? n : null; };
 
+// e385: el responsable técnico es quien programa (su nombre completo) y el cultivo, el de su usuario.
+async function getPerfilAplicaciones(code, nombreUsuario) {
+  await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
+  const [[u]] = await pool.query('SELECT nombre, nombre_completo, cultivo FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(nombreUsuario || '')]);
+  return { nombre: u ? (u.nombre_completo || u.nombre) : String(nombreUsuario || ''), cultivo: u && u.cultivo ? u.cultivo : '' };
+}
 async function getAgroquimicos(code, nombreUsuario, incluirInactivos) {
   await requierePermisoPanel_(code, nombreUsuario, PERM_APLIC_, 'visualizar');
   const [rows] = await pool.query(
@@ -18780,6 +18791,7 @@ module.exports = {
   registrarCargaAplicacion,
   eliminarCargaAplicacion,
   getHistoricoProductosAplicados,
+  getPerfilAplicaciones,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,

@@ -6328,6 +6328,8 @@
       <div class="usr-form">
         <input type="text" id="usr-nombre" placeholder="Nombre exacto de la persona">
         <input type="text" id="usr-nombre-completo" maxlength="255" placeholder="Nombre completo (sale en los formatos, ej. la solicitud de diesel)">
+        <input type="text" id="usr-cultivo" maxlength="100" list="usr-cultivos" placeholder="Cultivo (ej. PAPAYA): se pone solo al programar aplicaciones">
+        <datalist id="usr-cultivos"><option value="PAPAYA"><option value="LIMÓN"><option value="AGUACATE"><option value="MANGO"></datalist>
         <div class="usr-modulos">
           <label><input type="checkbox" id="usr-mod-reportar"> Reportar</label>
           <label><input type="checkbox" id="usr-mod-taller"> Taller</label>
@@ -12385,8 +12387,18 @@ function aplAbrir_(a){
   if(a && a.tipoFert) aplEl_('apl-tipofert').value = a.tipoFert;
   aplEl_('apl-tipofert-wrap').style.display = aplEl_('apl-tipo').value === 'fertilizacion' ? '' : 'none';
   var val = function(id, v){ aplEl_(id).value = v === null || v === undefined ? '' : v; };
-  val('apl-codigo', a ? a.codigo : ''); val('apl-cultivo', a ? a.cultivo : (APL.ultimoCultivo || '')); val('apl-semana-cultivo', a ? a.semanaCultivo : ''); val('apl-justificacion', a ? a.justificacion : '');
-  val('apl-objetivo', a ? a.objetivo : ''); val('apl-responsable', a ? a.responsable : '');
+  val('apl-codigo', a ? a.codigo : ''); val('apl-cultivo', a ? a.cultivo : (APL.ultimoCultivo || (APL.perfil && APL.perfil.cultivo) || '')); val('apl-semana-cultivo', a ? a.semanaCultivo : ''); val('apl-justificacion', a ? a.justificacion : '');
+  val('apl-objetivo', a ? a.objetivo : ''); val('apl-responsable', a ? a.responsable : ((APL.perfil && APL.perfil.nombre) || ''));
+  // e385: responsable técnico = quien programa; cultivo = el de su usuario (se pueden cambiar).
+  if(!a && !APL.perfil){
+    aplRun_('getPerfilAplicaciones', [ACCESS_CODE, PANEL_USUARIO]).then(function(p){
+      APL.perfil = p || {};
+      if(!aplEl_('apl-id').value){
+        if(!aplEl_('apl-responsable').value) aplEl_('apl-responsable').value = APL.perfil.nombre || '';
+        if(!aplEl_('apl-cultivo').value) aplEl_('apl-cultivo').value = APL.perfil.cultivo || '';
+      }
+    }).catch(function(){});
+  }
   aplEl_('apl-equipo-ap').value = a && a.equipoAplicacion ? a.equipoAplicacion : 'turbina';
   val('apl-aplicadores', a ? a.aplicadores : ''); val('apl-surcos-ap', a && a.surcosPorAplicador ? a.surcosPorAplicador : 1); val('apl-intervalo', a ? a.intervaloSurcos : '');
   val('apl-agua', a ? a.aguaHa : ''); val('apl-tanque', a ? a.capacidadTanque : 1500);
@@ -18972,6 +18984,7 @@ function renderUsuarios(usuarios){
     left.addEventListener('click', function(){
       document.getElementById('usr-nombre').value = u.Nombre;
       document.getElementById('usr-nombre-completo').value = u.NombreCompleto || '';
+      document.getElementById('usr-cultivo').value = u.Cultivo || '';
       document.getElementById('usr-huerta').value = u.Huerta || '';
       document.getElementById('usr-password').value = '';
       const huertasOrdenesSel = new Set(u.HuertasOrdenes || []);
@@ -19114,6 +19127,7 @@ document.getElementById('usr-save').addEventListener('click', function(){
       statusEl.className = 'usr-status ok';
       document.getElementById('usr-nombre').value = '';
       document.getElementById('usr-nombre-completo').value = '';
+      document.getElementById('usr-cultivo').value = '';
       document.getElementById('usr-huerta').value = '';
       document.getElementById('usr-password').value = '';
       document.getElementById('usr-mod-reportar').checked = false;
@@ -19141,7 +19155,7 @@ document.getElementById('usr-save').addEventListener('click', function(){
       statusEl.textContent = 'No se pudo guardar. Intenta de nuevo.';
       statusEl.className = 'usr-status err';
     })
-    .guardarUsuario(ACCESS_CODE, PANEL_USUARIO, nombre, huerta, password, modulos, panelPermisos, huertasOrdenes, veLetreroOrdPend, huertasReportar, veCasillaSoldadura, veCasillaAutomotriz, dieselCuadrosOcultos, huertasAdicionales, pestanasCelularOcultas, document.getElementById('usr-nombre-completo').value.trim());
+    .guardarUsuario(ACCESS_CODE, PANEL_USUARIO, nombre, huerta, password, modulos, panelPermisos, huertasOrdenes, veLetreroOrdPend, huertasReportar, veCasillaSoldadura, veCasillaAutomotriz, dieselCuadrosOcultos, huertasAdicionales, pestanasCelularOcultas, document.getElementById('usr-nombre-completo').value.trim(), document.getElementById('usr-cultivo').value.trim());
 });
 
 // --- Rendimiento aceptable por equipo (dentro de la pestaña Diesel) ---

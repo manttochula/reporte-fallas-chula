@@ -4810,3 +4810,8 @@ CREATE TABLE IF NOT EXISTS aplicaciones_cargas (
   INDEX idx_apc_ap (aplicacion_id),
   UNIQUE KEY uq_apc_local (id_local)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- e385 (dic-2026, Carlos): cultivo del usuario (se pone solo al programar aplicaciones).
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'usuarios' AND column_name = 'cultivo');
+SET @sql_alter = IF(@col_exists = 0, 'ALTER TABLE usuarios ADD COLUMN cultivo VARCHAR(100) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt_alter FROM @sql_alter; EXECUTE stmt_alter; DEALLOCATE PREPARE stmt_alter;

@@ -5645,7 +5645,10 @@
             <div class="mnt-subtext" id="apl-actividad-aviso" style="margin:-4px 0 8px;"></div>
             <div class="maq-field"><label>Cuadros * <span class="mnt-subtext" style="display:inline;" id="apl-cuadros-resumen"></span></label>
               <div id="apl-secciones" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;"></div>
-              <div id="apl-cuadros" style="display:flex;flex-wrap:wrap;gap:4px 12px;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px;"><span class="mnt-subtext">Elige la huerta.</span></div>
+              <div class="mnt-subtext" id="apl-mapa-ayuda" style="display:none;margin-bottom:4px;">Toca los cuadros en el mapa para marcarlos o desmarcarlos (naranja = se aplica).</div>
+              <div id="apl-mapa" style="display:none;width:100%;height:380px;border-radius:6px;margin-bottom:6px;background:#222;"></div>
+              <div style="margin-bottom:4px;"><button type="button" class="export-btn" id="apl-ver-lista" style="padding:3px 8px;font-size:11px;">▾ Ver lista de cuadros</button></div>
+              <div id="apl-cuadros" style="display:none;flex-wrap:wrap;gap:4px 12px;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px;"><span class="mnt-subtext">Elige la huerta.</span></div>
             </div>
           </div>
           <div id="apl-cuadros-fijos" class="mnt-subtext" style="display:none;margin-bottom:8px;"></div>
@@ -12281,11 +12284,60 @@ function aplSyncEquipoAp_(){
     ayuda.textContent = '(1 = calle seguida, 2 = cada dos calles)';
   }
 }
+// e388 (Carlos): los cuadros se eligen en un mapa satelital (como en Avance Huerta); la lista queda de respaldo.
+var APL_MAPA = null, APL_POLIS = [], APL_ETIQ = [];
+function aplListaVisible_(ver){
+  aplEl_('apl-cuadros').style.display = ver ? 'flex' : 'none';
+  aplEl_('apl-ver-lista').textContent = ver ? '▴ Ocultar lista de cuadros' : '▾ Ver lista de cuadros';
+}
+function aplMostrarMapa_(ver){
+  var div = aplEl_('apl-mapa'), w = div.parentNode && div.parentNode.classList.contains('mapa-ajustable') ? div.parentNode : null;
+  div.style.display = ver ? '' : 'none'; if(w) w.style.display = ver ? '' : 'none';
+  aplEl_('apl-mapa-ayuda').style.display = ver ? '' : 'none';
+}
+function aplColoresMapa_(){
+  APL_POLIS.forEach(function(x){
+    var ch = document.querySelector('#apl-cuadros .apl-cchk[value="' + x.id + '"]'), sel = ch && ch.checked;
+    x.poly.setOptions({ strokeColor: sel ? '#E8871E' : '#4a90d9', fillColor: sel ? '#E8871E' : '#4a90d9', fillOpacity: sel ? 0.5 : 0.15 });
+  });
+}
+function aplPintarMapa_(){
+  var conPol = APL.cuadros.filter(function(c){ return c.poligono && c.poligono.length >= 3; });
+  var div = aplEl_('apl-mapa');
+  APL_POLIS.forEach(function(x){ x.poly.setMap(null); }); APL_POLIS = [];
+  if(!conPol.length){ aplMostrarMapa_(false); aplListaVisible_(true); return; }
+  if(typeof mapaAjustable_ === 'function') mapaAjustable_('apl-mapa');
+  aplMostrarMapa_(true); aplListaVisible_(false);
+  aplEl_('apl-mapa-ayuda').textContent = 'Toca los cuadros en el mapa para marcarlos o desmarcarlos (naranja = se aplica).';
+  if(typeof ahCargarGoogleMapsSiHaceFalta_ !== 'function') { aplListaVisible_(true); return; }
+  var falla = function(){ aplMostrarMapa_(false); aplEl_('apl-mapa-ayuda').style.display = ''; aplEl_('apl-mapa-ayuda').textContent = 'No se pudo cargar el mapa: usa la lista de cuadros.'; aplListaVisible_(true); };
+  var t = setTimeout(function(){ if(!APL_MAPA) falla(); }, 15000);
+  ahCargarGoogleMapsSiHaceFalta_(function(){ try {
+    clearTimeout(t);
+    if(!APL_MAPA) APL_MAPA = new google.maps.Map(div, { center: conPol[0].poligono[0], zoom: 16, mapTypeId: 'satellite', streetViewControl: false, fullscreenControl: true });
+    var b = new google.maps.LatLngBounds();
+    APL_POLIS = conPol.map(function(c){
+      var poly = new google.maps.Polygon({ paths: c.poligono, strokeWeight: 2, clickable: true, map: APL_MAPA });
+      c.poligono.forEach(function(v){ b.extend(v); });
+      google.maps.event.addListener(poly, 'click', function(){
+        var ch = document.querySelector('#apl-cuadros .apl-cchk[value="' + c.id + '"]');
+        if(ch){ ch.checked = !ch.checked; aplCalcular_(); }
+      });
+      return { id: c.id, poly: poly };
+    });
+    APL_ETIQ = typeof ahDibujarEtiquetasCuadros_ === 'function' ? ahDibujarEtiquetasCuadros_(APL_MAPA, conPol, APL_ETIQ) : [];
+    google.maps.event.trigger(APL_MAPA, 'resize');
+    APL_MAPA.fitBounds(b);
+    aplColoresMapa_();
+  } catch(e){ console.error('[aplicaciones] mapa:', e); if(!APL_POLIS.length) falla(); } });
+}
 function aplCargarHuerta_(huerta, cb){
   var cont = aplEl_('apl-cuadros');
   APL.cuadros = []; APL.secciones = [];
   aplEl_('apl-secciones').innerHTML = '';
-  if(!huerta){ cont.innerHTML = '<span class="mnt-subtext">Elige la huerta.</span>'; aplCalcular_(); return; }
+  APL_POLIS.forEach(function(x){ x.poly.setMap(null); }); APL_POLIS = [];
+  aplMostrarMapa_(false);
+  if(!huerta){ cont.innerHTML = '<span class="mnt-subtext">Elige la huerta.</span>'; aplListaVisible_(true); aplCalcular_(); return; }
   cont.innerHTML = '<span class="mnt-subtext">Cargando cuadros…</span>';
   Promise.all([
     fetch('/api/getCuadrosHuerta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ args: [huerta] }) }).then(function(r){ return r.json(); }).then(function(j){ return (j && j.result !== undefined) ? j.result : j; }),
@@ -12298,6 +12350,7 @@ function aplCargarHuerta_(huerta, cb){
       return '<label style="display:flex;gap:4px;align-items:center;font-size:12px;"><input type="checkbox" class="apl-cchk" value="' + c.id + '"> ' + escapeHtml(c.nombre) + ' <span class="mnt-subtext" style="display:inline;">' + aplNum_(aplHaCuadro_(c)) + ' ha</span></label>';
     }).join('') : '<span class="mnt-subtext">Esta huerta no tiene cuadros dibujados en Avance Huerta.</span>';
     cont.querySelectorAll('.apl-cchk').forEach(function(ch){ ch.addEventListener('change', aplCalcular_); });
+    aplPintarMapa_();
     var sec = aplEl_('apl-secciones');
     sec.innerHTML = (APL.cuadros.length ? '<button type="button" class="export-btn apl-sec" data-sec="*" style="padding:3px 8px;font-size:11px;">Todos</button><button type="button" class="export-btn apl-sec" data-sec="-" style="padding:3px 8px;font-size:11px;">Ninguno</button>' : '') +
       APL.secciones.map(function(s, i){ return '<button type="button" class="export-btn apl-sec" data-sec="' + i + '" style="padding:3px 8px;font-size:11px;">' + escapeHtml(s.nombre) + '</button>'; }).join('');
@@ -12321,17 +12374,98 @@ function aplUnidadDosis_(tr){
   sel.innerHTML = '<option value="litro">' + (kg ? 'g/L de agua' : 'ml/L de agua') + '</option><option value="ha">' + (kg ? 'kg/ha' : 'L/ha') + '</option>';
   sel.value = v || 'litro';
 }
+// e387 (Carlos): el producto se busca escribiendo (como las refacciones de una orden) y, si no existe,
+// se da de alta ahí mismo sin ir al catálogo.
+function aplTextoProd_(x){ return x.nombre + ' (' + x.unidad + ')' + (x.ingrediente ? ' · ' + x.ingrediente : ''); }
+function aplNormTxt_(x){ return String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function aplRefrescarSelectsProd_(){
+  aplEl_('apl-prods').querySelectorAll('tr').forEach(function(tr){
+    var sel = tr.querySelector('.apl-p-prod'), v = sel.value;
+    var lista = APL.productos.filter(function(x){ return x.activo || String(x.id) === v; });
+    sel.innerHTML = '<option value="">Elige producto</option>' + lista.map(function(x){ return '<option value="' + x.id + '">' + escapeHtml(aplTextoProd_(x)) + '</option>'; }).join('');
+    sel.value = v;
+  });
+}
+function aplProdBuscable_(tr){
+  var inp = tr.querySelector('.apl-p-buscar'), sug = tr.querySelector('.apl-p-sug'), sel = tr.querySelector('.apl-p-prod'), alta = tr.querySelector('.apl-p-alta');
+  var actuales = [], marcado = -1;
+  var nombreSel = function(){ var pr = APL.productos.find(function(x){ return String(x.id) === sel.value; }); return pr ? aplTextoProd_(pr) : ''; };
+  inp.value = nombreSel();
+  var elegir = function(o){
+    if(o.nuevo){ sug.style.display = 'none'; abrirAlta(o.texto); return; }
+    sel.value = o.v; inp.value = nombreSel(); sug.style.display = 'none'; alta.style.display = 'none';
+    sel.dispatchEvent(new Event('change'));
+  };
+  var pintar = function(){
+    sug.innerHTML = actuales.map(function(o, i){
+      return '<div class="apl-p-op" data-i="' + i + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid #eee;' + (o.nuevo ? 'color:#2e7d32;font-weight:600;' : '') + (i === marcado ? 'background:#e3f2fd;' : '') + '">' + escapeHtml(o.t) + '</div>';
+    }).join('');
+    sug.style.display = actuales.length ? '' : 'none';
+  };
+  var buscar = function(){
+    var texto = inp.value.trim(), pal = aplNormTxt_(texto).split(/\s+/).filter(Boolean);
+    actuales = APL.productos.filter(function(x){ return x.activo; }).map(function(x){ return { v: String(x.id), t: aplTextoProd_(x), n: aplNormTxt_(aplTextoProd_(x) + ' ' + x.tipo) }; })
+      .filter(function(o){ return pal.every(function(w){ return o.n.indexOf(w) !== -1; }); }).slice(0, 30);
+    var exacto = APL.productos.some(function(x){ return aplNormTxt_(x.nombre) === aplNormTxt_(texto); });
+    if(texto && !exacto && aplPuede_()) actuales.push({ nuevo: true, texto: texto, t: '+ Dar de alta "' + texto + '"' });
+    marcado = actuales.length ? 0 : -1;
+    pintar();
+  };
+  var abrirAlta = function(texto){
+    alta.style.display = '';
+    alta.innerHTML = '<div style="font-size:12px;font-weight:600;margin-bottom:4px;">Nuevo producto</div>' +
+      '<input type="text" class="apl-alta-nombre" maxlength="150" style="width:100%;margin-bottom:4px;">' +
+      '<div style="display:flex;gap:4px;margin-bottom:4px;"><select class="apl-alta-unidad"><option value="L">Litros</option><option value="kg">Kilos</option></select>' +
+      '<select class="apl-alta-tipo"><option value="foliar">Foliar / nutrición</option><option value="fungicida">Fungicida</option><option value="insecticida">Insecticida</option><option value="acaricida">Acaricida</option><option value="herbicida">Herbicida</option><option value="fertilizante">Fertilizante</option><option value="coadyuvante">Coadyuvante</option><option value="otro">Otro</option></select></div>' +
+      '<input type="text" class="apl-alta-ing" maxlength="255" placeholder="Ingrediente activo o fórmula" style="width:100%;margin-bottom:4px;">' +
+      '<div style="display:flex;gap:4px;"><button type="button" class="export-btn apl-alta-ok" style="padding:3px 10px;">Dar de alta</button><button type="button" class="export-btn apl-alta-no" style="padding:3px 10px;">Cancelar</button></div>' +
+      '<div class="apl-alta-st" style="font-size:12px;color:var(--danger);"></div>';
+    alta.querySelector('.apl-alta-nombre').value = texto;
+    var func = tr.querySelector('.apl-p-funcion').value.toLowerCase();
+    if(/acidif|adherente|coadyuv|ph/.test(func)) alta.querySelector('.apl-alta-tipo').value = 'coadyuvante';
+    alta.querySelector('.apl-alta-ing').focus();
+    alta.querySelector('.apl-alta-no').addEventListener('click', function(){ alta.style.display = 'none'; });
+    alta.querySelector('.apl-alta-ok').addEventListener('click', function(){
+      var b = this, st = alta.querySelector('.apl-alta-st');
+      var d = { nombre: alta.querySelector('.apl-alta-nombre').value.trim(), unidad: alta.querySelector('.apl-alta-unidad').value, tipo: alta.querySelector('.apl-alta-tipo').value, ingrediente: alta.querySelector('.apl-alta-ing').value.trim() };
+      if(!d.nombre){ st.textContent = 'Escribe el nombre.'; return; }
+      b.disabled = true;
+      aplRun_('guardarAgroquimico', [ACCESS_CODE, PANEL_USUARIO, d]).then(function(r){
+        b.disabled = false;
+        if(!r || !r.success){ st.textContent = (r && r.error) || 'No se pudo dar de alta.'; return; }
+        aplCargarProductos_().then(function(){
+          aplRefrescarSelectsProd_();
+          sel.value = String(r.id); inp.value = nombreSel(); alta.style.display = 'none';
+          aplUnidadDosis_(tr); aplCalcular_();
+          tr.querySelector('.apl-p-dosis').focus();
+        });
+      }).catch(function(e){ b.disabled = false; st.textContent = (e && e.message) || 'No se pudo dar de alta.'; });
+    });
+  };
+  inp.addEventListener('input', function(){ if(sel.value){ sel.value = ''; sel.dispatchEvent(new Event('change')); } buscar(); });
+  inp.addEventListener('focus', buscar);
+  inp.addEventListener('keydown', function(e){
+    if(sug.style.display === 'none') return;
+    if(e.key === 'ArrowDown'){ e.preventDefault(); marcado = Math.min(actuales.length - 1, marcado + 1); pintar(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); marcado = Math.max(0, marcado - 1); pintar(); }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(actuales[marcado]) elegir(actuales[marcado]); }
+    else if(e.key === 'Escape'){ sug.style.display = 'none'; }
+  });
+  sug.addEventListener('mousedown', function(e){ var op = e.target.closest('.apl-p-op'); if(!op) return; e.preventDefault(); elegir(actuales[Number(op.dataset.i)]); });
+  inp.addEventListener('blur', function(){ setTimeout(function(){ sug.style.display = 'none'; if(!sel.value && alta.style.display === 'none') inp.value = inp.value; }, 150); });
+}
 function aplRenumerar_(){ aplEl_('apl-prods').querySelectorAll('tr').forEach(function(tr, i){ tr.querySelector('.apl-p-num').textContent = i + 1; }); }
 function aplFilaProducto_(p){
   var tr = document.createElement('tr');
   var activos = APL.productos.filter(function(x){ return x.activo || (p && x.id === p.agroquimicoId); });
   tr.innerHTML = '<td style="white-space:nowrap;"><b class="apl-p-num"></b> <button type="button" class="export-btn apl-p-sube" style="padding:0 5px;font-size:10px;" title="Subir">▲</button><button type="button" class="export-btn apl-p-baja" style="padding:0 5px;font-size:10px;" title="Bajar">▼</button></td>' +
     '<td><input type="text" class="apl-p-funcion" maxlength="40" list="apl-funciones" placeholder="ej. Acidificante" style="width:100%;"></td>' +
-    '<td><select class="apl-p-prod" style="width:100%;min-width:200px;"><option value="">Elige producto</option>' + activos.map(function(x){ return '<option value="' + x.id + '">' + escapeHtml(x.nombre) + ' (' + x.unidad + ')' + (x.ingrediente ? ' · ' + escapeHtml(x.ingrediente) : '') + '</option>'; }).join('') + '</select></td>' +
+    '<td style="position:relative;"><input type="text" class="apl-p-buscar" autocomplete="off" placeholder="Buscar producto o dar de alta…" style="width:100%;min-width:200px;"><div class="apl-p-sug" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:60;max-height:240px;overflow:auto;background:#fff;color:#1c1e1f;border:1px solid #bbb;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25);font-size:13px;"></div><div class="apl-p-alta" style="display:none;margin-top:4px;padding:6px;border:1px dashed #2e7d32;border-radius:6px;background:#f4faf4;"></div><select class="apl-p-prod" style="display:none;"><option value="">Elige producto</option>' + activos.map(function(x){ return '<option value="' + x.id + '">' + escapeHtml(aplTextoProd_(x)) + '</option>'; }).join('') + '</select></td>' +
     '<td style="white-space:nowrap;"><input type="number" class="apl-p-dosis" min="0" step="0.001" style="width:80px;"> <select class="apl-p-tipo" style="width:105px;"></select></td>' +
     '<td class="num apl-p-total">—</td><td class="num apl-p-tanque">—</td><td class="num apl-p-200">—</td><td><button type="button" class="export-btn apl-p-quitar" style="padding:2px 8px;">✕</button></td>';
   aplEl_('apl-prods').appendChild(tr);
   if(p){ tr.querySelector('.apl-p-prod').value = p.agroquimicoId; tr.querySelector('.apl-p-dosis').value = p.dosisValor !== undefined ? p.dosisValor : p.dosisHa; tr.querySelector('.apl-p-funcion').value = p.funcion || ''; }
+  aplProdBuscable_(tr);
   aplUnidadDosis_(tr);
   if(p) tr.querySelector('.apl-p-tipo').value = p.dosisTipo || 'ha';
   tr.querySelector('.apl-p-prod').addEventListener('change', function(){ aplUnidadDosis_(tr); aplCalcular_(); });
@@ -12348,6 +12482,7 @@ function aplHaSeleccionadas_(){
   return Math.round(ha * 1000) / 1000;
 }
 function aplCalcular_(){
+  if(APL_POLIS.length) aplColoresMapa_();
   var ha = aplHaSeleccionadas_(), n = APL.editando ? APL.editando.cuadros.length : document.querySelectorAll('#apl-cuadros .apl-cchk:checked').length;
   aplEl_('apl-cuadros-resumen').textContent = n ? '· ' + n + ' cuadros, ' + aplNum_(ha) + ' ha' : '';
   var agua = Number(aplEl_('apl-agua').value) || 0, cap = Number(aplEl_('apl-tanque').value) || 0;
@@ -12419,6 +12554,7 @@ aplEl_('apl-huerta').addEventListener('change', function(){ aplCargarHuerta_(thi
 aplEl_('apl-tipo').addEventListener('change', function(){ aplEl_('apl-tipofert-wrap').style.display = this.value === 'fertilizacion' ? '' : 'none'; });
 aplEl_('apl-prod-agregar').addEventListener('click', function(){ aplFilaProducto_(null); });
 aplEl_('apl-codigo').addEventListener('input', aplAvisoActividad_);
+aplEl_('apl-ver-lista').addEventListener('click', function(){ aplListaVisible_(aplEl_('apl-cuadros').style.display === 'none'); });
 aplEl_('apl-equipo-ap').addEventListener('change', function(){
   var cap = aplEl_('apl-tanque');
   if(this.value === 'turbina' && !cap.value) cap.value = 1500;

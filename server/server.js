@@ -22,7 +22,7 @@ const TALLER_ACCESS_CODE = process.env.TALLER_ACCESS_CODE || 'Operacion';
 
 // Las fotos van como base64 dentro del JSON (igual que en el sistema
 // original), así que el body puede pesar varios MB.
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '30mb' })); // e392: la guía PDF de 20 MB llega en base64 (~27 MB)
 
 // App de Android con la pantalla empaquetada (ver
 // server/scripts/prepararAppAndroid.js): la página corre en
@@ -44,7 +44,7 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
-app.use('/api', express.text({ type: 'text/plain', limit: '25mb' }));
+app.use('/api', express.text({ type: 'text/plain', limit: '30mb' }));
 
 // Dic-2026: conector de Mantenimientos 2.0 (CONTPAQi → conciliación contable). Ver server/conectorMtto.js.
 require('./conectorMtto').crearRutas(app, require('./db'));
@@ -115,6 +115,20 @@ app.get('/oc/pdf', async (req, res) => {
     res.send(r.buffer);
   } catch (err) {
     res.status(500).send('No se pudo generar el PDF: ' + (err.message || err));
+  }
+});
+
+// e392: guía PDF por empresa. Solo con sesión del Panel: la clave y el usuario llegan por POST (nunca en la URL).
+app.post('/guia-empresa/:id', express.urlencoded({ extended: false, limit: '10kb' }), async (req, res) => {
+  try {
+    const r = await handlers.pdfGuiaEmpresa_(String(req.body.c || ''), String(req.body.u || ''), req.params.id);
+    if (!r) return res.status(404).send('Esta empresa todavía no tiene guía.');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', (req.body.descargar ? 'attachment' : 'inline') + '; filename="' + String(r.nombre).replace(/[^\w.\- ]/g, '_') + '"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(r.buffer);
+  } catch (err) {
+    res.status(403).send('No se pudo abrir la guía: ' + (err.message || err));
   }
 });
 

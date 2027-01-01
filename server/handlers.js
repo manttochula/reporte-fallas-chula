@@ -18698,8 +18698,9 @@ function campoProductoComercial_(fila, re) {
 }
 function normalizarProductoComercial_(f, empresa) {
   if (!f || typeof f !== 'object') return null;
-  const codigo = campoProductoComercial_(f, /^(c?codigo(_?producto)?|clave(_?producto)?|codigoProducto|producto|sku)$/i);
-  const nombre = campoProductoComercial_(f, /^(c?nombre(_?producto)?|descripcion|nombreProducto|producto_?nombre)$/i) || campoProductoComercial_(f, /nombre|descrip/i);
+  const codigo = campoProductoComercial_(f, /^(c?codigo(_?producto)?|clave(_?producto)?|codigoProducto|sku)$/i);
+  // El conector 2.0.4 manda {id, codigo, producto, unidad, activo, clasif1..6}: "producto" es el NOMBRE.
+  const nombre = campoProductoComercial_(f, /^(c?nombre(_?producto)?|descripcion|nombreProducto|producto_?nombre|producto)$/i) || campoProductoComercial_(f, /nombre|descrip/i);
   if (!nombre && !codigo) return null;
   const unidad = campoProductoComercial_(f, /unidad/i);
   const exist = campoProductoComercial_(f, /existencia|^cantidad$|stock|saldo/i);
@@ -18753,6 +18754,95 @@ async function importarProductosComercial(code, nombreUsuario, productos) {
   }
   await registrarAuditoria_('agroquimicos', 'comercial', 'importar', nombreUsuario, creados + ' nuevos de Comercial');
   return { success: true, creados, existentes, errores };
+}
+
+// ============================================================
+// e392 (dic-2026, Angie / Carlos): recordatorios por fecha en el Inicio del Panel y guía PDF por empresa.
+// ============================================================
+function diasEntreYmd_(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000); }
+// Función pura: datos crudos → avisos ordenados por urgencia. hoy = 'YYYY-MM-DD' (México).
+function armarRecordatorios_(d, hoy) {
+  const out = [];
+  const cuando = (f) => { const n = diasEntreYmd_(hoy, f); return n < 0 ? { nivel: 'rojo', txt: 'Vencido por ' + (-n) + (n === -1 ? ' día' : ' días'), n } : n === 0 ? { nivel: 'rojo', txt: 'Hoy vence', n } : { nivel: n <= 7 ? 'ambar' : 'azul', txt: 'En ' + n + (n === 1 ? ' día' : ' días'), n }; };
+  const pv = d.preventivos || {};
+  if (pv.vencidos) out.push({ id: 'prev-vencidos', nivel: 'rojo', orden: -1000, titulo: pv.vencidos + (pv.vencidos === 1 ? ' servicio preventivo vencido' : ' servicios preventivos vencidos'), detalle: (pv.ejemplosVencidos || []).join(', '), pestana: 'mantenimiento' });
+  if (pv.porVencer) out.push({ id: 'prev-porvencer', nivel: 'ambar', orden: 5, titulo: pv.porVencer + (pv.porVencer === 1 ? ' servicio preventivo por vencer' : ' servicios preventivos por vencer'), detalle: (pv.ejemplosPorVencer || []).join(', '), pestana: 'mantenimiento' });
+  (d.polizas || []).forEach((p) => { const c = cuando(p.vigenciaFin); if (c.n > 30 || c.n < -30) return; out.push({ id: 'poliza-' + p.id, nivel: c.nivel, orden: c.n, titulo: c.txt + ': póliza ' + p.numero + ' (' + p.aseguradora + ')', detalle: 'Vigencia hasta ' + p.vigenciaFin, pestana: 'seguros' }); });
+  (d.pagos || []).forEach((p) => { const c = cuando(p.vencimiento); if (c.n > 15) return; out.push({ id: 'pago-' + p.id, nivel: c.nivel, orden: c.n, titulo: c.txt + ': pago ' + p.numero + ' de la póliza ' + p.poliza, detalle: p.importe ? '$' + Number(p.importe).toLocaleString('es-MX', { minimumFractionDigits: 2 }) : '', pestana: 'seguros' }); });
+  (d.aplicaciones || []).forEach((a) => { const c = cuando(a.fecha); if (c.n > 1) return; out.push({ id: 'apl-' + a.id, nivel: c.n < 0 ? 'rojo' : c.n === 0 ? 'ambar' : 'azul', orden: c.n, titulo: (c.n < 0 ? 'Atrasada ' + (-c.n) + (c.n === -1 ? ' día' : ' días') : c.n === 0 ? 'Hoy' : 'Mañana') + ': aplicación ' + (a.codigo || a.folio) + ' en ' + a.huerta, detalle: a.estado === 'en_proceso' ? 'En proceso (' + (a.avance || 0) + '%)' : 'Sin empezar', pestana: 'aplicaciones' }); });
+  if (d.solicitudesPorAutorizar) out.push({ id: 'sold-autorizar', nivel: 'ambar', orden: 0, titulo: d.solicitudesPorAutorizar + (d.solicitudesPorAutorizar === 1 ? ' solicitud de diesel por autorizar' : ' solicitudes de diesel por autorizar'), detalle: '', pestana: 'diesel' });
+  if (d.solicitudesPorFirmar) out.push({ id: 'sold-firmar', nivel: 'azul', orden: 1, titulo: d.solicitudesPorFirmar + (d.solicitudesPorFirmar === 1 ? ' solicitud de diesel por firmar' : ' solicitudes de diesel por firmar'), detalle: 'Falta la firma del encargado', pestana: 'diesel' });
+  if (d.ordenesPorConfirmar) out.push({ id: 'ord-confirmar', nivel: 'ambar', orden: 0, titulo: d.ordenesPorConfirmar + (d.ordenesPorConfirmar === 1 ? ' trabajo terminado por confirmar' : ' trabajos terminados por confirmar'), detalle: 'El jefe de taller debe confirmarlos', pestana: 'ordenes' });
+  const peso = { rojo: 0, ambar: 1, azul: 2 };
+  return out.sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || (a.orden - b.orden));
+}
+async function getRecordatoriosInicio(code, nombreUsuario) {
+  requiereClave_(code, TALLER_ACCESS_CODE);
+  const [[u]] = await pool.query('SELECT panel_permisos FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(nombreUsuario || '')]);
+  if (!u || !u.panel_permisos) throw new Error('Usuario no encontrado.');
+  const puede = (p) => tienePermisoPanel_(u.panel_permisos, p, 'visualizar');
+  const hoy = fechaMexico_();
+  const d = {};
+  if (puede(['mantenimiento', 'servicios_automotrices'])) {
+    try {
+      const servicios = await obtenerServiciosMantenimiento_();
+      const venc = servicios.filter((s) => s.Vencido), por = servicios.filter((s) => !s.Vencido && estaVencidoOProximo_(s));
+      const ej = (l) => l.slice(0, 5).map((s) => (s.Unidad || s.CodigoUnidad) + ' · ' + s.NombreServicio);
+      d.preventivos = { vencidos: venc.length, porVencer: por.length, ejemplosVencidos: ej(venc), ejemplosPorVencer: ej(por) };
+    } catch (e) { console.error('[recordatorios] preventivos', e && e.message); }
+  }
+  if (puede('seguros')) {
+    const [pol] = await pool.query("SELECT id, numero_poliza, aseguradora, vigencia_fin FROM seguros_polizas WHERE cancelada = 0 AND vigencia_fin BETWEEN DATE_SUB(?, INTERVAL 30 DAY) AND DATE_ADD(?, INTERVAL 30 DAY)", [hoy, hoy]);
+    d.polizas = pol.map((p) => ({ id: p.id, numero: p.numero_poliza, aseguradora: p.aseguradora, vigenciaFin: fechaYmd_(p.vigencia_fin) }));
+    const [pg] = await pool.query("SELECT sp.id, sp.numero, sp.monto AS importe, sp.fecha_vencimiento, p.numero_poliza FROM seguros_pagos sp JOIN seguros_polizas p ON p.id = sp.poliza_id WHERE sp.pagado = 0 AND p.cancelada = 0 AND sp.fecha_vencimiento <= DATE_ADD(?, INTERVAL 15 DAY)", [hoy]);
+    d.pagos = pg.map((p) => ({ id: p.id, numero: p.numero, importe: p.importe, vencimiento: fechaYmd_(p.fecha_vencimiento), poliza: p.numero_poliza }));
+  }
+  if (puede(PERM_APLIC_)) {
+    const [ap] = await pool.query("SELECT id, folio, codigo, huerta, fecha_programada, estado FROM aplicaciones WHERE eliminado = 0 AND estado IN ('programada','en_proceso') AND fecha_programada <= DATE_ADD(?, INTERVAL 1 DAY)", [hoy]);
+    d.aplicaciones = ap.map((a) => ({ id: a.id, folio: a.folio, codigo: a.codigo, huerta: a.huerta, fecha: fechaYmd_(a.fecha_programada), estado: a.estado }));
+  }
+  if (puede('diesel')) {
+    const [[s]] = await pool.query("SELECT SUM(estado = 'por_autorizar') AS a, SUM(estado = 'por_firmar') AS f FROM solicitudes_diesel");
+    d.solicitudesPorAutorizar = Number(s.a) || 0; d.solicitudesPorFirmar = Number(s.f) || 0;
+  }
+  if (puede(['ordenes', 'ordenes_soldadura', 'ordenes_automotriz', 'ordenes_llantas', 'ordenes_terceros', 'ordenes_agencia'])) {
+    const [[o]] = await pool.query('SELECT COUNT(*) AS n FROM reportes WHERE terminada_en IS NOT NULL AND fecha_salida IS NULL AND COALESCE(es_almacen, 0) = 0');
+    d.ordenesPorConfirmar = Number(o.n) || 0;
+  }
+  const [emps] = await pool.query('SELECT id, nombre FROM empresas ORDER BY nombre');
+  const [cfg] = await pool.query("SELECT clave, valor FROM configuracion WHERE clave LIKE 'guia_empresa_%'");
+  const guia = {}; cfg.forEach((c) => { guia[c.clave] = c.valor; });
+  const empresas = emps.map((e) => { let meta = {}; try { meta = JSON.parse(guia['guia_empresa_' + e.id + '_meta'] || '{}'); } catch (er) { meta = {}; } return { id: e.id, nombre: (e.nombre || '').split(',')[0], tieneGuia: !!guia['guia_empresa_' + e.id], archivo: meta.nombre || '', subidaPor: meta.por || '', subidaEn: meta.en || '' }; });
+  return { success: true, hoy, recordatorios: armarRecordatorios_(d, hoy), empresas, puedeSubirGuia: tienePermisoPanel_(u.panel_permisos, 'usuarios', 'capturar') };
+}
+const GUIA_MAX_BYTES_ = 20 * 1024 * 1024;
+async function subirGuiaEmpresa(code, nombreUsuario, empresaId, dataUrl, nombreArchivo) {
+  await requierePermisoPanel_(code, nombreUsuario, 'usuarios', 'capturar');
+  const id = Number(empresaId) || 0;
+  const [[e]] = await pool.query('SELECT id FROM empresas WHERE id = ?', [id]);
+  if (!e) return { success: false, error: 'No se encontró la empresa.' };
+  const m = /^data:application\/pdf;base64,(.+)$/.exec(String(dataUrl || ''));
+  if (!m) return { success: false, error: 'Solo se aceptan archivos PDF.' };
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > GUIA_MAX_BYTES_) return { success: false, error: 'El PDF pesa más de 20 MB.' };
+  if (buf.slice(0, 5).toString() !== '%PDF-') return { success: false, error: 'El archivo no es un PDF válido.' };
+  const url = await guardarBuffer_(buf, 'pdf', 'application/pdf');
+  await guardarConfigOc_('guia_empresa_' + id, url);
+  await guardarConfigOc_('guia_empresa_' + id + '_meta', JSON.stringify({ nombre: String(nombreArchivo || 'guia.pdf').slice(0, 120), por: String(nombreUsuario || '').slice(0, 80), en: new Date().toISOString(), bytes: buf.length }));
+  await registrarAuditoria_('configuracion', 'guia_empresa_' + id, 'subir', nombreUsuario, String(nombreArchivo || '') + ' (' + Math.round(buf.length / 1024) + ' KB)');
+  return { success: true };
+}
+// La guía se sirve solo con sesión del Panel (clave + usuario del Panel), por server.js → /guia-empresa/:id.
+async function pdfGuiaEmpresa_(code, nombreUsuario, empresaId) {
+  requiereClave_(code, TALLER_ACCESS_CODE);
+  const [[u]] = await pool.query('SELECT panel_permisos FROM usuarios WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?))', [String(nombreUsuario || '')]);
+  if (!u || !u.panel_permisos) return null;
+  const id = Number(empresaId) || 0;
+  const [rows] = await pool.query('SELECT clave, valor FROM configuracion WHERE clave IN (?, ?)', ['guia_empresa_' + id, 'guia_empresa_' + id + '_meta']);
+  const url = (rows.find((r) => r.clave === 'guia_empresa_' + id) || {}).valor;
+  if (!url) return null;
+  let meta = {}; try { meta = JSON.parse((rows.find((r) => r.clave.endsWith('_meta')) || {}).valor || '{}'); } catch (e) { meta = {}; }
+  return { buffer: await leerArchivoComoBuffer_(url), nombre: meta.nombre || ('guia_empresa_' + id + '.pdf') };
 }
 
 module.exports = {
@@ -18860,6 +18950,10 @@ module.exports = {
   getPerfilAplicaciones,
   getProductosComercial,
   importarProductosComercial,
+  getRecordatoriosInicio,
+  subirGuiaEmpresa,
+  pdfGuiaEmpresa_,
+  armarRecordatorios_,
   getReportesTaller,
   actualizarOrden,
   getChecklistAutomotriz,
